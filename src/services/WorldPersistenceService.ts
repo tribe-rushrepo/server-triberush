@@ -518,35 +518,44 @@ export class WorldPersistenceService {
   private debounceTimer: ReturnType<typeof setTimeout> | null = null;
   private periodicTimer: ReturnType<typeof setInterval> | null = null;
   private tableMissingLogged = false;
+  private hydratedOk = false;
+  private lastHydratedAt = 0;
+  private lastSavedAt = 0;
+  private lastWorldError: string | null = null;
 
   constructor(supabaseClient: SupabaseClient | null = playerSaveService.getSupabaseClient()) {
     this.supabase = supabaseClient;
   }
 
+  public isSupabaseConfigured(): boolean { return this.supabase !== null; }
+  public isHydrated(): boolean { return !this.supabase || this.hydratedOk; }
+  public getHealthStatus() {
+    return {
+      worldHydrated: this.isHydrated(),
+      lastWorldHydratedAt: this.lastHydratedAt,
+      lastWorldSavedAt: this.lastSavedAt,
+      worldError: this.lastWorldError
+    };
+  }
+
   public startPeriodicSync(room: WorldRoom, regionId: string = CONFIG.REGION_ID): void {
     if (this.periodicTimer) return;
     this.periodicTimer = setInterval(() => {
+      if (this.supabase && !this.hydratedOk && room.getPlayerCount() === 0) {
+        void this.hydrateWorldRoom(room, regionId, 1, 0);
+        return;
+      }
       void this.saveWorldRoomNow(room, regionId);
     }, 60_000);
     this.periodicTimer.unref?.();
   }
 
   public stopTimers(): void {
-    if (this.debounceTimer) {
-      clearTimeout(this.debounceTimer);
-      this.debounceTimer = null;
-    }
-    if (this.periodicTimer) {
-      clearInterval(this.periodicTimer);
-      this.periodicTimer = null;
-    }
+    if (this.debounceTimer) { clearTimeout(this.debounceTimer); this.debounceTimer = null; }
+    if (this.periodicTimer) { clearInterval(this.periodicTimer); this.periodicTimer = null; }
   }
 
-  public scheduleSave(
-    room: WorldRoom,
-    regionId: string = CONFIG.REGION_ID,
-    delayMs: number = 12_000
-  ): void {
+  public scheduleSave(room: WorldRoom, regionId: string = CONFIG.REGION_ID, delayMs = 12_000): void {
     if (this.debounceTimer) return;
     this.debounceTimer = setTimeout(() => {
       this.debounceTimer = null;
@@ -558,18 +567,18 @@ export class WorldPersistenceService {
   public saveWorldRoomNow(
     room: WorldRoom,
     regionId: string = CONFIG.REGION_ID,
-    refreshGraceOnShutdown: boolean = false
+    refreshGraceOnShutdown = false
   ): Promise<void> {
-    if (this.debounceTimer) {
-      clearTimeout(this.debounceTimer);
-      this.debounceTimer = null;
-    }
+    if (this.debounceTimer) { clearTimeout(this.debounceTimer); this.debounceTimer = null; }
     const now = Date.now();
-    if (refreshGraceOnShutdown) {
-      room.refreshOfflineGraceForShutdown(now);
-    }
+    if (refreshGraceOnShutdown) room.refreshOfflineGraceForShutdown(now);
     const row = serializeWorldRoom(room, regionId, now);
     this.memoryRowByRegion.set(regionId, row);
+
+    if (this.supabase && !this.hydratedOk) {
+      console.warn('[TRIBERUSH-WORLD] Skipping Supabase write until initial world hydration succeeds.');
+      return Promise.resolve();
+    }
 
     const next = this.writeChain
       .catch(() => {})
@@ -588,16 +597,19 @@ export class WorldPersistenceService {
             { onConflict: 'region_id' }
           );
           if (error) {
+            this.lastWorldError = `${error.code || 'ERR'}: ${error.message}`;
             if (!this.tableMissingLogged && (error.code === '42P01' || error.code === 'PGRST205')) {
               this.tableMissingLogged = true;
-              console.error(
-                '[TRIBERUSH-WORLD] Table triberush_world_state missing in Supabase — run supabase/01_triberush_profiles.sql!'
-              );
+              console.error('[TRIBERUSH-WORLD] Table triberush_world_state missing — run supabase/01_triberush_profiles.sql!');
             } else if (!this.tableMissingLogged) {
               console.error('[TRIBERUSH-WORLD] upsert failed:', error.code, error.message);
             }
+          } else {
+            this.lastWorldError = null;
+            this.lastSavedAt = Date.now();
           }
         } catch (err) {
+          this.lastWorldError = err instanceof Error ? err.message : String(err);
           console.error('[TRIBERUSH-WORLD] upsert threw:', err);
         }
       });
@@ -615,49 +627,54 @@ export class WorldPersistenceService {
 
   public async hydrateWorldRoom(
     room: WorldRoom,
-    regionId: string = CONFIG.REGION_ID
+    regionId: string = CONFIG.REGION_ID,
+    maxAttempts = 4,
+    retryDelayMs = 900
   ): Promise<boolean> {
     const bootNow = Date.now();
     if (this.supabase) {
-      try {
-        const { data, error } = await this.supabase
-          .from('triberush_world_state')
-          .select('region_id, world_seed, day_number, tick_accumulator, state_json')
-          .eq('region_id', regionId)
-          .maybeSingle();
+      for (let attempt = 1; attempt <= Math.max(1, maxAttempts); attempt++) {
+        try {
+          const { data, error } = await this.supabase
+            .from('triberush_world_state')
+            .select('region_id, world_seed, day_number, tick_accumulator, state_json')
+            .eq('region_id', regionId)
+            .maybeSingle();
 
-        if (error) {
-          if (error.code === '42P01' || error.code === 'PGRST205') {
-            this.tableMissingLogged = true;
-            console.error(
-              '[TRIBERUSH-WORLD] Table triberush_world_state missing on boot — run supabase/01_triberush_profiles.sql!'
-            );
-          } else {
-            console.error('[TRIBERUSH-WORLD] hydrate query failed:', error.code, error.message);
+          if (!error) {
+            this.hydratedOk = true;
+            this.lastWorldError = null;
+            this.lastHydratedAt = Date.now();
+            if (data) {
+              const row = data as unknown as PersistedWorldRow;
+              this.memoryRowByRegion.set(regionId, row);
+              hydrateWorldRoomFromRow(room, row, bootNow);
+              console.log(
+                `[TRIBERUSH-WORLD] Hydrated region=${regionId} seed=${room.world.seed} day=${row.day_number} tribes=${room.tribeManager.getTribeCount()} totems=${room.placedTotems.size} walls=${room.placedWalls.size} structures=${room.placedStructures.size} chests=${room.placedChests.size}`
+              );
+              return true;
+            }
+            await this.saveWorldRoomNow(room, regionId, false);
+            console.log(`[TRIBERUSH-WORLD] Initialized new world state row for region=${regionId} seed=${room.world.seed}`);
+            return true;
           }
-          return false;
-        }
 
-        if (data) {
-          const row = data as unknown as PersistedWorldRow;
-          this.memoryRowByRegion.set(regionId, row);
-          hydrateWorldRoomFromRow(room, row, bootNow);
-          console.log(
-            `[TRIBERUSH-WORLD] Hydrated region=${regionId} seed=${room.world.seed} day=${row.day_number} tribes=${room.tribeManager.getTribeCount()} totems=${room.placedTotems.size} walls=${room.placedWalls.size} structures=${room.placedStructures.size} chests=${room.placedChests.size}`
-          );
-          return true;
+          this.lastWorldError = `${error.code || 'ERR'}: ${error.message}`;
+          if (error.code === '42P01' || error.code === 'PGRST205' || error.code === '42501') {
+            this.tableMissingLogged = true;
+            console.error('[TRIBERUSH-WORLD] hydrate permission/table error:', error.code, error.message);
+            return false;
+          }
+          console.error(`[TRIBERUSH-WORLD] hydrate failed (attempt ${attempt}/${maxAttempts}):`, error.code, error.message);
+        } catch (err) {
+          this.lastWorldError = err instanceof Error ? err.message : String(err);
+          console.error(`[TRIBERUSH-WORLD] hydrate threw (attempt ${attempt}/${maxAttempts}):`, err);
         }
-
-        // First boot for this region: persist initial seed immediately so redeploys keep the same map!
-        await this.saveWorldRoomNow(room, regionId, false);
-        console.log(
-          `[TRIBERUSH-WORLD] Initialized new world state row for region=${regionId} seed=${room.world.seed}`
-        );
-        return true;
-      } catch (err) {
-        console.error('[TRIBERUSH-WORLD] hydrate threw:', err);
-        return false;
+        if (attempt < maxAttempts && retryDelayMs > 0) {
+          await new Promise<void>((resolve) => setTimeout(resolve, retryDelayMs * attempt));
+        }
       }
+      return false;
     }
 
     const mem = this.memoryRowByRegion.get(regionId);

@@ -3,6 +3,7 @@ import { CONFIG } from '../config/index.js';
 import { getClientCatalogPayload } from '../data/items/index.js';
 import { tribeRushAuthService } from '../services/AuthService.js';
 import { decodeCompactInventory, playerSaveService } from '../services/PlayerSaveService.js';
+import { worldPersistenceService } from '../services/WorldPersistenceService.js';
 import type { WorldRoom } from '../world/WorldRoom.js';
 import { packetRateGuard } from './packetRateGuard.js';
 import type { ClientMessage } from './schemas.js';
@@ -77,11 +78,32 @@ export async function dispatchClientMessage(
         return;
       }
       const alreadyInWorld = Boolean(worldRoom.getPlayer(playerId));
-      const saved = !alreadyInWorld
-        ? await playerSaveService.loadPlayerSave(playerId)
-        : null;
+      if (
+        !alreadyInWorld &&
+        worldPersistenceService.isSupabaseConfigured() &&
+        !worldPersistenceService.isHydrated() &&
+        worldRoom.getPlayerCount() === 0
+      ) {
+        await worldPersistenceService.hydrateWorldRoom(worldRoom, CONFIG.REGION_ID, 2, 500);
+      }
+
+      const saveLoad = !alreadyInWorld
+        ? await playerSaveService.loadPlayerSaveStrict(playerId)
+        : { ok: true, save: null, attempts: 0 };
 
       if (!ctx.isConnectionActive()) return;
+
+      if (!saveLoad.ok) {
+        ctx.sendJsonToPlayer(playerId, {
+          type: 'ERROR',
+          message:
+            saveLoad.code === '42501'
+              ? 'Database permission error loading your saved items (check SUPABASE_SERVICE_ROLE_KEY on server). Your save was NOT overwritten.'
+              : 'Could not reach the save database right now (waking up after pause). Please retry in a few seconds — your saved items were NOT overwritten.'
+        });
+        return;
+      }
+      const saved = saveLoad.save;
 
       if (saved) {
         worldRoom.blueprintService.hydrateOwnerState(

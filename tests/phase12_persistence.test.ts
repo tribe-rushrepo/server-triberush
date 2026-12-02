@@ -331,4 +331,111 @@ describe('Phase 12: Full Supabase World, Standing Base, Chest, Tribe & Position 
     assert.strictEqual(room.placedChests.size, 0);
     assert.strictEqual(room.blueprintService.getSlot(tribeId), null);
   });
+
+  it('retries transient Supabase wakeup errors, fails closed on DB error without overwriting saves, and protects world state from unhydrated overwrites', async () => {
+    // 1. Mock Supabase client that returns 503 twice (simulating quota unpause wakeup), then returns the real inventory!
+    let loadCalls = 0;
+    const transientSupabase = {
+      from: () => ({
+        select: () => ({
+          eq: () => ({
+            maybeSingle: async () => {
+              loadCalls += 1;
+              if (loadCalls <= 2) {
+                return { data: null, error: { code: '503', message: 'Service Unavailable (waking up)' } };
+              }
+              return {
+                data: {
+                  inventory_save: { bp: true, s: [[0, 'stone_spear', 1], [8, 'stone', 32]] },
+                  blueprint_save: null,
+                  last_blueprint_deploy_at: 0,
+                  player_state: null
+                },
+                error: null
+              };
+            }
+          })
+        })
+      })
+    } as any;
+
+    const retrySaveSvc = new PlayerSaveService(true, transientSupabase);
+    const recovered = await retrySaveSvc.loadPlayerSaveStrict('3bf26684-c6aa-4445-9642-7143575aaed2', 3, 5);
+    assert.strictEqual(recovered.ok, true, 'Must retry transient 503 wakeup errors and succeed on attempt 3');
+    assert.strictEqual(recovered.attempts, 3);
+    assert.strictEqual(recovered.save?.inventory?.bp, true);
+    assert.strictEqual(recovered.save?.inventory?.s.length, 2);
+    assert.strictEqual(retrySaveSvc.getHealthStatus().lastLoadError, null);
+
+    // 2. Permission denied (42501, e.g. missing SUPABASE_SERVICE_ROLE_KEY) fails closed immediately without retries!
+    let permCalls = 0;
+    const deniedSupabase = {
+      from: () => ({
+        select: () => ({
+          eq: () => ({
+            maybeSingle: async () => {
+              permCalls += 1;
+              return { data: null, error: { code: '42501', message: 'permission denied for table triberush_player_saves' } };
+            }
+          })
+        })
+      })
+    } as any;
+
+    const deniedSaveSvc = new PlayerSaveService(true, deniedSupabase);
+    const deniedRes = await deniedSaveSvc.loadPlayerSaveStrict('3bf26684-c6aa-4445-9642-7143575aaed2', 3, 5);
+    assert.strictEqual(deniedRes.ok, false, 'Must fail closed so JOIN_WORLD never spawns an empty character on DB error');
+    assert.strictEqual(deniedRes.code, '42501');
+    assert.strictEqual(permCalls, 1, 'Permission error should fail immediately without wasting retries');
+    assert.ok(deniedSaveSvc.getHealthStatus().lastLoadError?.includes('42501'));
+
+    // 3. WorldPersistenceService MUST NOT overwrite triberush_world_state if initial hydration failed!
+    let worldUpserts = 0;
+    let worldSelectFails = true;
+    const flakyWorldSupabase = {
+      from: () => ({
+        select: () => ({
+          eq: () => ({
+            maybeSingle: async () => {
+              if (worldSelectFails) {
+                return { data: null, error: { code: '503', message: 'Database starting up' } };
+              }
+              return {
+                data: {
+                  region_id: 'asia',
+                  world_seed: 77777777,
+                  day_number: 5,
+                  tick_accumulator: 0,
+                  state_json: { __v: 1, savedAt: Date.now(), counters: {}, tribesState: { nextTribeNum: 1, tribes: [] }, offlineSoloOwners: [], totems: [], walls: [], structures: [], chests: [], torches: [], drops: [] }
+                },
+                error: null
+              };
+            }
+          })
+        }),
+        upsert: async () => {
+          worldUpserts += 1;
+          return { error: null };
+        }
+      })
+    } as any;
+
+    const flakyWorldSvc = new WorldPersistenceService(flakyWorldSupabase);
+    const room = new WorldRoom(11111111);
+    const firstBootOk = await flakyWorldSvc.hydrateWorldRoom(room, 'asia', 2, 5);
+    assert.strictEqual(firstBootOk, false);
+    assert.strictEqual(flakyWorldSvc.isHydrated(), false);
+    await flakyWorldSvc.saveWorldRoomNow(room, 'asia');
+    assert.strictEqual(worldUpserts, 0, 'Unhydrated server must NEVER overwrite Supabase triberush_world_state');
+
+    // Once Supabase wakes up, re-hydration succeeds and restores seed 77777777 + day 5!
+    worldSelectFails = false;
+    const recoveredBoot = await flakyWorldSvc.hydrateWorldRoom(room, 'asia', 2, 5);
+    assert.strictEqual(recoveredBoot, true);
+    assert.strictEqual(flakyWorldSvc.isHydrated(), true);
+    assert.strictEqual(room.world.seed, 77777777);
+    assert.strictEqual(room.getDayCycleSnapshot().dayNumber, 5);
+    await flakyWorldSvc.saveWorldRoomNow(room, 'asia');
+    assert.strictEqual(worldUpserts, 1, 'Once hydrated, world saves resume normally');
+  });
 });

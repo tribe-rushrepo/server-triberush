@@ -49,6 +49,14 @@ export interface LoadedPlayerSave {
   playerState: SavedPlayerWorldState | null;
 }
 
+export interface LoadPlayerSaveResult {
+  ok: boolean;
+  save: LoadedPlayerSave | null;
+  error?: string;
+  code?: string;
+  attempts: number;
+}
+
 function encodeBlueprintColumn(
   slot: SavedBaseBlueprintSlot | null,
   storedBuilds: BlueprintStoredBuilds
@@ -226,8 +234,16 @@ export class PlayerSaveService {
   private readonly memorySaves = new Map<string, LoadedPlayerSave>();
   private readonly writeQueues = new Map<string, Promise<void>>();
   private supportsPlayerStateCol = true;
+  private lastSuccessfulDbAt = 0;
+  private lastLoadError: string | null = null;
+  private lastWriteError: string | null = null;
 
-  constructor(enableSupabase = true) {
+  constructor(enableSupabase = true, supabaseClientOverride?: SupabaseClient | null) {
+    if (supabaseClientOverride !== undefined) {
+      this.supabase = supabaseClientOverride;
+      this.persistenceMode = supabaseClientOverride ? 'supabase_service_role' : 'ram_only';
+      return;
+    }
     const hasServiceRole = Boolean(CONFIG.SUPABASE_SERVICE_ROLE_KEY);
     const key = CONFIG.SUPABASE_SERVICE_ROLE_KEY || CONFIG.SUPABASE_ANON_KEY;
     if (enableSupabase && CONFIG.SUPABASE_URL && key) {
@@ -259,6 +275,17 @@ export class PlayerSaveService {
 
   public getPersistenceMode(): PersistenceMode {
     return this.persistenceMode;
+  }
+
+  public getHealthStatus() {
+    return {
+      persistenceMode: this.persistenceMode,
+      supabaseConnected: this.supabase !== null,
+      supportsPlayerStateCol: this.supportsPlayerStateCol,
+      lastSuccessfulDbAt: this.lastSuccessfulDbAt,
+      lastLoadError: this.lastLoadError,
+      lastWriteError: this.lastWriteError
+    };
   }
 
   public getSupabaseClient(): SupabaseClient | null {
@@ -368,27 +395,49 @@ export class PlayerSaveService {
           .from('triberush_player_saves')
           .upsert(baseRow, { onConflict: 'owner_id' });
         if (retry.error) {
+          this.lastWriteError = `${retry.error.code || 'ERR'}: ${retry.error.message}`;
           console.error('[TRIBERUSH-SAVE] upsert failed:', ownerId, retry.error.code, retry.error.message);
+        } else {
+          this.lastWriteError = null;
+          this.lastSuccessfulDbAt = Date.now();
         }
         return;
       }
       if (error) {
+        this.lastWriteError = `${error.code || 'ERR'}: ${error.message}`;
         console.error('[TRIBERUSH-SAVE] upsert failed:', ownerId, error.code, error.message);
+      } else {
+        this.lastWriteError = null;
+        this.lastSuccessfulDbAt = Date.now();
       }
     } catch (err) {
+      this.lastWriteError = err instanceof Error ? err.message : String(err);
       console.error('[TRIBERUSH-SAVE] upsert threw:', ownerId, err);
     }
   }
 
-  public async loadPlayerSave(ownerId: string): Promise<LoadedPlayerSave | null> {
-    if (!isPersistableAccount(ownerId)) return null;
+  public async loadPlayerSaveStrict(
+    ownerId: string,
+    maxAttempts = 3,
+    retryDelayMs = 600
+  ): Promise<LoadPlayerSaveResult> {
+    if (!isPersistableAccount(ownerId)) {
+      return { ok: true, save: null, attempts: 0 };
+    }
 
     const inflight = this.writeQueues.get(ownerId);
     if (inflight) {
       await inflight;
     }
 
-    if (this.supabase) {
+    if (!this.supabase) {
+      return { ok: true, save: this.memorySaves.get(ownerId) || null, attempts: 0 };
+    }
+
+    let lastErrMsg = 'Unknown database error';
+    let lastErrCode: string | undefined;
+
+    for (let attempt = 1; attempt <= Math.max(1, maxAttempts); attempt++) {
       try {
         const initialQuery = this.supportsPlayerStateCol
           ? await this.supabase
@@ -420,27 +469,54 @@ export class PlayerSaveService {
           error = retry.error;
         }
 
-        if (error) {
-          console.error('[TRIBERUSH-SAVE] load failed:', ownerId, error.code, error.message);
-        } else if (data) {
-          const row = data;
-          const decodedBp = decodeBlueprintColumn(row.blueprint_save);
+        if (!error) {
+          this.lastLoadError = null;
+          this.lastSuccessfulDbAt = Date.now();
+          if (!data) {
+            return { ok: true, save: null, attempts: attempt };
+          }
+          const decodedBp = decodeBlueprintColumn(data.blueprint_save);
           const loaded: LoadedPlayerSave = {
-            inventory: (row.inventory_save as CompactInventorySave | null) ?? null,
+            inventory: (data.inventory_save as CompactInventorySave | null) ?? null,
             blueprint: decodedBp.blueprint,
             storedBuilds: decodedBp.storedBuilds,
-            lastBlueprintDeployAt: Number(row.last_blueprint_deploy_at || 0),
-            playerState: sanitizePlayerWorldState(row.player_state)
+            lastBlueprintDeployAt: Number(data.last_blueprint_deploy_at || 0),
+            playerState: sanitizePlayerWorldState(data.player_state)
           };
           this.memorySaves.set(ownerId, loaded);
-          return loaded;
+          return { ok: true, save: loaded, attempts: attempt };
+        }
+
+        lastErrCode = error.code;
+        lastErrMsg = error.message || 'Database query failed';
+        this.lastLoadError = `${error.code || 'ERR'}: ${lastErrMsg}`;
+        console.error(
+          `[TRIBERUSH-SAVE] load failed (attempt ${attempt}/${maxAttempts}):`,
+          ownerId,
+          error.code,
+          lastErrMsg
+        );
+        if (error.code === '42501' || error.code === '42P01' || error.code === 'PGRST205') {
+          return { ok: false, save: null, error: lastErrMsg, code: lastErrCode, attempts: attempt };
         }
       } catch (err) {
-        console.error('[TRIBERUSH-SAVE] load threw:', ownerId, err);
+        lastErrCode = 'EXCEPTION';
+        lastErrMsg = err instanceof Error ? err.message : String(err);
+        this.lastLoadError = lastErrMsg;
+        console.error(`[TRIBERUSH-SAVE] load threw (attempt ${attempt}/${maxAttempts}):`, ownerId, err);
+      }
+
+      if (attempt < maxAttempts && retryDelayMs > 0) {
+        await new Promise<void>((resolve) => setTimeout(resolve, retryDelayMs * attempt));
       }
     }
 
-    return this.memorySaves.get(ownerId) || null;
+    return { ok: false, save: null, error: lastErrMsg, code: lastErrCode, attempts: maxAttempts };
+  }
+
+  public async loadPlayerSave(ownerId: string): Promise<LoadedPlayerSave | null> {
+    const res = await this.loadPlayerSaveStrict(ownerId, 2, 250);
+    return res.ok ? res.save : (this.memorySaves.get(ownerId) || null);
   }
 
   public async savePlayerInventory(
