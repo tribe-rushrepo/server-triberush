@@ -394,6 +394,18 @@ export class WorldRoom {
   }
 
   public resetWorldToDayOne(explicitSeed?: number): void {
+    // On idle empty-server reset (no explicit seed), auto-return parked Pirate Boats to
+    // their Tribe/Owner Blueprint vault so ships are never silently deleted while offline.
+    if (typeof explicitSeed !== 'number' && this.placedBoats.size > 0) {
+      for (const boat of this.placedBoats.values()) {
+        const vaultKey = boat.tribeId || boat.ownerId;
+        if (!vaultKey) continue;
+        const stored = this.blueprintService.getStoredBuildCount(vaultKey, 'pirate_boat');
+        if (stored < CONFIG.MAX_PIRATE_BOATS_PER_TRIBE) {
+          this.blueprintService.addStoredBuild(vaultKey, 'pirate_boat', 1);
+        }
+      }
+    }
     this.dayNumber = 1;
     this.tickAccumulator = 0;
     this.groundDrops.clear();

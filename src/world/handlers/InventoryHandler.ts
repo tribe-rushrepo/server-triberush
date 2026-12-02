@@ -550,6 +550,7 @@ export function handleCraftItemCore(
     ctx.deductPlayerItem(player, cost.itemId, cost.count);
   }
   ctx.addItemToSlots(player.inventory, player.unlockedSlots, itemDef.id, recipe.outputCount);
+  player.urgentInventorySaveAt = Date.now() + 1500;
   ctx.syncPlayerInventory(player);
   return { ok: true };
 }
@@ -589,6 +590,7 @@ export function handleEquipHeldItemCore(
       CONFIG.INVENTORY_UNLOCKED_SLOTS + itemDef.equippable.extraSlots
     );
 
+    player.urgentInventorySaveAt = Date.now() + 1500;
     ctx.syncPlayerInventory(player);
     ctx.emitPlayerEvent(player.id, {
       type: 'ACTION_NOTICE',

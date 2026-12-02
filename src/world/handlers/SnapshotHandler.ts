@@ -260,7 +260,7 @@ export function collectSafePlayerInventorySnapshots(
   return snapshots;
 }
 
-const INVENTORY_CHECKPOINT_INTERVAL_MS = 45_000;
+const INVENTORY_CHECKPOINT_INTERVAL_MS = 20_000;
 
 export function checkpointDirtyPlayerInventories(
   ctx: WorldRoomContext,

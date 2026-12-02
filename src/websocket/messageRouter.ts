@@ -131,10 +131,10 @@ export async function dispatchClientMessage(
         return;
       }
 
-      if (!alreadyInWorld && (saved?.inventory || saved?.playerState)) {
-        void playerSaveService.clearPlayerInventory(playerId, true);
-        res.player.inventoryDirty = true;
-      }
+      // Never wipe `inventory_save` to NULL on join: if Render suspends for quota or restarts
+      // abruptly while a player is online, their last saved inventory remains safely intact in DB.
+      // Anti-dupe is still strictly enforced via urgent drop/chest checkpoints, disconnect saves,
+      // and immediate clear-on-death / clear-on-combat-log.
       ctx.markJoinedWorld();
       const dynamicState = worldRoom.getDynamicWorldStateSnapshot();
       const nowMsJoin = Date.now();

@@ -437,5 +437,36 @@ describe('Phase 12: Full Supabase World, Standing Base, Chest, Tribe & Position 
     assert.strictEqual(room.getDayCycleSnapshot().dayNumber, 5);
     await flakyWorldSvc.saveWorldRoomNow(room, 'asia');
     assert.strictEqual(worldUpserts, 1, 'Once hydrated, world saves resume normally');
+
+    // 4. Idle resetWorldToDayOne() MUST return parked Pirate Boats back to Blueprint vault instead of deleting them!
+    const boatRoom = new WorldRoom(22222222);
+    const chief = boatRoom.joinPlayer(makeProfile('boat-owner-1', 'Captain')).player!;
+    const tr = boatRoom.handleCreateTribe(chief.id, 'SeaGuard', 'SEAG');
+    assert.strictEqual(tr.ok, true);
+    const tribeKey = chief.tribeId!;
+    boatRoom.placedBoats.set(1, {
+      id: 1,
+      x: 1000,
+      y: 1000,
+      angle: 0,
+      wheelAngle: 0,
+      speed: 0,
+      angularVel: 0,
+      hp: CONFIG.PIRATE_BOAT_MAX_HP,
+      maxHp: CONFIG.PIRATE_BOAT_MAX_HP,
+      ownerId: chief.id,
+      tribeId: tribeKey,
+      helmPlayerId: null,
+      helmShortId: 0,
+      createdAt: Date.now(),
+      lastDamagedAt: 0
+    });
+    boatRoom.resetWorldToDayOne();
+    assert.strictEqual(boatRoom.placedBoats.size, 0);
+    assert.strictEqual(
+      boatRoom.blueprintService.getStoredBuildCount(tribeKey, 'pirate_boat'),
+      1,
+      'Parked Pirate Boats must be returned to Tribe Blueprint vault on idle reset'
+    );
   });
 });
