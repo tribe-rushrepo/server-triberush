@@ -5,7 +5,6 @@ import websocket from '@fastify/websocket';
 import { CONFIG } from './config/index.js';
 import { getClientCatalogPayload } from './data/items/index.js';
 import { tribeRushAuthService } from './services/AuthService.js';
-import { playerSaveService } from './services/PlayerSaveService.js';
 import { worldPersistenceService } from './services/WorldPersistenceService.js';
 import { webSocketManager } from './websocket/WebSocketManager.js';
 import { SsoExchangeSchema } from './websocket/schemas.js';
@@ -62,11 +61,7 @@ async function main() {
       onlinePlayers,
       activePlayers: onlinePlayers,
       activeLobbies: 1,
-      maxPlayers: CONFIG.MAX_PLAYERS,
-      persistence: {
-        ...playerSaveService.getHealthStatus(),
-        ...worldPersistenceService.getHealthStatus()
-      }
+      maxPlayers: CONFIG.MAX_PLAYERS
     };
   };
 
