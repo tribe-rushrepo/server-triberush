@@ -15,6 +15,7 @@ import { canSeagullStealItem } from '../animals/beachWildlifeAi.js';
 import { resolvePlayerOutOfBoats } from '../pirateBoatCollision.js';
 import { migrateLegacyArchipelagoPoint } from '../terrain/islandArchipelago.js';
 import {
+  broadcastTribePositionsSync,
   broadcastWatchtowerRadars,
   buildSavedPlayerWorldState,
   stepResourceRegrowthAndDrops
@@ -155,6 +156,10 @@ export function joinPlayerCore(
     elo: profile.elo,
     title,
     isAdmin: profile.isAdmin,
+    hasFrostPolearm: Boolean(profile.hasFrostPolearm),
+    polearmStanceActive: false,
+    polearmComboStage: 0,
+    polearmLastAttackEndAt: 0,
     colorIndex,
     color,
     x: spawn.x,
@@ -280,6 +285,7 @@ export function joinPlayerCore(
       elo: player.elo,
       title: player.title,
       isAdmin: player.isAdmin,
+      polearmActive: Boolean(player.polearmStanceActive),
       colorIndex: player.colorIndex,
       color: player.color,
       tribeId: player.tribeId,
@@ -637,5 +643,6 @@ export function stepPlayersAndWorldCore(
 
   if (serverTick % 20 === 0 && hasPlayerEventCb) {
     broadcastWatchtowerRadars(ctx);
+    broadcastTribePositionsSync(ctx);
   }
 }

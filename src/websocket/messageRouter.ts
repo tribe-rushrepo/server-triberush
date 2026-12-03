@@ -160,6 +160,8 @@ export async function dispatchClientMessage(
           elo: res.player.elo,
           title: res.player.title,
           isAdmin: res.player.isAdmin,
+          hasFrostPolearm: Boolean(res.player.hasFrostPolearm),
+          polearmActive: Boolean(res.player.polearmStanceActive),
           colorIndex: res.player.colorIndex,
           color: res.player.color,
           x: res.player.x,
@@ -429,6 +431,10 @@ export async function dispatchClientMessage(
     }
     case 'CHAT_MESSAGE': {
       worldRoom.handleChatMessage(playerId, msg.text);
+      return;
+    }
+    case 'ADMIN_TOGGLE_POLEARM': {
+      sendNoticeIfError(ctx, worldRoom.handleToggleAdminPolearm(playerId, msg.active));
       return;
     }
   }

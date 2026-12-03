@@ -266,6 +266,11 @@ export const UseJsonSnapshotsSchema = z.object({
   enabled: z.boolean().optional()
 });
 
+export const AdminTogglePolearmSchema = z.object({
+  type: z.literal('ADMIN_TOGGLE_POLEARM'),
+  active: z.boolean().optional()
+});
+
 export const ClientMessageSchema = z.discriminatedUnion('type', [
   JoinWorldSchema,
   LeaveWorldSchema,
@@ -306,7 +311,8 @@ export const ClientMessageSchema = z.discriminatedUnion('type', [
   SetTribeMemberRolesSchema,
   ChatMessageSchema,
   PingSchema,
-  UseJsonSnapshotsSchema
+  UseJsonSnapshotsSchema,
+  AdminTogglePolearmSchema
 ]);
 
 export type ClientMessage = z.infer<typeof ClientMessageSchema>;

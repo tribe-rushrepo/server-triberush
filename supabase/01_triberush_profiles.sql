@@ -14,6 +14,7 @@ CREATE TABLE IF NOT EXISTS public.triberush_profiles (
   losses INTEGER NOT NULL DEFAULT 0,
   earned_title TEXT,
   is_admin BOOLEAN NOT NULL DEFAULT FALSE,
+  has_frost_polearm BOOLEAN NOT NULL DEFAULT FALSE,
   is_banned BOOLEAN NOT NULL DEFAULT FALSE,
   ban_reason TEXT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -26,6 +27,7 @@ ALTER TABLE public.triberush_profiles ADD COLUMN IF NOT EXISTS wins INTEGER NOT 
 ALTER TABLE public.triberush_profiles ADD COLUMN IF NOT EXISTS losses INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE public.triberush_profiles ADD COLUMN IF NOT EXISTS earned_title TEXT;
 ALTER TABLE public.triberush_profiles ADD COLUMN IF NOT EXISTS is_admin BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE public.triberush_profiles ADD COLUMN IF NOT EXISTS has_frost_polearm BOOLEAN NOT NULL DEFAULT FALSE;
 ALTER TABLE public.triberush_profiles ADD COLUMN IF NOT EXISTS is_banned BOOLEAN NOT NULL DEFAULT FALSE;
 ALTER TABLE public.triberush_profiles ADD COLUMN IF NOT EXISTS ban_reason TEXT;
 

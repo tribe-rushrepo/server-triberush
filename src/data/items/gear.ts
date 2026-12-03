@@ -20,5 +20,21 @@ export const GEAR_ITEMS: readonly Omit<ItemDefinition, 'netId'>[] = [
       outputCount: 1,
       station: 'hand'
     }
+  },
+  {
+    id: 'world_map',
+    name: 'World Map',
+    category: 'Gear',
+    maxStack: 1,
+    iconKey: 'world_map',
+    handStyle: 'held_item',
+    recipe: {
+      costs: [
+        { itemId: 'paper', count: 10 },
+        { itemId: 'feather', count: 15 }
+      ],
+      outputCount: 1,
+      station: 'hand'
+    }
   }
 ];

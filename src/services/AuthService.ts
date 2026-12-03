@@ -79,6 +79,7 @@ export class TribeRushAuthService {
       elo: typeof row.elo === 'number' ? row.elo : CONFIG.DEFAULT_ELO,
       earnedTitle: row.earned_title ?? null,
       isAdmin: Boolean(row.is_admin),
+      hasFrostPolearm: Boolean(row.has_frost_polearm),
       isBanned: Boolean(row.is_banned),
       banReason: row.ban_reason || null
     };
@@ -133,13 +134,20 @@ export class TribeRushAuthService {
     id: string;
     username: string;
     isAdmin?: boolean;
+    hasFrostPolearm?: boolean;
     earnedTitle?: string | null;
     isBanned?: boolean;
     banReason?: string | null;
   }): Promise<PlayerProfileData> {
     const nowIso = new Date().toISOString();
+    const isLocalDevAccount =
+      CONFIG.NODE_ENV === 'development' && identity.id.startsWith('dev-');
+    const resolvedIsAdmin = isLocalDevAccount ? true : Boolean(identity.isAdmin);
+    const resolvedHasPolearm = isLocalDevAccount
+      ? true
+      : Boolean(identity.hasFrostPolearm);
 
-    if (this.supabase) {
+    if (this.supabase && !isLocalDevAccount) {
       try {
         const { data: existing } = await this.supabase
           .from('triberush_profiles')
@@ -207,7 +215,8 @@ export class TribeRushAuthService {
       ? {
           ...existingMem,
           username: identity.username,
-          isAdmin: Boolean(identity.isAdmin),
+          isAdmin: resolvedIsAdmin,
+          hasFrostPolearm: existingMem.hasFrostPolearm || resolvedHasPolearm,
           earnedTitle:
             typeof identity.earnedTitle === 'string' &&
             identity.earnedTitle.trim().toUpperCase() === 'AEON'
@@ -225,7 +234,8 @@ export class TribeRushAuthService {
             identity.earnedTitle.trim().toUpperCase() === 'AEON'
               ? 'AEON'
               : null,
-          isAdmin: Boolean(identity.isAdmin),
+          isAdmin: resolvedIsAdmin,
+          hasFrostPolearm: resolvedHasPolearm,
           isBanned: Boolean(identity.isBanned),
           banReason: identity.banReason || null
         };

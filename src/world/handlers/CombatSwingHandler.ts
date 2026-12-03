@@ -7,6 +7,7 @@ import {
   worldToBoatLocal
 } from '../pirateBoatCollision.js';
 import { BUSH_FRUIT_ITEMS, type WorldRoomContext } from './roomContext.js';
+import { handleAdminPolearmSwingCore } from './AdminPolearmHandler.js';
 import { startBrokenTotemCollapseCore } from './TotemLifecycleHandler.js';
 
 export function handleSwingCore(
@@ -25,6 +26,9 @@ export function handleSwingCore(
 } {
   const player = ctx.playersById.get(playerId);
   if (!player || player.isDead) return { ok: false, blockedReason: 'Cannot swing while dead' };
+
+  const adminPolearmRes = handleAdminPolearmSwingCore(ctx, playerId, angle);
+  if (adminPolearmRes) return adminPolearmRes;
 
   if (typeof angle === 'number' && Number.isFinite(angle)) {
     let a = angle % (Math.PI * 2);

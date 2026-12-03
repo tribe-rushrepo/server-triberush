@@ -247,6 +247,15 @@ export class CombatService {
     victim.moveY = 0;
     victim.kbVx = 0;
     victim.kbVy = 0;
+    if (victim.polearmStanceActive) {
+      victim.polearmStanceActive = false;
+      victim.polearmComboStage = 0;
+      callbacks.onBroadcastGlobalEvent({
+        type: 'PLAYER_POLEARM_STANCE',
+        shortId: victim.shortId,
+        active: false
+      });
+    }
 
     // 1. Spill all items from victim's inventory & backpack (plus equipped backpack itself) onto the ground
     this.spillAllInventoryLoot(victim, callbacks);

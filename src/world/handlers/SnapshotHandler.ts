@@ -4,6 +4,7 @@ import type {
   ActiveWorldPlayer,
   AnimalKind,
   LeaderboardEntry,
+  TribeMemberPositionBlip,
   WatchtowerRadarBlip,
   WorldPlacedStructure
 } from '../../models/types.js';
@@ -179,6 +180,7 @@ export function buildAllPlayersMeta(ctx: WorldRoomContext): Array<{
   elo: number;
   title: string | null;
   isAdmin: boolean;
+  polearmActive?: boolean;
   colorIndex: number;
   color: string;
   tribeId: string | null;
@@ -191,6 +193,7 @@ export function buildAllPlayersMeta(ctx: WorldRoomContext): Array<{
     elo: number;
     title: string | null;
     isAdmin: boolean;
+    polearmActive?: boolean;
     colorIndex: number;
     color: string;
     tribeId: string | null;
@@ -204,6 +207,7 @@ export function buildAllPlayersMeta(ctx: WorldRoomContext): Array<{
       elo: p.elo,
       title: p.title,
       isAdmin: p.isAdmin,
+      ...(p.polearmStanceActive ? { polearmActive: true } : {}),
       colorIndex: p.colorIndex,
       color: p.color,
       tribeId: p.tribeId,
@@ -494,6 +498,36 @@ export function broadcastWatchtowerRadars(ctx: WorldRoomContext): void {
         blips
       });
     }
+  }
+}
+
+/**
+ * 1 Hz World Map privacy-safe sync: sends ONLY online same-Tribe member positions
+ * to members of that Tribe (zero outsiders, zero bases, zero chests/totems).
+ */
+export function broadcastTribePositionsSync(ctx: WorldRoomContext): void {
+  const byTribe = new Map<string, { recipients: string[]; members: TribeMemberPositionBlip[] }>();
+  for (const p of ctx.playersById.values()) {
+    if (!p.tribeId || p.isDead) continue;
+    let entry = byTribe.get(p.tribeId);
+    if (!entry) {
+      entry = { recipients: [], members: [] };
+      byTribe.set(p.tribeId, entry);
+    }
+    entry.recipients.push(p.id);
+    entry.members.push({
+      shortId: p.shortId,
+      username: p.username,
+      x: Math.round(p.x),
+      y: Math.round(p.y),
+      colorIndex: p.colorIndex
+    });
+  }
+  for (const { recipients, members } of byTribe.values()) {
+    ctx.emitPlayersEvent(recipients, {
+      type: 'TRIBE_POSITIONS_SYNC',
+      members
+    });
   }
 }
 

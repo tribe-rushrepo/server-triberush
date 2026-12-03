@@ -361,6 +361,14 @@ export interface WatchtowerRadarBlip {
   tribeTag: string | null;
 }
 
+export interface TribeMemberPositionBlip {
+  shortId: number;
+  username: string;
+  x: number;
+  y: number;
+  colorIndex: number;
+}
+
 export interface SavedBlueprintWallItem {
   dx: number;
   dy: number;
@@ -471,6 +479,7 @@ export interface PlayerProfileData {
   elo: number;
   earnedTitle?: string | null;
   isAdmin: boolean;
+  hasFrostPolearm?: boolean;
   isBanned: boolean;
   banReason?: string | null;
 }
@@ -482,6 +491,10 @@ export interface ActiveWorldPlayer {
   elo: number;
   title: string | null;
   isAdmin: boolean;
+  hasFrostPolearm?: boolean;
+  polearmStanceActive?: boolean;
+  polearmComboStage?: number;
+  polearmLastAttackEndAt?: number;
   colorIndex: number;
   color: MarblePaletteId;
   tribeId: string | null;

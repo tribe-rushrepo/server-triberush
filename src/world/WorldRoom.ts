@@ -23,6 +23,7 @@ import {
 } from './handlers/BlueprintEditHandler.js';
 import { handleUseOrPlaceItemCore } from './handlers/BuildingHandler.js';
 import { handleRespawnCore, handleSwingCore } from './handlers/CombatSwingHandler.js';
+import { handleToggleAdminPolearmCore } from './handlers/AdminPolearmHandler.js';
 import {
   addItemToSlotsCore, countPlayerItemCore, deductPlayerItemCore, handleCraftItemCore,
   handleDropHeldItemCore, handleEquipHeldItemCore, handleMoveSlotCore, handleOpenChestCore,
@@ -685,5 +686,9 @@ export class WorldRoom {
 
   public encodeBinarySnapshot(viewer: ActiveWorldPlayer, nearby: ReadonlyArray<ActiveWorldPlayer>, now: number = Date.now()): Buffer {
     return encodePlayerBinarySnapshot(this.serverTick, viewer, nearby, now);
+  }
+
+  public handleToggleAdminPolearm(playerId: string, active?: boolean) {
+    return handleToggleAdminPolearmCore(this.ctx, playerId, active);
   }
 }

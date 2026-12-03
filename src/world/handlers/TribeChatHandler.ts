@@ -1,5 +1,7 @@
+import { CONFIG } from '../../config/index.js';
 import type { TribeRole, TribeSummary } from '../../models/types.js';
 import { TRIBE_ROLE_LABELS } from '../tribes/tribeTypesAndHelpers.js';
+import { canPlayerUseFrostPolearm, handleToggleAdminPolearmCore } from './AdminPolearmHandler.js';
 import type { WorldRoomContext } from './roomContext.js';
 
 export function handleCreateTribeCore(
@@ -435,6 +437,29 @@ export function handleChatMessageCore(
 
   const cleaned = rawText.replace(/[\r\n\t]+/g, ' ').trim().slice(0, 80);
   if (!cleaned) return { ok: false };
+
+  if (cleaned.toLowerCase() === '/polearm' && canPlayerUseFrostPolearm(player)) {
+    player.lastChatAt = now;
+    handleToggleAdminPolearmCore(ctx, playerId);
+    return { ok: true, text: cleaned };
+  }
+  if (
+    cleaned.toLowerCase() === '/mapkit' &&
+    CONFIG.NODE_ENV === 'development' &&
+    player.isAdmin
+  ) {
+    player.lastChatAt = now;
+    ctx.addItemToSlots(player.inventory, player.unlockedSlots, 'paper', 10);
+    ctx.addItemToSlots(player.inventory, player.unlockedSlots, 'feather', 15);
+    ctx.syncPlayerInventory(player);
+    ctx.emitPlayerEvent(player.id, {
+      type: 'ACTION_NOTICE',
+      message: 'Local Dev: Added 10 Paper + 15 Feathers for World Map crafting',
+      x: Math.round(player.x),
+      y: Math.round(player.y)
+    });
+    return { ok: true, text: cleaned };
+  }
 
   player.lastChatAt = now;
   ctx.broadcastProximityEvent(player.x, player.y, {
