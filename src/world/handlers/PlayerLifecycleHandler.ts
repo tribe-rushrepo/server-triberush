@@ -13,7 +13,7 @@ import {
 } from '../../services/PlayerSaveService.js';
 import { canSeagullStealItem } from '../animals/beachWildlifeAi.js';
 import { resolvePlayerOutOfBoats } from '../pirateBoatCollision.js';
-import { MAINLAND_LEGACY_OFFSET } from '../terrain/islandArchipelago.js';
+import { migrateLegacyArchipelagoPoint } from '../terrain/islandArchipelago.js';
 import {
   broadcastWatchtowerRadars,
   buildSavedPlayerWorldState,
@@ -97,16 +97,21 @@ export function joinPlayerCore(
     !resumed && restoredPlayerState && restoredPlayerState.worldSeed === ctx.world.seed
       ? restoredPlayerState
       : null;
-  if (
-    persisted &&
-    !persisted.archipelagoMigrated &&
-    ctx.world.size >= 50000 &&
-    persisted.x < 26000 &&
-    persisted.y < 26000
-  ) {
-    persisted.x += MAINLAND_LEGACY_OFFSET;
-    persisted.y += MAINLAND_LEGACY_OFFSET;
-    persisted.archipelagoMigrated = true;
+  if (persisted && ctx.world.size >= 50000) {
+    const inferredSize =
+      persisted.worldSize ?? (persisted.archipelagoMigrated ? 85600 : 25600);
+    if (inferredSize !== ctx.world.size) {
+      const migrated = migrateLegacyArchipelagoPoint(
+        inferredSize,
+        ctx.world.size,
+        persisted.x,
+        persisted.y
+      );
+      persisted.x = migrated.x;
+      persisted.y = migrated.y;
+      persisted.worldSize = ctx.world.size;
+      persisted.archipelagoMigrated = true;
+    }
   }
   const stateSource = resumed || persisted;
 

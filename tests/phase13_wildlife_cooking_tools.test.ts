@@ -18,8 +18,10 @@ const makeProfile = (id: string, username: string): PlayerProfileData => ({
 function findClearTotemSpot(room: WorldRoom): { x: number; y: number } {
   const g = CONFIG.BUILD_GRID_SIZE;
   const halfClaim = (CONFIG.TOTEM_SIZE_TILES * g) / 2;
-  for (let gx = 32; gx < 340; gx += 6) {
-    for (let gy = 32; gy < 340; gy += 6) {
+  const baseGx = Math.floor((CONFIG.SPAWN_CENTER - 9000) / g);
+  const endGx = Math.floor((CONFIG.SPAWN_CENTER + 9000) / g);
+  for (let gx = baseGx; gx < endGx; gx += 6) {
+    for (let gy = baseGx; gy < endGx; gy += 6) {
       const cx = gx * g;
       const cy = gy * g;
       if (Math.hypot(cx - CONFIG.SPAWN_CENTER, cy - CONFIG.SPAWN_CENTER) < 900) continue;
@@ -105,14 +107,16 @@ describe('Phase 13: Predators (Wolf & Lion), Birds (Sparrow & Crow), Campfire Fu
     assert.strictEqual(lion.radius, 36);
 
     // Player faces EAST (angle = 0) while Lion approaches from WEST (behind player -> unspotted!)
-    p.x = 6200;
-    p.y = 6200;
+    const lx = CONFIG.SPAWN_CENTER;
+    const ly = CONFIG.SPAWN_CENTER;
+    p.x = lx;
+    p.y = ly;
     p.angle = 0;
     p.hp = 100;
-    lion.x = 6155;
-    lion.y = 6200;
-    lion.homeX = 6200;
-    lion.homeY = 6200;
+    lion.x = lx - 45;
+    lion.y = ly;
+    lion.homeX = lx;
+    lion.homeY = ly;
     lion.isHiddenByCycle = false;
     lion.aggroTargetId = null;
     lion.lionSneakReady = true;
@@ -135,8 +139,8 @@ describe('Phase 13: Predators (Wolf & Lion), Birds (Sparrow & Crow), Campfire Fu
     assert.strictEqual(p.hp, 50, 'Third hit must deal 10 damage');
 
     // Reset Lion & have player SPOT the Lion (player faces WEST, angle = Math.PI, looking straight at Lion!)
-    p.x = 6200;
-    p.y = 6200;
+    p.x = lx;
+    p.y = ly;
     p.kbVx = 0;
     p.kbVy = 0;
     p.hp = 100;
@@ -145,8 +149,8 @@ describe('Phase 13: Predators (Wolf & Lion), Birds (Sparrow & Crow), Campfire Fu
     lion.lionSneakReady = true;
     lion.lionSpotted = false;
     lion.nextAttackAt = 0;
-    lion.x = 6155;
-    lion.y = 6200;
+    lion.x = lx - 45;
+    lion.y = ly;
 
     room.stepSimulation(0.1);
     assert.strictEqual(p.hp, 90, 'Spotted Lion must charge and deal 10 damage instead of 30');
@@ -169,8 +173,8 @@ describe('Phase 13: Predators (Wolf & Lion), Birds (Sparrow & Crow), Campfire Fu
   it('Sparrow & Crow fly/land/roam, drop feathers, and Crow steals player-dropped items into beak & drops them far away', () => {
     const room = new WorldRoom(13003);
     const p = room.joinPlayer(makeProfile('p13-crow', 'Dropper')).player!;
-    p.x = 8000;
-    p.y = 8000;
+    p.x = CONFIG.SPAWN_CENTER;
+    p.y = CONFIG.SPAWN_CENTER;
 
     // Move other crows away so our test crow gets the item
     for (const a of room.animalService.animals) {

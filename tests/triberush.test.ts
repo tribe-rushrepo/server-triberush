@@ -28,6 +28,7 @@ import {
 } from '../src/world/WorldRoom.js';
 import type { PlayerProfileData } from '../src/models/types.js';
 
+const TEST_C = CONFIG.SPAWN_CENTER;
 const makeMockExplorer = (id: string, username: string, elo = 1200): PlayerProfileData => ({
   id,
   username,
@@ -220,10 +221,10 @@ describe('2. Server-Authoritative Survival Loop: 32 Max Stack, Stone & Coal Mini
     // 1. Place p1 and p2 close together (after Spawn Protection expires) and swing Wooden Sword (17 PvP dmg + knockback)
     p1.spawnProtectedUntil = 0;
     p2.spawnProtectedUntil = 0;
-    p1.x = 12800;
-    p1.y = 12800;
-    p2.x = 12855;
-    p2.y = 12800;
+    p1.x = TEST_C;
+    p1.y = TEST_C;
+    p2.x = TEST_C + 55;
+    p2.y = TEST_C;
     p1.inventory[0] = { itemId: 'wooden_sword', count: 1 };
     p2.inventory[0] = { itemId: 'wood', count: 14 };
     room.handleSelectSlot('leader', 0);
@@ -255,7 +256,7 @@ describe('2. Server-Authoritative Survival Loop: 32 Max Stack, Stone & Coal Mini
     p1.inventory[2] = { itemId: 'wood', count: 32 };
     p1.inventory[3] = { itemId: 'stone', count: 10 };
     room.handleSelectSlot('leader', 1);
-    const totemPlaced = room.handleBlueprintPlaceBuild('leader', 'tribe_totem', 12800, 12800);
+    const totemPlaced = room.handleBlueprintPlaceBuild('leader', 'tribe_totem', TEST_C, TEST_C);
     assert.strictEqual(totemPlaced.ok, true);
     room.handleSelectSlot('leader', 0);
 
@@ -265,8 +266,8 @@ describe('2. Server-Authoritative Survival Loop: 32 Max Stack, Stone & Coal Mini
 
     p1.lastSwingAt = 0;
     p2.lastDamagedAt = 0;
-    p2.x = 12855;
-    p2.y = 12800;
+    p2.x = TEST_C + 55;
+    p2.y = TEST_C;
     const allySwing = room.handleSwing('leader', 0);
     assert.strictEqual(allySwing.pvpHits, 0);
     assert.strictEqual(p2.hp, 83); // Unchanged! Zero friendly fire between tribemates
@@ -285,7 +286,7 @@ describe('2. Server-Authoritative Survival Loop: 32 Max Stack, Stone & Coal Mini
     // 4. Shared Tribe Chest built via Blueprint inside Tribe Totem land allows tribemates and blocks outsiders ('ally-31')
     p1.inventory[2] = { itemId: 'wood', count: 20 };
     room.handleSelectSlot('leader', 1); // Blueprint slot
-    const chestRes = room.handleBlueprintPlaceBuild('leader', 'wooden_chest', 12896, 12832);
+    const chestRes = room.handleBlueprintPlaceBuild('leader', 'wooden_chest', TEST_C + 96, TEST_C + 32);
     assert.strictEqual(chestRes.ok, true);
     const chestId = chestRes.chest!.id;
 
@@ -308,8 +309,8 @@ describe('2. Server-Authoritative Survival Loop: 32 Max Stack, Stone & Coal Mini
     while (!p2.isDead) {
       p1.lastSwingAt = 0;
       p2.lastDamagedAt = 0;
-      p2.x = 12855;
-      p2.y = 12800;
+      p2.x = TEST_C + 55;
+      p2.y = TEST_C;
       room.handleSwing('leader', 0);
     }
     assert.strictEqual(p2.isDead, true);
@@ -414,6 +415,8 @@ describe('2. Server-Authoritative Survival Loop: 32 Max Stack, Stone & Coal Mini
     }
 
     const hunter = room.joinPlayer(makeMockExplorer('hunter-1', 'Hunter')).player!;
+    hunter.x = TEST_C;
+    hunter.y = TEST_C;
     hunter.inventory[0] = { itemId: 'wooden_sword', count: 1 };
     hunter.activeSlot = 0;
 
@@ -553,13 +556,13 @@ describe('2. Server-Authoritative Survival Loop: 32 Max Stack, Stone & Coal Mini
     attacker.spawnProtectedUntil = 0;
     attacker.inventory[0] = { itemId: 'wooden_sword', count: 1 };
     attacker.activeSlot = 0;
-    attacker.x = 12800;
-    attacker.y = 12800;
+    attacker.x = TEST_C;
+    attacker.y = TEST_C;
     while (!crafter.isDead) {
       attacker.lastSwingAt = 0;
       crafter.lastDamagedAt = 0;
-      crafter.x = 12845;
-      crafter.y = 12800;
+      crafter.x = TEST_C + 45;
+      crafter.y = TEST_C;
       room.handleSwing('bp-2', 0);
     }
     assert.strictEqual(crafter.isDead, true);
@@ -593,10 +596,10 @@ describe('3. Phase 5: Random Safe Spawning, 10s Spawn Protection, 15s Combat Mod
     assert.strictEqual((spSnap.readUInt8(SNAPSHOT_HEADER_BYTES + 16) & 16) === 16, true);
 
     // Attacking a Spawn-Protected target deals 0 damage & 0 knockback
-    a.x = 12800;
-    a.y = 12800;
-    b.x = 12848;
-    b.y = 12800;
+    a.x = TEST_C;
+    a.y = TEST_C;
+    b.x = TEST_C + 48;
+    b.y = TEST_C;
     a.inventory[0] = { itemId: 'wooden_sword', count: 1 };
     room.handleSelectSlot('p5-a', 0);
     a.lastSwingAt = 0;
@@ -650,8 +653,8 @@ describe('3. Phase 5: Random Safe Spawning, 10s Spawn Protection, 15s Combat Mod
     const room = new WorldRoom(20261122);
     const leader = room.joinPlayer(makeMockExplorer('king-1', 'BuilderKing')).player!;
     leader.spawnProtectedUntil = 0;
-    leader.x = 12800;
-    leader.y = 12800;
+    leader.x = TEST_C;
+    leader.y = TEST_C;
 
     // 1. Verify Rope (3 Fiber), Paper (3 Wood), Blueprint (15 Paper + 5 Feathers), Wall (10 Wood), Hut (20 Stone + 50 Wood), Watchtower (20 Wood + 10 Stone + 5 Rope), Campfire (5 Stick + 10 Coal + 3 Wood)
     room.addItemToSlots(leader.inventory, leader.unlockedSlots, 'fiber', 18);
@@ -695,11 +698,11 @@ describe('3. Phase 5: Random Safe Spawning, 10s Spawn Protection, 15s Combat Mod
     // 3. Building outside Tribe Totem territory MUST be rejected!
     leader.inventory[2] = { itemId: 'wooden_wall', count: 2 };
     room.handleSelectSlot('king-1', 2);
-    const noTotemWall = room.handleUseOrPlaceItem('king-1', 12800, 12864, 'h');
+    const noTotemWall = room.handleUseOrPlaceItem('king-1', TEST_C, TEST_C + 64, 'h');
     assert.strictEqual(noTotemWall.ok, false);
     assert.match(noTotemWall.error || '', /Tribe Totem/);
 
-    // 4. Create Tribe -> NO free Totem -> build Tribe Totem via Blueprint at (12800, 12800) -> claims fixed 20x20 squares!
+    // 4. Create Tribe -> NO free Totem -> build Tribe Totem via Blueprint at (TEST_C, TEST_C) -> claims fixed 20x20 squares!
     const kingTribeRes = room.handleCreateTribe('king-1', 'Oak Kingdom', 'KING', 'public');
     assert.strictEqual(kingTribeRes.ok, true);
     const kingTribeId = kingTribeRes.tribe!.id;
@@ -709,7 +712,7 @@ describe('3. Phase 5: Random Safe Spawning, 10s Spawn Protection, 15s Combat Mod
     leader.inventory[4] = { itemId: 'wood', count: 32 };
     leader.inventory[5] = { itemId: 'stone', count: 10 };
     room.handleSelectSlot('king-1', bpIdx);
-    const placedTotem = room.handleBlueprintPlaceBuild('king-1', 'tribe_totem', 12800, 12800);
+    const placedTotem = room.handleBlueprintPlaceBuild('king-1', 'tribe_totem', TEST_C, TEST_C);
     assert.strictEqual(placedTotem.ok, true);
     const totem = placedTotem.totem!;
     assert.strictEqual(totem.level, 1);
@@ -723,30 +726,30 @@ describe('3. Phase 5: Random Safe Spawning, 10s Spawn Protection, 15s Combat Mod
 
     // 6. Place Pure-Wood Wall (2500 HP), Small Circular Hut (fixed rotation 0), Watchtower (rotatable quarter = 2), Campfire & Chest inside Totem!
     room.handleSelectSlot('king-1', 2);
-    const wallRes = room.handleUseOrPlaceItem('king-1', 12864, 12736, 'h');
+    const wallRes = room.handleUseOrPlaceItem('king-1', TEST_C + 64, TEST_C - 64, 'h');
     assert.strictEqual(wallRes.ok, true);
     assert.strictEqual(wallRes.wall?.maxHp, 2500);
 
     leader.inventory[3] = { itemId: 'watchtower', count: 1 };
     room.handleSelectSlot('king-1', 3);
-    const wtRes = room.handleUseOrPlaceItem('king-1', 12928, 12800, undefined, 2);
+    const wtRes = room.handleUseOrPlaceItem('king-1', TEST_C + 128, TEST_C, undefined, 2);
     assert.strictEqual(wtRes.ok, true);
     assert.strictEqual(wtRes.structure?.rotationQuarter, 2, 'Watchtower must preserve 4-way rotation');
 
     leader.inventory[4] = { itemId: 'hut', count: 1 };
     room.handleSelectSlot('king-1', 4);
-    const hutRes = room.handleUseOrPlaceItem('king-1', 12640, 12800, undefined, 3);
+    const hutRes = room.handleUseOrPlaceItem('king-1', TEST_C - 160, TEST_C, undefined, 3);
     assert.strictEqual(hutRes.ok, true);
     assert.strictEqual(hutRes.structure?.rotationQuarter, 0, 'Non-Watchtower structures must stay fixed at rotation 0');
 
     leader.inventory[5] = { itemId: 'campfire', count: 1 };
     room.handleSelectSlot('king-1', 5);
-    const cfRes = room.handleUseOrPlaceItem('king-1', 12800, 12928);
+    const cfRes = room.handleUseOrPlaceItem('king-1', TEST_C, TEST_C + 128);
     assert.strictEqual(cfRes.ok, true);
 
     leader.inventory[6] = { itemId: 'wooden_chest', count: 1 };
     room.handleSelectSlot('king-1', 6);
-    const chRes = room.handleUseOrPlaceItem('king-1', 12896, 12896);
+    const chRes = room.handleUseOrPlaceItem('king-1', TEST_C + 96, TEST_C + 96);
     assert.strictEqual(chRes.ok, true);
 
     // 7. Store items inside Wooden Chest — Pure Autosave + Disband-to-Pack MUST preserve all Chest loot!
@@ -785,7 +788,7 @@ describe('3. Phase 5: Random Safe Spawning, 10s Spawn Protection, 15s Combat Mod
     leader.inventory[4] = { itemId: 'wood', count: 32 };
     leader.inventory[5] = { itemId: 'stone', count: 15 };
     room.handleSelectSlot('king-1', bpIdx);
-    const duplicateTotem = room.handleBlueprintPlaceBuild('king-1', 'tribe_totem', 12864, 12800);
+    const duplicateTotem = room.handleBlueprintPlaceBuild('king-1', 'tribe_totem', TEST_C + 64, TEST_C);
     assert.strictEqual(duplicateTotem.ok, false);
 
     // Tribes are permanent and cannot be disbanded!
@@ -800,8 +803,8 @@ describe('3. Phase 5: Random Safe Spawning, 10s Spawn Protection, 15s Combat Mod
       const persistedRoom = new WorldRoom(20261122, tmpBlueprintFile);
       const host = persistedRoom.joinPlayer(makeMockExplorer('king-persist', 'PersistHost')).player!;
       host.spawnProtectedUntil = 0;
-      host.x = 12800;
-      host.y = 12800;
+      host.x = TEST_C;
+      host.y = TEST_C;
       const pTribe = persistedRoom.handleCreateTribe('king-persist', 'Persist Clan', 'PRST');
       assert.strictEqual(pTribe.ok, true);
       const pTribeId = pTribe.tribe!.id;
@@ -809,7 +812,7 @@ describe('3. Phase 5: Random Safe Spawning, 10s Spawn Protection, 15s Combat Mod
       host.inventory[1] = { itemId: 'wood', count: 20 };
       host.inventory[2] = { itemId: 'stone', count: 10 };
       persistedRoom.handleSelectSlot('king-persist', 0);
-      const pTotemRes = persistedRoom.handleBlueprintPlaceBuild('king-persist', 'tribe_totem', 12800, 12800);
+      const pTotemRes = persistedRoom.handleBlueprintPlaceBuild('king-persist', 'tribe_totem', TEST_C, TEST_C);
       assert.strictEqual(pTotemRes.ok, true);
       assert.strictEqual(pTotemRes.totem!.sizeTiles, 30);
       persistedRoom.removePlayer('king-persist', { explicitLeave: true });
@@ -822,19 +825,19 @@ describe('3. Phase 5: Random Safe Spawning, 10s Spawn Protection, 15s Combat Mod
       rebootedRoom.tribeManager.importPersistedState(exportedTribes);
       const rejoined = rebootedRoom.joinPlayer(makeMockExplorer('king-persist', 'PersistHost')).player!;
       rejoined.spawnProtectedUntil = 0;
-      rejoined.x = 12800;
-      rejoined.y = 12800;
+      rejoined.x = TEST_C;
+      rejoined.y = TEST_C;
       assert.strictEqual(rejoined.tribeId, pTribeId);
       assert.strictEqual(rebootedRoom.blueprintService.getSlot(pTribeId)?.totemLevel, 1);
 
       // Obstructed 20x20 territory (trees/rocks inside square) MUST block Load Base!
-      const obstructedLoad = rebootedRoom.handleLoadBlueprintBuild('king-persist', 12800, 12800);
+      const obstructedLoad = rebootedRoom.handleLoadBlueprintBuild('king-persist', TEST_C, TEST_C);
       assert.strictEqual(obstructedLoad.ok, false);
       assert.match(obstructedLoad.error || '', /clear|trees|rocks|bushes/i);
 
       // Clear 20x20 resources -> Load Base succeeds!
-      clear20x20ForTest(rebootedRoom, 12800, 12800);
-      assert.strictEqual(rebootedRoom.handleLoadBlueprintBuild('king-persist', 12800, 12800).ok, true);
+      clear20x20ForTest(rebootedRoom, TEST_C, TEST_C);
+      assert.strictEqual(rebootedRoom.handleLoadBlueprintBuild('king-persist', TEST_C, TEST_C).ok, true);
       await rebootedRoom.blueprintService.flushPendingDiskWrite();
 
       const rebootedAfterDeploy = new WorldRoom(20261122, tmpBlueprintFile);
@@ -857,23 +860,23 @@ describe('3. Phase 5: Random Safe Spawning, 10s Spawn Protection, 15s Combat Mod
 
     const rejoinedKing = room.joinPlayer(makeMockExplorer('king-1', 'OakKing')).player!;
     rejoinedKing.spawnProtectedUntil = 0;
-    rejoinedKing.x = 12800;
-    rejoinedKing.y = 12800;
+    rejoinedKing.x = TEST_C;
+    rejoinedKing.y = TEST_C;
     assert.strictEqual(rejoinedKing.tribeId, kingTribeId);
-    clear20x20ForTest(room, 12800, 12800);
+    clear20x20ForTest(room, TEST_C, TEST_C);
 
     // 10. Anti-Abuse Gate Check C: Enemy player within 900u of target land MUST block Deploy!
     const invader = room.joinPlayer(makeMockExplorer('invader-9', 'Raider')).player!;
     invader.spawnProtectedUntil = 0;
-    invader.x = 12800 + 400;
-    invader.y = 12800;
-    const blockedNearEnemy = room.handleLoadBlueprintBuild('king-1', 12800, 12800);
+    invader.x = TEST_C + 400;
+    invader.y = TEST_C;
+    const blockedNearEnemy = room.handleLoadBlueprintBuild('king-1', TEST_C, TEST_C);
     assert.strictEqual(blockedNearEnemy.ok, false);
     assert.match(blockedNearEnemy.error || '', /enemy players/);
     room.removePlayer('invader-9');
 
     // 11. Deploy saved base onto clear 20x20 land restores Totem + Wall + Watchtower (rot 2) + Hut + Campfire + Chest WITH LOOT!
-    const deployed = room.handleLoadBlueprintBuild('king-1', 12800, 12800);
+    const deployed = room.handleLoadBlueprintBuild('king-1', TEST_C, TEST_C);
     assert.strictEqual(deployed.ok, true, deployed.error);
     assert.strictEqual(rejoinedKing.hasLoadedBaseThisSession, true);
     assert.strictEqual(room.placedTotems.size, 1);
@@ -893,7 +896,7 @@ describe('3. Phase 5: Random Safe Spawning, 10s Spawn Protection, 15s Combat Mod
 
     // 12. Global Single-Instance Load Base Lock: once placed on server, NO ONE in the Tribe can Load Base again!
     assert.strictEqual(CONFIG.BLUEPRINT_DEPLOY_COOLDOWN_MS, 5 * 60000);
-    const blockedWhilePlaced = room.handleLoadBlueprintBuild('king-1', 12800, 12800);
+    const blockedWhilePlaced = room.handleLoadBlueprintBuild('king-1', TEST_C, TEST_C);
     assert.strictEqual(blockedWhilePlaced.ok, false);
     assert.match(blockedWhilePlaced.error || '', /already placed/i);
   });
@@ -904,10 +907,10 @@ describe('3. Phase 5: Random Safe Spawning, 10s Spawn Protection, 15s Combat Mod
     const member = room.joinPlayer(makeMockExplorer('totem-ally', 'TotemAlly')).player!;
     leader.spawnProtectedUntil = 0;
     member.spawnProtectedUntil = 0;
-    leader.x = 12800;
-    leader.y = 12800;
-    member.x = 12850;
-    member.y = 12800;
+    leader.x = TEST_C;
+    leader.y = TEST_C;
+    member.x = TEST_C + 50;
+    member.y = TEST_C;
 
     const created = room.handleCreateTribe('totem-boss', 'Oak Empire', 'OAKS');
     assert.strictEqual(created.ok, true);
@@ -918,19 +921,19 @@ describe('3. Phase 5: Random Safe Spawning, 10s Spawn Protection, 15s Combat Mod
     leader.inventory[1] = { itemId: 'wood', count: 30 };
     leader.inventory[2] = { itemId: 'stone', count: 10 };
     room.handleSelectSlot('totem-boss', 0);
-    const placed = room.handleBlueprintPlaceBuild('totem-boss', 'tribe_totem', 12800, 12800);
+    const placed = room.handleBlueprintPlaceBuild('totem-boss', 'tribe_totem', TEST_C, TEST_C);
     assert.strictEqual(placed.ok, true);
     const totem = placed.totem!;
     assert.strictEqual(totem.sizeTiles, 30);
     assert.strictEqual(
-      room.handleBlueprintPlaceBuild('totem-boss', 'wooden_wall', 12864, 12736, 'h').ok,
+      room.handleBlueprintPlaceBuild('totem-boss', 'wooden_wall', TEST_C + 64, TEST_C - 64, 'h').ok,
       true
     );
 
     // Friendly Tribe members swinging at their own Totem must NOT damage it
     const hpBefore = totem.hp;
-    leader.x = 12770;
-    leader.y = 12800;
+    leader.x = TEST_C - 30;
+    leader.y = TEST_C;
     room.handleSwing('totem-boss', 0);
     assert.strictEqual(totem.hp, hpBefore, 'Friendly Tribe members must not damage their own Totem');
 
@@ -938,7 +941,7 @@ describe('3. Phase 5: Random Safe Spawning, 10s Spawn Protection, 15s Combat Mod
     assert.strictEqual(room.handleRemoveTotem('totem-ally', totem.id).ok, false);
     assert.strictEqual(room.handleRemoveTotem('totem-boss', totem.id).ok, false);
     assert.strictEqual(
-      room.handleBlueprintMoveEntity('totem-boss', 'totem', totem.id, 12864, 12800).ok,
+      room.handleBlueprintMoveEntity('totem-boss', 'totem', totem.id, TEST_C + 64, TEST_C).ok,
       false
     );
     assert.strictEqual(
@@ -1053,13 +1056,13 @@ describe('3. Phase 5: Random Safe Spawning, 10s Spawn Protection, 15s Combat Mod
     killer.spawnProtectedUntil = 0;
     killer.inventory[0] = { itemId: 'wooden_sword', count: 1 };
     killer.activeSlot = 0;
-    killer.x = 12800;
-    killer.y = 12800;
+    killer.x = TEST_C;
+    killer.y = TEST_C;
     while (!victim.isDead) {
       killer.lastSwingAt = 0;
       victim.lastDamagedAt = 0;
-      victim.x = 12845;
-      victim.y = 12800;
+      victim.x = TEST_C + 45;
+      victim.y = TEST_C;
       roomB.handleSwing('acc-killer-99', 0);
     }
     assert.strictEqual(victim.isDead, true);
@@ -1077,10 +1080,10 @@ describe('4. Phase 7: Blueprint Build/Move/Rotate/Remove, Structure Immunity, 25
     builder.spawnProtectedUntil = 0;
     ally.spawnProtectedUntil = 0;
     outsider.spawnProtectedUntil = 0;
-    builder.x = 12800;
-    builder.y = 12800;
-    ally.x = 12800;
-    ally.y = 12800;
+    builder.x = TEST_C;
+    builder.y = TEST_C;
+    ally.x = TEST_C;
+    ally.y = TEST_C;
 
     // 1. Create Tribe & build Totem + Wall (2500 HP) + Campfire via Blueprint
     const tr = room.handleCreateTribe('p7-builder', 'Iron Bastion', 'IRON', 'public');
@@ -1096,15 +1099,15 @@ describe('4. Phase 7: Blueprint Build/Move/Rotate/Remove, Structure Immunity, 25
     room.handleSelectSlot('p7-builder', 0);
 
     assert.strictEqual(
-      room.handleBlueprintPlaceBuild('p7-builder', 'tribe_totem', 12800, 12800).ok,
+      room.handleBlueprintPlaceBuild('p7-builder', 'tribe_totem', TEST_C, TEST_C).ok,
       true
     );
-    const wallRes = room.handleBlueprintPlaceBuild('p7-builder', 'wooden_wall', 12864, 12736, 'h');
+    const wallRes = room.handleBlueprintPlaceBuild('p7-builder', 'wooden_wall', TEST_C + 64, TEST_C - 64, 'h');
     assert.strictEqual(wallRes.ok, true);
     assert.strictEqual(wallRes.wall!.hp, 2500);
     assert.strictEqual(wallRes.wall!.maxHp, 2500);
 
-    const cfRes = room.handleBlueprintPlaceBuild('p7-builder', 'campfire', 12800, 12928);
+    const cfRes = room.handleBlueprintPlaceBuild('p7-builder', 'campfire', TEST_C, TEST_C + 128);
     assert.strictEqual(cfRes.ok, true);
 
     // 2. Owner and Tribemate MUST deal 0 damage to their own Wall and Campfire
@@ -1183,10 +1186,10 @@ describe('4. Phase 7: Blueprint Build/Move/Rotate/Remove, Structure Immunity, 25
 
     const leader = room.joinPlayer(makeMockExplorer('acc-bp-lead', 'Lead')).player!;
     const member = room.joinPlayer(makeMockExplorer('acc-bp-mem', 'Member')).player!;
-    leader.x = 12800;
-    leader.y = 12800;
-    member.x = 12800;
-    member.y = 12800;
+    leader.x = TEST_C;
+    leader.y = TEST_C;
+    member.x = TEST_C;
+    member.y = TEST_C;
 
     const tr = room.handleCreateTribe('acc-bp-lead', 'Builders', 'BLDR', 'public');
     assert.strictEqual(tr.ok, true);
@@ -1201,13 +1204,13 @@ describe('4. Phase 7: Blueprint Build/Move/Rotate/Remove, Structure Immunity, 25
     leader.inventory[5] = { itemId: 'wood', count: 32 };
     room.handleSelectSlot('acc-bp-lead', 0);
 
-    const totemRes = room.handleBlueprintPlaceBuild('acc-bp-lead', 'tribe_totem', 12800, 12800);
+    const totemRes = room.handleBlueprintPlaceBuild('acc-bp-lead', 'tribe_totem', TEST_C, TEST_C);
     assert.strictEqual(totemRes.ok, true);
-    const cfRes = room.handleBlueprintPlaceBuild('acc-bp-lead', 'campfire', 12800, 12928);
+    const cfRes = room.handleBlueprintPlaceBuild('acc-bp-lead', 'campfire', TEST_C, TEST_C + 128);
     assert.strictEqual(cfRes.ok, true);
-    const chRes = room.handleBlueprintPlaceBuild('acc-bp-lead', 'wooden_chest', 12896, 12896);
+    const chRes = room.handleBlueprintPlaceBuild('acc-bp-lead', 'wooden_chest', TEST_C + 96, TEST_C + 96);
     assert.strictEqual(chRes.ok, true);
-    const wallRes = room.handleBlueprintPlaceBuild('acc-bp-lead', 'wooden_wall', 12864, 12736, 'h');
+    const wallRes = room.handleBlueprintPlaceBuild('acc-bp-lead', 'wooden_wall', TEST_C + 64, TEST_C - 64, 'h');
     assert.strictEqual(wallRes.ok, true);
     chRes.chest!.slots[0] = { itemId: 'leather', count: 9 };
 
@@ -1217,12 +1220,12 @@ describe('4. Phase 7: Blueprint Build/Move/Rotate/Remove, Structure Immunity, 25
     room.handleSelectSlot('acc-bp-mem', 0);
 
     assert.strictEqual(
-      room.handleBlueprintPlaceBuild('acc-bp-mem', 'wooden_wall', 12736, 12736, 'h').ok,
+      room.handleBlueprintPlaceBuild('acc-bp-mem', 'wooden_wall', TEST_C - 64, TEST_C - 64, 'h').ok,
       false,
       'Member without build permission must NOT build'
     );
     assert.strictEqual(
-      room.handleBlueprintMoveEntity('acc-bp-mem', 'chest', chRes.chest!.id, 12704, 12896).ok,
+      room.handleBlueprintMoveEntity('acc-bp-mem', 'chest', chRes.chest!.id, TEST_C - 96, TEST_C + 96).ok,
       false,
       'Member without build permission must NOT move builds'
     );
@@ -1264,8 +1267,8 @@ describe('4. Phase 7: Blueprint Build/Move/Rotate/Remove, Structure Immunity, 25
       'acc-bp-mem',
       'chest',
       chRes.chest!.id,
-      12704,
-      12896
+      TEST_C - 96,
+      TEST_C + 96
     );
     assert.strictEqual(movedChest.ok, true);
     assert.strictEqual(chRes.chest!.slots[0]?.itemId, 'leather');
@@ -1289,7 +1292,7 @@ describe('4. Phase 7: Blueprint Build/Move/Rotate/Remove, Structure Immunity, 25
     );
 
     // Placing Campfire again uses the stored 1x from Tribe Totem for FREE (0 materials spent!) and decrements back to 0!
-    const reusedCf = room.handleBlueprintPlaceBuild('acc-bp-mem', 'campfire', 12800, 12928);
+    const reusedCf = room.handleBlueprintPlaceBuild('acc-bp-mem', 'campfire', TEST_C, TEST_C + 128);
     assert.strictEqual(reusedCf.ok, true);
     assert.strictEqual(reusedCf.usedStored, true);
     assert.strictEqual(room.blueprintService.getStoredBuildCount(tribeVaultId, 'campfire'), 0);
@@ -1351,14 +1354,14 @@ describe('4. Phase 7: Blueprint Build/Move/Rotate/Remove, Structure Immunity, 25
     assert.match(cooldownBlocked.error || '', /cooldown/i);
 
     // 5. Randomized resource respawn relocates felled tree to a brand-new coordinate outside any Tribe Totem claim!
-    leader.x = 12800;
-    leader.y = 12800;
+    leader.x = TEST_C;
+    leader.y = TEST_C;
     leader.inventory[0] = { itemId: 'blueprint', count: 1 };
     leader.inventory[1] = { itemId: 'wood', count: 20 };
     leader.inventory[2] = { itemId: 'stone', count: 10 };
     leader.inventory[3] = { itemId: 'wooden_axe', count: 1 };
     room.handleSelectSlot('priv-lead', 0);
-    const totemRes = room.handleBlueprintPlaceBuild('priv-lead', 'tribe_totem', 12800, 12800);
+    const totemRes = room.handleBlueprintPlaceBuild('priv-lead', 'tribe_totem', TEST_C, TEST_C);
     assert.strictEqual(totemRes.ok, true);
 
     const tree = room.world.trees[0];

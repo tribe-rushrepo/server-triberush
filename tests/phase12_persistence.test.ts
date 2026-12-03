@@ -21,8 +21,10 @@ const makeProfile = (id: string, username: string): PlayerProfileData => ({
 function findClearTotemSpot(room: WorldRoom): { x: number; y: number } {
   const g = CONFIG.BUILD_GRID_SIZE;
   const halfClaim = (CONFIG.TOTEM_SIZE_TILES * g) / 2;
-  for (let gx = 32; gx < 340; gx += 6) {
-    for (let gy = 32; gy < 340; gy += 6) {
+  const baseGx = Math.floor((CONFIG.SPAWN_CENTER - 9000) / g);
+  const endGx = Math.floor((CONFIG.SPAWN_CENTER + 9000) / g);
+  for (let gx = baseGx; gx < endGx; gx += 6) {
+    for (let gy = baseGx; gy < endGx; gy += 6) {
       const cx = gx * g;
       const cy = gy * g;
       if (Math.hypot(cx - CONFIG.SPAWN_CENTER, cy - CONFIG.SPAWN_CENTER) < 900) continue;

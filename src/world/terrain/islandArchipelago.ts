@@ -1,13 +1,13 @@
 /**
- * Deterministic 85,600 x 85,600 Archipelago & Beach Geography (Shared Backend + Frontend Parity).
- * - Preserves the 25,600 x 25,600 Center Mainland Island around (42800, 42800) with an organic
+ * Deterministic 300,000 x 300,000 Vast Archipelago & Deep Ocean Geography (Shared Backend + Frontend Parity).
+ * - Preserves the 25,600 x 25,600 Center Mainland Island around (150000, 150000) with an organic
  *   multi-lobe coastline (never a rectangular box) and shapely golden beach rim.
- * - Surrounded by 9 massive outer exploration islands (~11,600px to ~21,200px across) with
- *   ~50% detailed sandy terrain and ~50% lush tropical interior (~40% total land / ~60% seawater).
+ * - Surrounded by 9 distant outer exploration islands (~11,600px to ~21,200px across) spaced across
+ *   vast open ocean (~3 to 5 minutes of sailing at 310 px/s Pirate Boat max speed between shores).
  */
 
-export const ARCHIPELAGO_WORLD_SIZE = 85600;
-export const MAINLAND_LEGACY_OFFSET = 30000; // Shifts legacy [0..25600] -> [30000..55600]
+export const ARCHIPELAGO_WORLD_SIZE = 300000;
+export const MAINLAND_LEGACY_OFFSET = 137200; // Shifts legacy [0..25600] -> [137200..162800]
 
 export type ArchipelagoZoneKind =
   | 'main_grass'
@@ -37,8 +37,8 @@ export const ARCHIPELAGO_ISLANDS: readonly IslandSpec[] = [
     id: 0,
     key: 'main',
     name: 'Center Mainland Island',
-    cx: 42800,
-    cy: 42800,
+    cx: 150000,
+    cy: 150000,
     rx: 12950,
     ry: 12650,
     greenRatio: 0.925,
@@ -55,8 +55,8 @@ export const ARCHIPELAGO_ISLANDS: readonly IslandSpec[] = [
     id: 1,
     key: 'nw_crescent',
     name: 'Coral Crescent Island',
-    cx: 12200,
-    cy: 12200,
+    cx: 76000,
+    cy: 56200,
     rx: 9800,
     ry: 9600,
     greenRatio: 0.707,
@@ -73,8 +73,8 @@ export const ARCHIPELAGO_ISLANDS: readonly IslandSpec[] = [
     id: 2,
     key: 'n_basalt',
     name: 'Basalt Twin-Crag Isle',
-    cx: 43800,
-    cy: 12600,
+    cx: 156500,
+    cy: 50100,
     rx: 10600,
     ry: 7800,
     greenRatio: 0.707,
@@ -90,8 +90,8 @@ export const ARCHIPELAGO_ISLANDS: readonly IslandSpec[] = [
     id: 3,
     key: 'ne_peninsula',
     name: 'Sunlit Palm Peninsula',
-    cx: 71600,
-    cy: 15800,
+    cx: 250200,
+    cy: 137700,
     rx: 9600,
     ry: 9100,
     greenRatio: 0.707,
@@ -107,8 +107,8 @@ export const ARCHIPELAGO_ISLANDS: readonly IslandSpec[] = [
     id: 4,
     key: 'w_banyan',
     name: 'Banyan Cay & Sandbar',
-    cx: 12800,
-    cy: 43800,
+    cx: 36500,
+    cy: 121700,
     rx: 8600,
     ry: 10500,
     greenRatio: 0.707,
@@ -124,8 +124,8 @@ export const ARCHIPELAGO_ISLANDS: readonly IslandSpec[] = [
     id: 5,
     key: 'e_monolith',
     name: 'Monolith Bluff Island',
-    cx: 73200,
-    cy: 43200,
+    cx: 251100,
+    cy: 210800,
     rx: 9100,
     ry: 10200,
     greenRatio: 0.707,
@@ -141,8 +141,8 @@ export const ARCHIPELAGO_ISLANDS: readonly IslandSpec[] = [
     id: 6,
     key: 'sw_turtle',
     name: 'Turtle Haven Atoll',
-    cx: 16800,
-    cy: 71200,
+    cx: 59400,
+    cy: 192300,
     rx: 10500,
     ry: 8800,
     greenRatio: 0.707,
@@ -158,8 +158,8 @@ export const ARCHIPELAGO_ISLANDS: readonly IslandSpec[] = [
     id: 7,
     key: 's_reef',
     name: 'Southern Reef Crown',
-    cx: 43600,
-    cy: 73600,
+    cx: 101400,
+    cy: 254200,
     rx: 10100,
     ry: 7600,
     greenRatio: 0.707,
@@ -175,8 +175,8 @@ export const ARCHIPELAGO_ISLANDS: readonly IslandSpec[] = [
     id: 8,
     key: 'se_corsair',
     name: 'Corsair Cove Island',
-    cx: 70800,
-    cy: 71200,
+    cx: 180900,
+    cy: 245100,
     rx: 10200,
     ry: 8900,
     greenRatio: 0.707,
@@ -192,8 +192,8 @@ export const ARCHIPELAGO_ISLANDS: readonly IslandSpec[] = [
     id: 9,
     key: 'strait_cay',
     name: 'Driftwood Spit',
-    cx: 60400,
-    cy: 27200,
+    cx: 227800,
+    cy: 69400,
     rx: 5900,
     ry: 5000,
     greenRatio: 0.68,
@@ -568,4 +568,52 @@ export function clampFootPositionWithPiers(
   }
 
   return clampFootPositionToIslandShalllows(x, y, worldSize, maxRatio);
+}
+
+const LEGACY_85600_CENTERS: ReadonlyArray<readonly [number, number]> = [
+  [42800, 42800],
+  [12200, 12200],
+  [43800, 12600],
+  [71600, 15800],
+  [12800, 43800],
+  [73200, 43200],
+  [16800, 71200],
+  [43600, 73600],
+  [70800, 71200],
+  [60400, 27200]
+];
+
+export function migrateLegacyArchipelagoPoint(
+  savedWorldSize: number | undefined,
+  currentWorldSize: number,
+  x: number,
+  y: number
+): { x: number; y: number } {
+  if (currentWorldSize < 50000) return { x, y };
+  if (savedWorldSize === currentWorldSize) return { x, y };
+  if (!savedWorldSize || savedWorldSize < 50000) {
+    return { x: x + MAINLAND_LEGACY_OFFSET, y: y + MAINLAND_LEGACY_OFFSET };
+  }
+  if (savedWorldSize === 85600 && currentWorldSize === ARCHIPELAGO_WORLD_SIZE) {
+    let bestIdx = -1;
+    let bestScore = Infinity;
+    for (let i = 0; i < ARCHIPELAGO_ISLANDS.length; i++) {
+      const [ox, oy] = LEGACY_85600_CENTERS[i];
+      const isl = ARCHIPELAGO_ISLANDS[i];
+      const nx = (x - ox) / isl.rx;
+      const ny = (y - oy) / isl.ry;
+      const d = Math.hypot(nx, ny);
+      if (d <= 1.48 && d < bestScore) {
+        bestScore = d;
+        bestIdx = i;
+      }
+    }
+    if (bestIdx >= 0) {
+      const [ox, oy] = LEGACY_85600_CENTERS[bestIdx];
+      const isl = ARCHIPELAGO_ISLANDS[bestIdx];
+      return { x: x + (isl.cx - ox), y: y + (isl.cy - oy) };
+    }
+  }
+  const shift = Math.round((currentWorldSize - savedWorldSize) / 2);
+  return { x: x + shift, y: y + shift };
 }

@@ -7,7 +7,7 @@ import type {
   WorldPlacedTorch, WorldPlacedTotem, WorldPlacedWall
 } from '../models/types.js';
 import { playerSaveService } from './PlayerSaveService.js';
-import { MAINLAND_LEGACY_OFFSET } from '../world/terrain/islandArchipelago.js';
+import { migrateLegacyArchipelagoPoint } from '../world/terrain/islandArchipelago.js';
 import type { PersistedTribeRecord } from '../world/TribeManager.js';
 import type { WorldRoom } from '../world/WorldRoom.js';
 
@@ -223,10 +223,8 @@ export function hydrateWorldRoomFromRow(
   room.resetWorldToDayOne(validSeed);
 
   const state = (row.state_json || {}) as Partial<PersistedWorldStateJson>;
-  const coordShift =
-    room.world.size >= 50000 && (!state.worldSize || state.worldSize < 50000)
-      ? MAINLAND_LEGACY_OFFSET
-      : 0;
+  const shiftPt = (px: number, py: number) =>
+    migrateLegacyArchipelagoPoint(state.worldSize, room.world.size, px, py);
   room.tribeManager.importPersistedState(
     state.tribesState,
     bootNow,
@@ -250,8 +248,11 @@ export function hydrateWorldRoomFromRow(
       if (!tribeId && (!dormantOwnerId || !dormantExpiresAt || dormantExpiresAt <= bootNow)) {
         continue;
       }
-      const x = (Number(raw.x) || 0) + coordShift;
-      const y = (Number(raw.y) || 0) + coordShift;
+      const pos = shiftPt(Number(raw.x) || 0, Number(raw.y) || 0);
+      const claimPos =
+        typeof raw.claimX === 'number' && typeof raw.claimY === 'number'
+          ? shiftPt(raw.claimX, raw.claimY)
+          : pos;
       const isBanner = raw.kind === 'banner';
       const defaultSize = isBanner ? CONFIG.POLE_BANNER_SIZE_TILES : CONFIG.TOTEM_SIZE_TILES;
       const defaultMaxHp = isBanner ? CONFIG.POLE_BANNER_MAX_HP : CONFIG.TOTEM_MAX_HP;
@@ -262,10 +263,10 @@ export function hydrateWorldRoomFromRow(
         tribeTag: String(raw.tribeTag || 'TRB'),
         tribeName: String(raw.tribeName || 'Tribe'),
         ownerId: String(raw.ownerId || dormantOwnerId || ''),
-        x,
-        y,
-        claimX: typeof raw.claimX === 'number' ? raw.claimX + coordShift : x,
-        claimY: typeof raw.claimY === 'number' ? raw.claimY + coordShift : y,
+        x: pos.x,
+        y: pos.y,
+        claimX: claimPos.x,
+        claimY: claimPos.y,
         radius: Number(raw.radius) || (isBanner ? CONFIG.POLE_BANNER_RADIUS : CONFIG.TOTEM_RADIUS),
         level: Number(raw.level) || 1,
         sizeTiles: isBanner
@@ -292,13 +293,14 @@ export function hydrateWorldRoomFromRow(
       if (!raw || typeof raw.ownerId !== 'string' || typeof raw.expiresAt !== 'number') continue;
       if (raw.expiresAt <= bootNow) continue;
       const key = raw.tribeId || `owner:${raw.ownerId}`;
+      const zPos = shiftPt(Number(raw.x) || 0, Number(raw.y) || 0);
       room.brokenTotemZones.set(key, {
         id: Math.floor(Number(raw.id) || 1),
         tribeId: String(raw.tribeId || ''),
         tribeTag: String(raw.tribeTag || 'TRB'),
         ownerId: raw.ownerId,
-        x: (Number(raw.x) || 0) + coordShift,
-        y: (Number(raw.y) || 0) + coordShift,
+        x: zPos.x,
+        y: zPos.y,
         sizeTiles: Math.max(CONFIG.TOTEM_SIZE_TILES, Number(raw.sizeTiles) || CONFIG.TOTEM_SIZE_TILES),
         expiresAt: raw.expiresAt
       });
@@ -311,10 +313,11 @@ export function hydrateWorldRoomFromRow(
       if (!raw || typeof raw.id !== 'number') continue;
       if (raw.tribeId && !room.tribeManager.hasTribe(raw.tribeId)) continue;
       const ori: WallOrientation = raw.orientation === 'v' ? 'v' : 'h';
+      const wPos = shiftPt(Number(raw.x) || 0, Number(raw.y) || 0);
       const wall: WorldPlacedWall = {
         id: Math.floor(raw.id),
-        x: (Number(raw.x) || 0) + coordShift,
-        y: (Number(raw.y) || 0) + coordShift,
+        x: wPos.x,
+        y: wPos.y,
         orientation: ori,
         length: Number(raw.length) || CONFIG.WALL_LENGTH,
         thickness: Number(raw.thickness) || CONFIG.WALL_THICKNESS,
@@ -344,11 +347,12 @@ export function hydrateWorldRoomFromRow(
           : 'campfire';
       const rot = ((Number(raw.rotationQuarter) || 0) & 3) as RotationQuarter;
       const defaultTiles = kind === 'dock_hut' ? 5 : kind === 'hut' ? 3 : 2;
+      const sPos = shiftPt(Number(raw.x) || 0, Number(raw.y) || 0);
       const structure: WorldPlacedStructure = {
         id: Math.floor(raw.id),
         kind,
-        x: (Number(raw.x) || 0) + coordShift,
-        y: (Number(raw.y) || 0) + coordShift,
+        x: sPos.x,
+        y: sPos.y,
         tilesW: Number(raw.tilesW) || defaultTiles,
         tilesH: Number(raw.tilesH) || defaultTiles,
         rotationQuarter: rot,
@@ -370,10 +374,11 @@ export function hydrateWorldRoomFromRow(
     for (const raw of state.chests) {
       if (!raw || typeof raw.id !== 'number') continue;
       if (raw.ownerTribeId && !room.tribeManager.hasTribe(raw.ownerTribeId)) continue;
+      const cPos = shiftPt(Number(raw.x) || 0, Number(raw.y) || 0);
       const chest: WorldPlacedChest = {
         id: Math.floor(raw.id),
-        x: (Number(raw.x) || 0) + coordShift,
-        y: (Number(raw.y) || 0) + coordShift,
+        x: cPos.x,
+        y: cPos.y,
         radius: Number(raw.radius) || 25,
         ownerId: String(raw.ownerId || ''),
         ownerTribeId: raw.ownerTribeId ? String(raw.ownerTribeId) : null,
@@ -390,10 +395,11 @@ export function hydrateWorldRoomFromRow(
     for (const raw of state.torches) {
       if (!raw || typeof raw.id !== 'number') continue;
       if (raw.ownerTribeId && !room.tribeManager.hasTribe(raw.ownerTribeId)) continue;
+      const tPos = shiftPt(Number(raw.x) || 0, Number(raw.y) || 0);
       const torch: WorldPlacedTorch = {
         id: Math.floor(raw.id),
-        x: (Number(raw.x) || 0) + coordShift,
-        y: (Number(raw.y) || 0) + coordShift,
+        x: tPos.x,
+        y: tPos.y,
         ownerId: String(raw.ownerId || ''),
         ownerTribeId: raw.ownerTribeId ? String(raw.ownerTribeId) : null,
         createdAt: Number(raw.createdAt) || bootNow
@@ -411,14 +417,16 @@ export function hydrateWorldRoomFromRow(
       if (!def) continue;
       const spawnedAt = Math.min(bootNow, Number(raw.spawnedAt) || bootNow);
       if (bootNow - spawnedAt >= CONFIG.GROUND_DROP_TTL_MS) continue;
+      const dPos = shiftPt(Number(raw.x) || 0, Number(raw.y) || 0);
+      const dOrig = shiftPt(Number(raw.originX) || Number(raw.x) || 0, Number(raw.originY) || Number(raw.y) || 0);
       const drop: WorldGroundDrop = {
         id: Math.floor(raw.id),
         itemId: def.id,
         count: Math.max(1, Math.min(def.maxStack, Math.floor(Number(raw.count) || 1))),
-        x: (Number(raw.x) || 0) + coordShift,
-        y: (Number(raw.y) || 0) + coordShift,
-        originX: (Number(raw.originX) || Number(raw.x) || 0) + coordShift,
-        originY: (Number(raw.originY) || Number(raw.y) || 0) + coordShift,
+        x: dPos.x,
+        y: dPos.y,
+        originX: dOrig.x,
+        originY: dOrig.y,
         spawnedAt
       };
       room.groundDrops.set(drop.id, drop);
@@ -430,10 +438,11 @@ export function hydrateWorldRoomFromRow(
   if (Array.isArray(state.boats)) {
     for (const raw of state.boats) {
       if (!raw || typeof raw.id !== 'number') continue;
+      const bPos = shiftPt(Number(raw.x) || 0, Number(raw.y) || 0);
       const boat: WorldPirateBoat = {
         id: Math.floor(raw.id),
-        x: Number(raw.x) || 0,
-        y: Number(raw.y) || 0,
+        x: bPos.x,
+        y: bPos.y,
         angle: Number(raw.angle) || 0,
         wheelAngle: 0,
         speed: 0,
@@ -560,21 +569,12 @@ export class WorldPersistenceService {
     if (this.debounceTimer) { clearTimeout(this.debounceTimer); this.debounceTimer = null; }
     if (this.periodicTimer) { clearInterval(this.periodicTimer); this.periodicTimer = null; }
   }
-
   public scheduleSave(room: WorldRoom, regionId: string = CONFIG.REGION_ID, delayMs = 12_000): void {
     if (this.debounceTimer) return;
-    this.debounceTimer = setTimeout(() => {
-      this.debounceTimer = null;
-      void this.saveWorldRoomNow(room, regionId);
-    }, delayMs);
+    this.debounceTimer = setTimeout(() => { this.debounceTimer = null; void this.saveWorldRoomNow(room, regionId); }, delayMs);
     this.debounceTimer.unref?.();
   }
-
-  public saveWorldRoomNow(
-    room: WorldRoom,
-    regionId: string = CONFIG.REGION_ID,
-    refreshGraceOnShutdown = false
-  ): Promise<void> {
+  public saveWorldRoomNow(room: WorldRoom, regionId: string = CONFIG.REGION_ID, refreshGraceOnShutdown = false): Promise<void> {
     if (this.debounceTimer) { clearTimeout(this.debounceTimer); this.debounceTimer = null; }
     const now = Date.now();
     if (refreshGraceOnShutdown) room.refreshOfflineGraceForShutdown(now);
@@ -625,18 +625,9 @@ export class WorldPersistenceService {
   }
 
   public async flushPendingWrites(timeoutMs = 4500): Promise<void> {
-    await Promise.race([
-      this.writeChain.catch(() => {}),
-      new Promise<void>((resolve) => setTimeout(resolve, timeoutMs))
-    ]);
+    await Promise.race([this.writeChain.catch(() => {}), new Promise<void>((resolve) => setTimeout(resolve, timeoutMs))]);
   }
-
-  public async hydrateWorldRoom(
-    room: WorldRoom,
-    regionId: string = CONFIG.REGION_ID,
-    maxAttempts = 4,
-    retryDelayMs = 900
-  ): Promise<boolean> {
+  public async hydrateWorldRoom(room: WorldRoom, regionId: string = CONFIG.REGION_ID, maxAttempts = 4, retryDelayMs = 900): Promise<boolean> {
     const bootNow = Date.now();
     if (this.supabase) {
       for (let attempt = 1; attempt <= Math.max(1, maxAttempts); attempt++) {

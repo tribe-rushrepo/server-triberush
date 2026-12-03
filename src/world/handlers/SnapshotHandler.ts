@@ -229,6 +229,7 @@ export function buildSavedPlayerWorldState(
     tribeId: p.tribeId,
     hadBuildPermission: p.tribeId ? ctx.tribeManager.hasBuildPermission(p) : false,
     worldSeed: ctx.world.seed,
+    worldSize: ctx.world.size,
     savedAt: now,
     archipelagoMigrated: true
   };

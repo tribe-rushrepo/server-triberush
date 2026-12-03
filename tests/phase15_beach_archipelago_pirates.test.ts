@@ -8,7 +8,8 @@ import { WorldRoom } from '../src/world/WorldRoom.js';
 import {
   ARCHIPELAGO_ISLANDS,
   classifyArchipelagoPoint,
-  getIslandPointAt
+  getIslandPointAt,
+  migrateLegacyArchipelagoPoint
 } from '../src/world/terrain/islandArchipelago.js';
 
 const makeAcct = (id: string, username: string): PlayerProfileData => ({
@@ -22,31 +23,58 @@ const makeAcct = (id: string, username: string): PlayerProfileData => ({
 });
 
 describe('Phase 15: The Beach, Archipelago & Pirate Seas', () => {
-  it('expands world to 85,600x85,600 with ~60% seawater / ~40% islands and preserves 25,600x25,600 Center Mainland spawns', () => {
-    assert.equal(CONFIG.WORLD_SIZE, 85600);
+  it('expands world to 300,000x300,000 with 3-5 minute Pirate Boat open-sea voyages between all islands and preserves Mainland spawns + 85,600->300,000 migration', () => {
+    assert.equal(CONFIG.WORLD_SIZE, 300000);
     assert.equal(ARCHIPELAGO_ISLANDS.length, 10);
     const mainland = ARCHIPELAGO_ISLANDS[0];
     assert.equal(mainland.key, 'main');
-    assert.equal(mainland.cx, 42800);
-    assert.equal(mainland.cy, 42800);
+    assert.equal(mainland.cx, 150000);
+    assert.equal(mainland.cy, 150000);
 
-    let seaCount = 0;
-    let landCount = 0;
-    const grid = 80;
-    for (let gy = 0; gy < grid; gy++) {
-      const wy = ((gy + 0.5) / grid) * CONFIG.WORLD_SIZE;
-      for (let gx = 0; gx < grid; gx++) {
-        const wx = ((gx + 0.5) / grid) * CONFIG.WORLD_SIZE;
-        const info = classifyArchipelagoPoint(wx, wy, CONFIG.WORLD_SIZE);
-        if (info.isSeawater) seaCount++;
-        else landCount++;
+    // Measure exact shoreline-to-shoreline sailing distances at 310 px/s Pirate Boat max speed
+    const BOAT_SPEED = 310;
+    const sampleShore = (isl: (typeof ARCHIPELAGO_ISLANDS)[number]) => {
+      const pts: Array<[number, number]> = [];
+      for (let i = 0; i < 72; i++) {
+        const pt = getIslandPointAt(isl, (i / 72) * Math.PI * 2, 1);
+        pts.push([pt.x, pt.y]);
+      }
+      return pts;
+    };
+    const shores = ARCHIPELAGO_ISLANDS.map(sampleShore);
+    const minShoreDist = (idxA: number, idxB: number) => {
+      let best = Infinity;
+      for (const [x1, y1] of shores[idxA]) {
+        for (const [x2, y2] of shores[idxB]) {
+          const d = Math.hypot(x1 - x2, y1 - y2);
+          if (d < best) best = d;
+        }
+      }
+      return best;
+    };
+
+    for (let i = 1; i < ARCHIPELAGO_ISLANDS.length; i++) {
+      const dMain = minShoreDist(0, i);
+      const secMain = dMain / BOAT_SPEED;
+      assert.ok(
+        secMain >= 210 && secMain <= 320,
+        `Mainland -> ${ARCHIPELAGO_ISLANDS[i].key} must take ~3.5-5.2 min at 310px/s, got ${secMain.toFixed(0)}s`
+      );
+      for (let j = i + 1; j < ARCHIPELAGO_ISLANDS.length; j++) {
+        const dPair = minShoreDist(i, j);
+        const secPair = dPair / BOAT_SPEED;
+        assert.ok(
+          secPair >= 178,
+          `${ARCHIPELAGO_ISLANDS[i].key} <-> ${ARCHIPELAGO_ISLANDS[j].key} must be >= 3m apart, got ${secPair.toFixed(0)}s`
+        );
       }
     }
-    const seaPct = seaCount / (seaCount + landCount);
-    assert.ok(
-      seaPct >= 0.52 && seaPct <= 0.68,
-      `Expected ~60% seawater coverage, got ${(seaPct * 100).toFixed(1)}%`
-    );
+
+    // Verify seamless 85,600 -> 300,000 coordinate migration for Mainland & outer-island saves
+    const mainMig = migrateLegacyArchipelagoPoint(85600, 300000, 42800, 42800);
+    assert.deepEqual(mainMig, { x: 150000, y: 150000 });
+    const outerMig = migrateLegacyArchipelagoPoint(85600, 300000, 12200, 12200);
+    assert.deepEqual(outerMig, { x: ARCHIPELAGO_ISLANDS[1].cx, y: ARCHIPELAGO_ISLANDS[1].cy });
 
     const room = new WorldRoom(77715);
     for (let i = 0; i < 6; i++) {

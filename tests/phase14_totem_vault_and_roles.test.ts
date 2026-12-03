@@ -122,7 +122,8 @@ describe('Phase 14: 6-Tier Tribe Hierarchy, Shared Totem Vault, Global Load Lock
   it('stores Chieftain removed builds in Tribe Totem, enforces strict global single-instance Load Base lock, allows Chieftain 3m broken-Totem recovery, and persists Vault via WorldPersistenceService', async () => {
     const worldSvc = new WorldPersistenceService(null);
     const room = new WorldRoom(20261127);
-    clear20x20ForTest(room, 12800, 12800);
+    const C = CONFIG.SPAWN_CENTER;
+    clear20x20ForTest(room, C, C);
 
     const chief = room.joinPlayer(makeAcct('vault-chief', 'VaultChief')).player!;
     const ct1 = room.joinPlayer(makeAcct('vault-ct1', 'CoChiefOne')).player!;
@@ -130,11 +131,11 @@ describe('Phase 14: 6-Tier Tribe Hierarchy, Shared Totem Vault, Global Load Lock
     const raider = room.joinPlayer(makeAcct('vault-raider', 'EnemyRaider')).player!;
     for (const p of [chief, ct1, ct2, raider]) {
       p.spawnProtectedUntil = 0;
-      p.x = 12800;
-      p.y = 12800;
+      p.x = C;
+      p.y = C;
     }
-    raider.x = 15000;
-    raider.y = 15000;
+    raider.x = C + 2200;
+    raider.y = C + 2200;
 
     const tr = room.handleCreateTribe(chief.id, 'Totem Builders', 'TOTM', 'public');
     assert.strictEqual(tr.ok, true);
@@ -158,11 +159,11 @@ describe('Phase 14: 6-Tier Tribe Hierarchy, Shared Totem Vault, Global Load Lock
     ct1.inventory[5] = { itemId: 'stick', count: 10 };
     room.handleSelectSlot(ct1.id, 0);
 
-    const totemRes = room.handleBlueprintPlaceBuild(ct1.id, 'tribe_totem', 12800, 12800);
+    const totemRes = room.handleBlueprintPlaceBuild(ct1.id, 'tribe_totem', C, C);
     assert.strictEqual(totemRes.ok, true, totemRes.error);
-    const cfRes = room.handleBlueprintPlaceBuild(ct1.id, 'campfire', 12800, 12928);
+    const cfRes = room.handleBlueprintPlaceBuild(ct1.id, 'campfire', C, C + 128);
     assert.strictEqual(cfRes.ok, true, cfRes.error);
-    const chestRes = room.handleBlueprintPlaceBuild(ct1.id, 'wooden_chest', 12896, 12896);
+    const chestRes = room.handleBlueprintPlaceBuild(ct1.id, 'wooden_chest', C + 96, C + 96);
     assert.strictEqual(chestRes.ok, true, chestRes.error);
     chestRes.chest!.slots[0] = { itemId: 'cooked_beef', count: 6 };
 
@@ -176,34 +177,34 @@ describe('Phase 14: 6-Tier Tribe Hierarchy, Shared Totem Vault, Global Load Lock
     // Chieftain #2 (with 0 materials in inventory!) places the stored Campfire for FREE from Tribe Totem
     ct2.inventory[0] = { itemId: 'blueprint', count: 1 };
     room.handleSelectSlot(ct2.id, 0);
-    const freePlace = room.handleBlueprintPlaceBuild(ct2.id, 'campfire', 12800, 12928);
+    const freePlace = room.handleBlueprintPlaceBuild(ct2.id, 'campfire', C, C + 128);
     assert.strictEqual(freePlace.ok, true);
     assert.strictEqual(freePlace.usedStored, true);
     assert.strictEqual(room.blueprintService.getStoredBuildCount(tribeId, 'campfire'), 0);
 
     // Raider breaks the Totem -> Chieftain #1 (not only Chief!) can place a replacement Totem inside 20x20 within 3:00!
     for (const p of [chief, ct1, ct2]) {
-      p.x = 12650;
-      p.y = 12800;
+      p.x = C - 150;
+      p.y = C;
     }
     totemRes.totem!.hp = 5;
-    raider.x = 12800;
-    raider.y = 12800 + 36;
+    raider.x = C;
+    raider.y = C + 36;
     raider.inventory[0] = { itemId: 'wooden_sword', count: 1 };
     raider.activeSlot = 0;
     room.handleSwing(raider.id, -Math.PI / 2);
     assert.strictEqual(room.placedTotems.size, 0);
     assert.strictEqual(room.brokenTotemZones.size, 1);
 
-    ct1.x = 12800;
-    ct1.y = 12800;
+    ct1.x = C;
+    ct1.y = C;
     ct1.inventory[1] = { itemId: 'wood', count: 25 };
     ct1.inventory[2] = { itemId: 'stone', count: 15 };
-    const recovered = room.handleBlueprintPlaceBuild(ct1.id, 'tribe_totem', 12800, 12800);
+    const recovered = room.handleBlueprintPlaceBuild(ct1.id, 'tribe_totem', C, C);
     assert.strictEqual(recovered.ok, true, 'Chieftain must be able to recover broken Totem within 3:00');
     assert.strictEqual(room.brokenTotemZones.size, 0);
-    raider.x = 18000;
-    raider.y = 18000;
+    raider.x = C + 5200;
+    raider.y = C + 5200;
 
     // All 3 Tribe members go offline for 15 minutes -> base + Chest items auto-save to Tribe Vault & vanish!
     room.removePlayer(chief.id, { explicitLeave: true });
@@ -217,28 +218,28 @@ describe('Phase 14: 6-Tier Tribe Hierarchy, Shared Totem Vault, Global Load Lock
     await worldSvc.saveWorldRoomNow(room, 'asia', true);
     const roomB = new WorldRoom(999);
     assert.strictEqual(await worldSvc.hydrateWorldRoom(roomB, 'asia'), true);
-    clear20x20ForTest(roomB, 12800, 12800);
+    clear20x20ForTest(roomB, C, C);
 
     const rChief = roomB.joinPlayer(makeAcct(chief.id, chief.username)).player!;
     const rCt1 = roomB.joinPlayer(makeAcct(ct1.id, ct1.username)).player!;
     rChief.spawnProtectedUntil = 0;
     rCt1.spawnProtectedUntil = 0;
-    rChief.x = 12800;
-    rChief.y = 12800;
-    rCt1.x = 12800;
-    rCt1.y = 12800;
+    rChief.x = C;
+    rChief.y = C;
+    rCt1.x = C;
+    rCt1.y = C;
 
     // Both Chief and Chieftain see canLoadBaseNow === true BEFORE deployment
     assert.strictEqual(roomB.getBlueprintSummaryForPlayer(rChief).canLoadBaseNow, true);
     assert.strictEqual(roomB.getBlueprintSummaryForPlayer(rCt1).canLoadBaseNow, true);
 
     // Chieftain #1 loads the Tribe Base -> immediately locks Load Base for EVERYONE including Chief!
-    const loadedByCt = roomB.handleLoadBlueprintBuild(rCt1.id, 12800, 12800);
+    const loadedByCt = roomB.handleLoadBlueprintBuild(rCt1.id, C, C);
     assert.strictEqual(loadedByCt.ok, true, loadedByCt.error);
     assert.strictEqual(roomB.getBlueprintSummaryForPlayer(rChief).canLoadBaseNow, false);
     assert.strictEqual(roomB.getBlueprintSummaryForPlayer(rCt1).canLoadBaseNow, false);
 
-    const duplicateChiefLoad = roomB.handleLoadBlueprintBuild(rChief.id, 14000, 14000);
+    const duplicateChiefLoad = roomB.handleLoadBlueprintBuild(rChief.id, C + 1200, C + 1200);
     assert.strictEqual(duplicateChiefLoad.ok, false);
     assert.match(duplicateChiefLoad.error || '', /already placed/i);
 

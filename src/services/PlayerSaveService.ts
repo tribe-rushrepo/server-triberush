@@ -31,6 +31,7 @@ export interface SavedPlayerWorldState {
   tribeId: string | null;
   hadBuildPermission: boolean;
   worldSeed: number;
+  worldSize?: number;
   savedAt: number;
   archipelagoMigrated?: boolean;
 }
@@ -132,6 +133,9 @@ export function sanitizePlayerWorldState(raw: unknown): SavedPlayerWorldState | 
     tribeId: tribeRaw || null,
     hadBuildPermission: Boolean(obj.hadBuildPermission),
     worldSeed: Math.floor(worldSeed),
+    ...(Number.isFinite(Number(obj.worldSize)) && Number(obj.worldSize) > 0
+      ? { worldSize: Math.floor(Number(obj.worldSize)) }
+      : {}),
     savedAt: Number.isFinite(Number(obj.savedAt)) ? Number(obj.savedAt) : Date.now(),
     archipelagoMigrated: Boolean(obj.archipelagoMigrated)
   };

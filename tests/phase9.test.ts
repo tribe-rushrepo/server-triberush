@@ -1,5 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert';
+import { CONFIG } from '../src/config/index.js';
 import { PacketRateGuard } from '../src/websocket/packetRateGuard.js';
 import { WorldRoom } from '../src/world/WorldRoom.js';
 import type { PlayerProfileData } from '../src/models/types.js';
@@ -94,10 +95,11 @@ describe('5. Phase 9: Exact-Count Drop Slider, Reconnect Session Resume, Batched
       onRosterEvent: (ev) => events.push(ev)
     });
 
+    const C = CONFIG.SPAWN_CENTER;
     const host = room.joinPlayer(makeExplorer('bat-host', 'BatchHost')).player!;
     host.spawnProtectedUntil = 0;
-    host.x = 12800;
-    host.y = 12800;
+    host.x = C;
+    host.y = C;
 
     assert.strictEqual(room.handleCreateTribe('bat-host', 'Batch Clan', 'BTCH').ok, true);
     host.inventory[0] = { itemId: 'blueprint', count: 1 };
@@ -105,9 +107,9 @@ describe('5. Phase 9: Exact-Count Drop Slider, Reconnect Session Resume, Batched
     host.inventory[2] = { itemId: 'stone', count: 20 };
     host.inventory[4] = { itemId: 'wood', count: 32 };
     room.handleSelectSlot('bat-host', 0);
-    assert.strictEqual(room.handleBlueprintPlaceBuild('bat-host', 'tribe_totem', 12800, 12800).ok, true);
-    assert.strictEqual(room.handleBlueprintPlaceBuild('bat-host', 'wooden_wall', 12864, 12736, 'h').ok, true);
-    assert.strictEqual(room.handleBlueprintPlaceBuild('bat-host', 'wooden_chest', 12896, 12896).ok, true);
+    assert.strictEqual(room.handleBlueprintPlaceBuild('bat-host', 'tribe_totem', C, C).ok, true);
+    assert.strictEqual(room.handleBlueprintPlaceBuild('bat-host', 'wooden_wall', C + 64, C - 64, 'h').ok, true);
+    assert.strictEqual(room.handleBlueprintPlaceBuild('bat-host', 'wooden_chest', C + 96, C + 96).ok, true);
 
     room.removePlayer('bat-host', { explicitLeave: true });
     room.sweepOfflineBases(Date.now() + 16 * 60_000);
@@ -115,35 +117,35 @@ describe('5. Phase 9: Exact-Count Drop Slider, Reconnect Session Resume, Batched
 
     const rejoinedHost = room.joinPlayer(makeExplorer('bat-host', 'BatchHost')).player!;
     rejoinedHost.spawnProtectedUntil = 0;
-    rejoinedHost.x = 12800;
-    rejoinedHost.y = 12800;
+    rejoinedHost.x = C;
+    rejoinedHost.y = C;
     assert.strictEqual(rejoinedHost.tribeTag, 'BTCH');
-    for (const t of room.world.trees) if (Math.abs(t.x - 12800) < 1150 && Math.abs(t.y - 12800) < 1150) t.destroyedAt = 1;
-    for (const rk of room.world.rocks) if (Math.abs(rk.x - 12800) < 1150 && Math.abs(rk.y - 12800) < 1150) rk.destroyedAt = 1;
-    for (const b of room.world.bushes) if (Math.abs(b.x - 12800) < 1150 && Math.abs(b.y - 12800) < 1150) b.destroyedAt = 1;
+    for (const t of room.world.trees) if (Math.abs(t.x - C) < 1150 && Math.abs(t.y - C) < 1150) t.destroyedAt = 1;
+    for (const rk of room.world.rocks) if (Math.abs(rk.x - C) < 1150 && Math.abs(rk.y - C) < 1150) rk.destroyedAt = 1;
+    for (const b of room.world.bushes) if (Math.abs(b.x - C) < 1150 && Math.abs(b.y - C) < 1150) b.destroyedAt = 1;
     room.world.fallenLogs.splice(
       0,
       room.world.fallenLogs.length,
-      ...room.world.fallenLogs.filter((l) => Math.abs(l.x - 12800) >= 1150 || Math.abs(l.y - 12800) >= 1150)
+      ...room.world.fallenLogs.filter((l) => Math.abs(l.x - C) >= 1150 || Math.abs(l.y - C) >= 1150)
     );
     room.world.lakes.splice(
       0,
       room.world.lakes.length,
-      ...room.world.lakes.filter((lk) => Math.hypot(lk.x - 12800, lk.y - 12800) >= 1150 + lk.outerRadius)
+      ...room.world.lakes.filter((lk) => Math.hypot(lk.x - C, lk.y - C) >= 1150 + lk.outerRadius)
     );
     room.world.ponds.splice(
       0,
       room.world.ponds.length,
-      ...room.world.ponds.filter((pd) => Math.hypot(pd.x - 12800, pd.y - 12800) >= 1150 + pd.radius)
+      ...room.world.ponds.filter((pd) => Math.hypot(pd.x - C, pd.y - C) >= 1150 + pd.radius)
     );
     room.world.mudPatches.splice(
       0,
       room.world.mudPatches.length,
-      ...room.world.mudPatches.filter((md) => Math.hypot(md.x - 12800, md.y - 12800) >= 1150 + md.radius)
+      ...room.world.mudPatches.filter((md) => Math.hypot(md.x - C, md.y - C) >= 1150 + md.radius)
     );
 
     events.length = 0;
-    const deployed = room.handleLoadBlueprintBuild('bat-host', 12800, 12800);
+    const deployed = room.handleLoadBlueprintBuild('bat-host', C, C);
     assert.strictEqual(deployed.ok, true, deployed.error);
 
     const batched = events.filter((e) => e.type === 'BLUEPRINT_BASE_DEPLOYED');

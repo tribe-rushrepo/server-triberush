@@ -44,13 +44,13 @@ export const CONFIG = {
   SUPABASE_SERVICE_ROLE_KEY: (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim(),
   SUPABASE_ANON_KEY: (process.env.SUPABASE_ANON_KEY || '').trim(),
 
-  // 85600 x 85600 Archipelago & Ocean Open World (Center Mainland 25600x25600 around 42800,42800)
+  // 300000 x 300000 Vast Archipelago & Deep Ocean Open World (Center Mainland 25600x25600 around 150000,150000)
   WORLD_SEED: process.env.WORLD_SEED
     ? parseIntSafe(process.env.WORLD_SEED, 20261122)
     : rollRandomWorldSeed(),
-  WORLD_SIZE: 85600,
+  WORLD_SIZE: 300000,
   MAINLAND_SPAN: 25600,
-  SPAWN_CENTER: 42800,
+  SPAWN_CENTER: 150000,
   SPAWN_CLEARING_RADIUS: 560,
   PLAYER_RADIUS: 26,
 
