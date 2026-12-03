@@ -248,7 +248,8 @@ export class SeededWorld {
     bush: WorldBushNode,
     isBlockedByTerritory: (x: number, y: number) => boolean
   ): boolean {
-    const nextPos = this.findRandomResourceSpawn(bush.radius + 10, isBlockedByTerritory, bush.kind >= 5);
+    const onOuter = this.size >= 50000 && classifyArchipelagoPoint(bush.x, bush.y, this.size).island?.isMain === false;
+    const nextPos = this.findRandomResourceSpawn(bush.radius + 10, isBlockedByTerritory, onOuter);
     if (!nextPos) return false;
     this.removeNodeBucket(this.bushBuckets, bush, bush.radius + 220);
     bush.x = nextPos.x;
@@ -463,12 +464,12 @@ export class SeededWorld {
   }
 
   public isPointInsideWaterBody(
-    x: number,
-    y: number,
-    waterKind: 'pond' | 'lake',
-    waterId: number,
-    insetScale: number = 0.86
+    x: number, y: number, waterKind: 'pond' | 'lake' | 'sea_cove', waterId: number, insetScale = 0.86
   ): boolean {
+    if (waterKind === 'sea_cove') {
+      const arch = classifyArchipelagoPoint(x, y, this.size);
+      return arch.zone === 'shallow_sea' && arch.island?.id === waterId;
+    }
     if (waterKind === 'pond') {
       const pd = this.pondsById.get(waterId);
       if (!pd) return false;

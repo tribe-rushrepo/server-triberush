@@ -65,7 +65,7 @@ export interface WorldAnimalEntity {
   homeX: number;
   homeY: number;
   homeRadius: number;
-  homeWaterKind?: 'pond' | 'lake';
+  homeWaterKind?: 'pond' | 'lake' | 'sea_cove';
   homeWaterId?: number;
   radius: number;
   angle: number;
@@ -314,6 +314,7 @@ export type TotemHuntCounts = Partial<Record<AnimalKind, number>>;
 
 export interface WorldPlacedTotem {
   id: number;
+  kind?: 'totem' | 'banner';
   tribeId: string | null;
   tribeTag: string;
   tribeName: string;

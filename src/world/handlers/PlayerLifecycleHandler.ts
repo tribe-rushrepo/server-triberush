@@ -254,17 +254,15 @@ export function joinPlayerCore(
     if (ctx.tribeManager.isPrimaryChief(player.id, player.tribeId)) {
       ctx.blueprintService.migrateLegacyOwnerToTribe(player.id, player.tribeId);
     }
-    const tribeTotem = ctx.totemService.findTotemForTribe(
-      player.tribeId,
-      ctx.placedTotems.values()
-    );
-    if (tribeTotem && tribeTotem.dormantExpiresAt) {
-      tribeTotem.dormantExpiresAt = null;
-      tribeTotem.dormantOwnerId = null;
-      ctx.emitRosterEvent({
-        type: 'TOTEM_UPDATED',
-        totem: ctx.totemService.serializeTotem(tribeTotem)
-      });
+    for (const claim of ctx.totemService.findClaimsForTribe(player.tribeId, ctx.placedTotems.values())) {
+      if (claim.dormantExpiresAt) {
+        claim.dormantExpiresAt = null;
+        claim.dormantOwnerId = null;
+        ctx.emitRosterEvent({
+          type: 'TOTEM_UPDATED',
+          totem: ctx.totemService.serializeTotem(claim)
+        });
+      }
     }
   }
 
@@ -324,13 +322,14 @@ export function removePlayerCore(
         now
       );
       if (allOfflineNow) {
-        const totem = ctx.totemService.findTotemForTribe(prevTribeId, ctx.placedTotems.values());
-        if (totem) {
-          totem.dormantExpiresAt = now + CONFIG.DORMANT_TOTEM_DURATION_MS;
-          syncStandingBaseAutosaveCore(ctx, prevTribeId, now);
+        for (const claim of ctx.totemService.findClaimsForTribe(prevTribeId, ctx.placedTotems.values())) {
+          claim.dormantExpiresAt = now + CONFIG.DORMANT_TOTEM_DURATION_MS;
+          if (claim.kind !== 'banner') {
+            syncStandingBaseAutosaveCore(ctx, prevTribeId, now);
+          }
           ctx.emitRosterEvent({
             type: 'TOTEM_UPDATED',
-            totem: ctx.totemService.serializeTotem(totem)
+            totem: ctx.totemService.serializeTotem(claim)
           });
         }
       }

@@ -60,13 +60,13 @@ export function handleRenameTribeCore(
   const res = ctx.tribeManager.renameTribe(actor, name, tag, ctx.playersById, now);
   if (!res.ok || !res.tribeId) return { ok: false, error: res.error };
 
-  const standingTotem = ctx.totemService.findTotemForTribe(res.tribeId, ctx.placedTotems.values());
-  if (standingTotem) {
-    standingTotem.tribeName = res.name!;
-    standingTotem.tribeTag = res.tag!;
+  const tribeClaims = ctx.totemService.findClaimsForTribe(res.tribeId, ctx.placedTotems.values());
+  for (const claim of tribeClaims) {
+    claim.tribeName = res.name!;
+    claim.tribeTag = res.tag!;
     ctx.emitRosterEvent({
       type: 'TOTEM_UPDATED',
-      totem: ctx.totemService.serializeTotem(standingTotem)
+      totem: ctx.totemService.serializeTotem(claim)
     });
   }
   const collapseZone = ctx.brokenTotemZones.get(res.tribeId);

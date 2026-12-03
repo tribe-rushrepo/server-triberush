@@ -46,6 +46,7 @@ interface PersistedBlueprintPayload {
 
 const ALLOWED_STORED_BUILD_IDS = new Set<string>([
   'tribe_totem',
+  'pole_banner',
   'wooden_wall',
   'campfire',
   'cooking_pot',

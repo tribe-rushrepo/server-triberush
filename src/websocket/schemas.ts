@@ -103,6 +103,7 @@ export const BlueprintPlaceBuildSchema = z.object({
   type: z.literal('BLUEPRINT_PLACE_BUILD'),
   itemId: z.enum([
     'tribe_totem',
+    'pole_banner',
     'wooden_wall',
     'campfire',
     'cooking_pot',

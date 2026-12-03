@@ -252,8 +252,12 @@ export function hydrateWorldRoomFromRow(
       }
       const x = (Number(raw.x) || 0) + coordShift;
       const y = (Number(raw.y) || 0) + coordShift;
+      const isBanner = raw.kind === 'banner';
+      const defaultSize = isBanner ? CONFIG.POLE_BANNER_SIZE_TILES : CONFIG.TOTEM_SIZE_TILES;
+      const defaultMaxHp = isBanner ? CONFIG.POLE_BANNER_MAX_HP : CONFIG.TOTEM_MAX_HP;
       const totem: WorldPlacedTotem = {
         id: Math.floor(raw.id),
+        kind: isBanner ? 'banner' : 'totem',
         tribeId,
         tribeTag: String(raw.tribeTag || 'TRB'),
         tribeName: String(raw.tribeName || 'Tribe'),
@@ -262,11 +266,13 @@ export function hydrateWorldRoomFromRow(
         y,
         claimX: typeof raw.claimX === 'number' ? raw.claimX + coordShift : x,
         claimY: typeof raw.claimY === 'number' ? raw.claimY + coordShift : y,
-        radius: Number(raw.radius) || CONFIG.TOTEM_RADIUS,
+        radius: Number(raw.radius) || (isBanner ? CONFIG.POLE_BANNER_RADIUS : CONFIG.TOTEM_RADIUS),
         level: Number(raw.level) || 1,
-        sizeTiles: Math.max(CONFIG.TOTEM_SIZE_TILES, Number(raw.sizeTiles) || CONFIG.TOTEM_SIZE_TILES),
-        hp: Math.max(1, Math.min(CONFIG.TOTEM_MAX_HP, Number(raw.hp) || CONFIG.TOTEM_MAX_HP)),
-        maxHp: Number(raw.maxHp) || CONFIG.TOTEM_MAX_HP,
+        sizeTiles: isBanner
+          ? Math.max(CONFIG.POLE_BANNER_SIZE_TILES, Number(raw.sizeTiles) || defaultSize)
+          : Math.max(CONFIG.TOTEM_SIZE_TILES, Number(raw.sizeTiles) || defaultSize),
+        hp: Math.max(1, Math.min(defaultMaxHp, Number(raw.hp) || defaultMaxHp)),
+        maxHp: Number(raw.maxHp) || defaultMaxHp,
         huntCounts: {
           ...room.totemService.createEmptyHuntCounts(),
           ...(raw.huntCounts || {})

@@ -12,6 +12,7 @@ import type {
   WorldPlacedWall
 } from '../../models/types.js';
 import { placeBuildableEntityCore } from './BuildingHandler.js';
+import { removePoleBannerCore } from './PoleBannerHandler.js';
 import {
   countPlayersAboardBoat,
   getVaultBoatStatus,
@@ -48,8 +49,11 @@ export function handleBlueprintPlaceBuildCore(
     return { ok: false, error: 'Invalid buildable item.' };
   }
 
-  const requiresTotem = itemDef.placeable.requiresTotem !== false && itemDef.id !== 'tribe_totem';
-  if (requiresTotem || itemDef.id === 'tribe_totem') {
+  const requiresTotem =
+    itemDef.placeable.requiresTotem !== false &&
+    itemDef.id !== 'tribe_totem' &&
+    itemDef.id !== 'pole_banner';
+  if (requiresTotem || itemDef.id === 'tribe_totem' || itemDef.id === 'pole_banner') {
     if (!player.tribeId) {
       return { ok: false, error: 'Create or join a Tribe before building on the Blueprint.' };
     }
@@ -299,10 +303,12 @@ export function handleBlueprintRemoveEntityCore(
     entityY = boat.y;
     label = 'Pirate Boat';
   } else if (targetKind === 'totem') {
-    return {
-      ok: false,
-      error: 'Tribe Totem cannot be removed once placed.'
-    };
+    const rmBanner = removePoleBannerCore(ctx, player, targetId);
+    if (!rmBanner.ok) return { ok: false, error: rmBanner.error };
+    mappedItemId = 'pole_banner';
+    entityX = rmBanner.x ?? player.x;
+    entityY = rmBanner.y ?? player.y;
+    label = 'Pole Banner';
   }
 
   if (!mappedItemId) return { ok: false, error: 'Unsupported build type.' };
@@ -364,21 +370,20 @@ export function handleBlueprintRotateEntityCore(
       error: 'Only the Tribe Host or members with Build Permission can rotate this wall.'
     };
   }
-  const tribeTotem = ctx.totemService.findTotemForTribe(
+  const wallClaims = ctx.totemService.findClaimsForTribe(
     wall.tribeId ?? player.tribeId,
     ctx.placedTotems.values()
   );
   const nextOri: WallOrientation = wall.orientation === 'h' ? 'v' : 'h';
-  if (
-    tribeTotem &&
-    !ctx.totemService.isRectInsideTotem(
-      tribeTotem,
-      wall.x,
-      wall.y,
-      nextOri === 'h' ? wall.length / 2 - 2 : 0,
-      nextOri === 'v' ? wall.length / 2 - 2 : 0
-    )
-  ) {
+  const wallClaim = ctx.totemService.findCoveringTribeClaim(
+    wall.tribeId ?? player.tribeId,
+    wall.x,
+    wall.y,
+    nextOri === 'h' ? wall.length / 2 - 2 : 0,
+    nextOri === 'v' ? wall.length / 2 - 2 : 0,
+    wallClaims
+  );
+  if (wallClaims.length > 0 && !wallClaim) {
     return { ok: false, error: 'Rotated wall would extend outside Tribe territory.' };
   }
   const oldHalfW = wall.orientation === 'h' ? wall.length / 2 : wall.thickness / 2;
@@ -397,7 +402,11 @@ export function handleBlueprintRotateEntityCore(
     halfH: newHalfH
   });
   ctx.emitRosterEvent({ type: 'WALL_PLACED', wall });
-  ctx.syncStandingBaseAutosave(tribeTotem?.tribeId || tribeTotem?.ownerId || wall.ownerId);
+  if (wallClaim && wallClaim.kind !== 'banner') {
+    ctx.syncStandingBaseAutosave(wallClaim.tribeId || wallClaim.ownerId || wall.ownerId);
+  } else {
+    ctx.markWorldStateDirty();
+  }
   return { ok: true };
 }
 
@@ -427,13 +436,14 @@ export function handleBlueprintMoveEntityCore(
     };
   }
 
-  const tribeTotem = ctx.totemService.findTotemForTribe(
-    player.tribeId,
-    ctx.placedTotems.values()
-  );
-  if (!tribeTotem) {
-    return { ok: false, error: 'Must stay inside your Tribe Totem territory.' };
+  const tribeClaims = ctx.totemService.findClaimsForTribe(player.tribeId, ctx.placedTotems.values());
+  if (tribeClaims.length === 0) {
+    return { ok: false, error: 'Must stay inside your Tribe Totem or Pole Banner territory.' };
   }
+  const syncAfterMove = (claim: WorldPlacedTotem) => {
+    if (claim.kind !== 'banner') ctx.syncStandingBaseAutosave(claim.tribeId || claim.ownerId);
+    else ctx.markWorldStateDirty();
+  };
 
   if (targetKind === 'wall') {
     const wall = ctx.placedWalls.get(targetId);
@@ -451,16 +461,16 @@ export function handleBlueprintMoveEntityCore(
     if (Math.hypot(placeX - player.x, placeY - player.y) > 235) {
       return { ok: false, error: 'Move closer to place the wall.' };
     }
-    if (
-      !ctx.totemService.isRectInsideTotem(
-        tribeTotem,
-        placeX,
-        placeY,
-        nextOri === 'h' ? wall.length / 2 - 2 : 0,
-        nextOri === 'v' ? wall.length / 2 - 2 : 0
-      )
-    ) {
-      return { ok: false, error: 'Wall must stay inside your Tribe Totem territory.' };
+    const moveWallClaim = ctx.totemService.findCoveringTribeClaim(
+      player.tribeId,
+      placeX,
+      placeY,
+      nextOri === 'h' ? wall.length / 2 - 2 : 0,
+      nextOri === 'v' ? wall.length / 2 - 2 : 0,
+      tribeClaims
+    );
+    if (!moveWallClaim) {
+      return { ok: false, error: 'Wall must stay inside your Tribe Totem or Pole Banner territory.' };
     }
     for (const w of ctx.placedWalls.values()) {
       if (w.id === wall.id) continue;
@@ -504,7 +514,7 @@ export function handleBlueprintMoveEntityCore(
       halfH: newHalfH
     });
     ctx.emitRosterEvent({ type: 'WALL_PLACED', wall });
-    ctx.syncStandingBaseAutosave(tribeTotem.tribeId || tribeTotem.ownerId);
+    syncAfterMove(moveWallClaim);
     return { ok: true };
   }
 
@@ -524,8 +534,16 @@ export function handleBlueprintMoveEntityCore(
     if (Math.hypot(placeX - player.x, placeY - player.y) > 260) {
       return { ok: false, error: 'Move closer to relocate this structure.' };
     }
-    if (!ctx.totemService.isRectInsideTotem(tribeTotem, placeX, placeY, halfW - 2, halfH - 2)) {
-      return { ok: false, error: 'Structure must stay inside Tribe Totem territory.' };
+    const moveStructClaim = ctx.totemService.findCoveringTribeClaim(
+      player.tribeId,
+      placeX,
+      placeY,
+      halfW - 2,
+      halfH - 2,
+      tribeClaims
+    );
+    if (!moveStructClaim) {
+      return { ok: false, error: 'Structure must stay inside Tribe Totem or Pole Banner territory.' };
     }
     for (const other of ctx.placedStructures.values()) {
       if (other.id === s.id) continue;
@@ -566,7 +584,7 @@ export function handleBlueprintMoveEntityCore(
     }
     ctx.registerStructureColliders(s);
     ctx.emitRosterEvent({ type: 'STRUCTURE_PLACED', structure: s });
-    ctx.syncStandingBaseAutosave(tribeTotem.tribeId || tribeTotem.ownerId);
+    syncAfterMove(moveStructClaim);
     return { ok: true };
   }
 
@@ -584,8 +602,16 @@ export function handleBlueprintMoveEntityCore(
     if (Math.hypot(placeX - player.x, placeY - player.y) > 210) {
       return { ok: false, error: 'Move closer to place the chest.' };
     }
-    if (!ctx.totemService.isRectInsideTotem(tribeTotem, placeX, placeY, 31, 31)) {
-      return { ok: false, error: 'Chest must stay inside Tribe Totem territory.' };
+    const moveChestClaim = ctx.totemService.findCoveringTribeClaim(
+      player.tribeId,
+      placeX,
+      placeY,
+      31,
+      31,
+      tribeClaims
+    );
+    if (!moveChestClaim) {
+      return { ok: false, error: 'Chest must stay inside Tribe Totem or Pole Banner territory.' };
     }
     ctx.world.removeSolidCollider('chest', chest.id, chest.x, chest.y, chest.radius);
     if (
@@ -621,7 +647,7 @@ export function handleBlueprintMoveEntityCore(
         ownerTribeId: chest.ownerTribeId
       }
     });
-    ctx.syncStandingBaseAutosave(tribeTotem.tribeId || tribeTotem.ownerId);
+    syncAfterMove(moveChestClaim);
     return { ok: true };
   }
 
@@ -639,13 +665,20 @@ export function handleBlueprintMoveEntityCore(
     if (Math.hypot(placeX - player.x, placeY - player.y) > 210) {
       return { ok: false, error: 'Move closer to place the torch.' };
     }
-    if (!ctx.totemService.isPointInsideTotem(tribeTotem, placeX, placeY, 12)) {
-      return { ok: false, error: 'Torch must stay inside Tribe Totem territory.' };
+    const moveTorchClaim = ctx.totemService.findCoveringTribeClaimPoint(
+      player.tribeId,
+      placeX,
+      placeY,
+      12,
+      tribeClaims
+    );
+    if (!moveTorchClaim) {
+      return { ok: false, error: 'Torch must stay inside Tribe Totem or Pole Banner territory.' };
     }
     torch.x = placeX;
     torch.y = placeY;
     ctx.emitRosterEvent({ type: 'TORCH_PLACED', torch });
-    ctx.syncStandingBaseAutosave(tribeTotem.tribeId || tribeTotem.ownerId);
+    syncAfterMove(moveTorchClaim);
     return { ok: true };
   }
 

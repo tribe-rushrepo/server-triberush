@@ -75,15 +75,19 @@ describe('Phase 15: The Beach, Archipelago & Pirate Seas', () => {
     }
     assert.ok(mainlandRimPalms >= 30, 'Mainland beach-grass rim should feature abundant Coastal Palms');
 
-    const islandBushKinds = new Set<number>();
+    const outerBushKinds = new Set<number>();
+    let outerBushCount = 0;
     for (const b of bushes) {
-      if (b.kind >= 5) {
-        islandBushKinds.add(b.kind);
-        assert.equal(b.stickDrops, 1, `Island bush kind ${b.kind} must drop strictly 1 stick`);
-        assert.equal(b.spawnsFruit, false, 'Island bushes must not spawn berries');
+      assert.ok(b.kind >= 0 && b.kind <= 4, `All islands must use unified berry bush kinds 0..4, got ${b.kind}`);
+      const info = classifyArchipelagoPoint(b.x, b.y, room.world.size);
+      if (info.island && !info.island.isMain) {
+        outerBushKinds.add(b.kind);
+        outerBushCount += 1;
+        assert.ok(b.stickDrops >= 2 && b.stickDrops <= 4, `Unified bush must drop 2-4 sticks`);
       }
     }
-    assert.equal(islandBushKinds.size, 7, 'All 7 real-life island bush species (5..11) should spawn');
+    assert.equal(outerBushKinds.size, 5, 'All 5 unified berry bush types (0..4) should spawn on outer islands');
+    assert.ok(outerBushCount >= 800, `Outer islands should be well populated with unified bushes, got ${outerBushCount}`);
 
     const coastalRockKinds = new Set<number>();
     const coastalRockTiers = new Set<string>();

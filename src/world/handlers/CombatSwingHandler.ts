@@ -479,9 +479,14 @@ export function handleSwingCore(
       if (destroyed) {
         ctx.placedTotems.delete(totem.id);
         ctx.world.removeSolidCollider('totem', totem.id, totem.x, totem.y, totem.radius);
-        ctx.spawnGroundDrop('wood', 8, totem.x, totem.y);
-        ctx.spawnGroundDrop('stone', 4, totem.x, totem.y);
-        startBrokenTotemCollapseCore(ctx, totem, now);
+        if (totem.kind === 'banner') {
+          ctx.spawnGroundDrop('rope', 2, totem.x, totem.y);
+          ctx.spawnGroundDrop('wool', 4, totem.x, totem.y);
+        } else {
+          ctx.spawnGroundDrop('wood', 8, totem.x, totem.y);
+          ctx.spawnGroundDrop('stone', 4, totem.x, totem.y);
+          startBrokenTotemCollapseCore(ctx, totem, now);
+        }
         ctx.markWorldStateDirty();
       }
       const totemPayload = {

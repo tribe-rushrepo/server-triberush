@@ -22,7 +22,7 @@ export type CreateAnimalFn = (
   homeY: number,
   homeRadius: number,
   rng: () => number,
-  waterMeta?: { waterKind: 'pond' | 'lake'; waterId: number }
+  waterMeta?: { waterKind: 'pond' | 'lake' | 'sea_cove'; waterId: number }
 ) => WorldAnimalEntity;
 
 export function spawnInitialWildlifeEntities(
@@ -319,6 +319,70 @@ export function spawnInitialWildlifeEntities(
           const piper = createAnimal('sandpiper', pt.x, pt.y, pt.x, pt.y, 680, rng);
           piper.isAirborne = sp % 3 === 0;
           piper.birdPhaseUntil = Date.now() + 2800 + Math.floor(rng() * 3800);
+        }
+      }
+
+      // 5. PHASE 16 ALL-ISLAND WILDLIFE: Spawn ALL mainland land animals, birds, predators & coastal ducks on EVERY outer island!
+      if (!isMain) {
+        const isl = ARCHIPELAGO_ISLANDS[islIdx];
+        const areaScale = Math.max(0.75, (isl.rx * isl.ry) / (9500 * 9500));
+
+        const pickIslandGrassSpot = (radius: number): { x: number; y: number } | null => {
+          for (let tries = 0; tries < 24; tries++) {
+            const ang = rng() * Math.PI * 2;
+            const frac = Math.sqrt(rng()) * Math.max(0.25, isl.greenRatio - 0.035);
+            const pt = getIslandPointAt(isl, ang, frac);
+            if (!isStrictLandGrassPoint(pt.x, pt.y, world.size, 0.025)) continue;
+            if (world.overlapsWaterOrMud(pt.x, pt.y, radius + 20)) continue;
+            if (world.overlapsAnySolid(pt.x, pt.y, radius + 12)) continue;
+            return pt;
+          }
+          return null;
+        };
+
+        const islandLandRoster: ReadonlyArray<
+          readonly ['pig' | 'cow' | 'chicken' | 'sheep' | 'wolf' | 'lion' | 'sparrow' | 'crow', number]
+        > = [
+          ['pig', Math.max(3, Math.round(4 * areaScale))],
+          ['cow', Math.max(4, Math.round(5 * areaScale))],
+          ['chicken', Math.max(5, Math.round(6 * areaScale))],
+          ['sheep', Math.max(4, Math.round(6 * areaScale))],
+          ['wolf', Math.max(2, Math.round(3 * areaScale))],
+          ['lion', Math.max(2, Math.round(2 * areaScale))],
+          ['sparrow', Math.max(3, Math.round(4 * areaScale))],
+          ['crow', Math.max(2, Math.round(3 * areaScale))]
+        ];
+
+        for (const [kind, targetCount] of islandLandRoster) {
+          const spec = ANIMAL_SPECIES[kind];
+          for (let n = 0; n < targetCount; n++) {
+            const pt = pickIslandGrassSpot(spec.radius);
+            if (!pt) continue;
+            const ent = createAnimal(kind, pt.x, pt.y, pt.x, pt.y, 1100, rng);
+            if (kind === 'wolf') {
+              ent.isHiddenByCycle = true;
+            } else if (kind === 'sparrow' || kind === 'crow') {
+              ent.isAirborne = rng() < 0.45;
+              ent.birdPhaseUntil = Date.now() + 2500 + Math.floor(rng() * 4500);
+            }
+          }
+        }
+
+        // Shallow-cove Mallard Ducks swimming along each outer island's calm turquoise shoreline
+        const duckTarget = Math.max(3, Math.round(4 * areaScale));
+        for (let d = 0; d < duckTarget; d++) {
+          for (let tries = 0; tries < 20; tries++) {
+            const ang = rng() * Math.PI * 2;
+            const frac = 1.02 + rng() * 0.04;
+            const pt = getIslandPointAt(isl, ang, frac);
+            const info = classifyArchipelagoPoint(pt.x, pt.y, world.size);
+            if (info.zone !== 'shallow_sea' || info.island?.id !== isl.id) continue;
+            createAnimal('duck', pt.x, pt.y, pt.x, pt.y, 260, rng, {
+              waterKind: 'sea_cove',
+              waterId: isl.id
+            });
+            break;
+          }
         }
       }
     }

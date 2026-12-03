@@ -95,6 +95,29 @@ export const BUILDABLE_ITEMS: readonly Omit<ItemDefinition, 'netId'>[] = [
     }
   },
   {
+    id: 'pole_banner',
+    name: 'Pole Banner',
+    category: 'Build',
+    maxStack: 1,
+    iconKey: 'pole_banner',
+    handStyle: 'held_item',
+    placeable: {
+      kind: 'pole_banner',
+      maxDistance: 260,
+      radius: 20,
+      maxHp: 600,
+      requiresTotem: false
+    },
+    recipe: {
+      costs: [
+        { itemId: 'rope', count: 3 },
+        { itemId: 'wool', count: 10 }
+      ],
+      outputCount: 1,
+      station: 'hand'
+    }
+  },
+  {
     id: 'hut',
     name: 'Circular Hut',
     category: 'Build',

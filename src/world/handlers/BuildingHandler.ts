@@ -7,6 +7,7 @@ import type {
 import { classifyArchipelagoPoint } from '../terrain/islandArchipelago.js';
 import { displacePlayersOverlappingBoat } from '../pirateBoatCollision.js';
 import { snapGridLine, snapTileCenter, type WorldRoomContext } from './roomContext.js';
+import { placePoleBannerCore } from './PoleBannerHandler.js';
 import {
   findActiveCollapseZoneForPlayer,
   getVaultBoatStatus,
@@ -166,6 +167,11 @@ export function placeBuildableEntityCore(
     return { ok: true, action: 'boat_placed', boat };
   }
 
+  // 0B. Placing a Pole Banner (10x10 Outpost Claim displaying 4-char Tribe Tag, fits Coastal Dock & all builds)
+  if (placeCfg.kind === 'pole_banner') {
+    return placePoleBannerCore(ctx, player, rawX, rawY, placeCfg.maxDistance, onConsumeCost);
+  }
+
   // 1. Placing a Tribe Totem (Chief, High Chief, or Chieftain)
   if (placeCfg.kind === 'totem') {
     if (!player.tribeId) {
@@ -311,24 +317,20 @@ export function placeBuildableEntityCore(
     return { ok: true, action: 'totem_placed', totem };
   }
 
-  // Strict Tribe Totem Territory Gate + Chief/High Chief/Chieftain Permission Check
-  const tribeTotem = ctx.totemService.findTotemForTribe(
-    player.tribeId,
-    ctx.placedTotems.values()
-  );
-  if (!tribeTotem) {
-    return {
-      ok: false,
-      error:
-        'Must build inside your Tribe Totem territory (create a Tribe and place your Totem first).'
-    };
+  // Strict Tribe Totem OR Pole Banner Territory Gate + Chief/High Chief/Chieftain Permission Check
+  const tribeClaims = ctx.totemService.findClaimsForTribe(player.tribeId, ctx.placedTotems.values());
+  if (tribeClaims.length === 0) {
+    return { ok: false, error: 'Must build inside your Tribe Totem or Pole Banner territory.' };
   }
   if (!ctx.tribeManager.hasBuildPermission(player)) {
-    return {
-      ok: false,
-      error: 'Only the Chief, High Chief, or Chieftains can build.'
-    };
+    return { ok: false, error: 'Only the Chief, High Chief, or Chieftains can build.' };
   }
+  const syncAfterPlace = (claim: WorldPlacedTotem) => {
+    if (claim.kind !== 'banner') {
+      ctx.syncStandingBaseAutosave(claim.tribeId || claim.ownerId, now);
+      if (!claim.tribeId) ctx.syncPlayerInventory(player);
+    } else ctx.markWorldStateDirty();
+  };
 
   // 2. Placing a Chest
   if (placeCfg.kind === 'chest') {
@@ -337,8 +339,9 @@ export function placeBuildableEntityCore(
     if (Math.hypot(placeX - player.x, placeY - player.y) > placeCfg.maxDistance + 36) {
       return { ok: false, error: 'Place chest closer to your marble.' };
     }
-    if (!ctx.totemService.isRectInsideTotem(tribeTotem, placeX, placeY, 31, 31)) {
-      return { ok: false, error: 'Must build inside your Tribe Totem territory.' };
+    const chestClaim = ctx.totemService.findCoveringTribeClaim(player.tribeId, placeX, placeY, 31, 31, tribeClaims);
+    if (!chestClaim) {
+      return { ok: false, error: 'Must build inside your Tribe Totem or Pole Banner territory.' };
     }
 
     let ownedChests = 0;
@@ -384,8 +387,7 @@ export function placeBuildableEntityCore(
     player.structuresBuilt += 1;
     player.score += 15;
 
-    ctx.syncStandingBaseAutosave(tribeTotem.tribeId || tribeTotem.ownerId, now);
-    if (!tribeTotem.tribeId) ctx.syncPlayerInventory(player);
+    syncAfterPlace(chestClaim);
     ctx.emitRosterEvent({
       type: 'CHEST_PLACED',
       chest: {
@@ -407,8 +409,9 @@ export function placeBuildableEntityCore(
     if (Math.hypot(placeX - player.x, placeY - player.y) > placeCfg.maxDistance + 36) {
       return { ok: false, error: 'Place torch closer to your marble.' };
     }
-    if (!ctx.totemService.isPointInsideTotem(tribeTotem, placeX, placeY, 12)) {
-      return { ok: false, error: 'Must build inside your Tribe Totem territory.' };
+    const torchClaim = ctx.totemService.findCoveringTribeClaimPoint(player.tribeId, placeX, placeY, 12, tribeClaims);
+    if (!torchClaim) {
+      return { ok: false, error: 'Must build inside your Tribe Totem or Pole Banner territory.' };
     }
 
     let ownedTorches = 0;
@@ -440,8 +443,7 @@ export function placeBuildableEntityCore(
     player.structuresBuilt += 1;
     player.score += 10;
 
-    ctx.syncStandingBaseAutosave(tribeTotem.tribeId || tribeTotem.ownerId, now);
-    if (!tribeTotem.tribeId) ctx.syncPlayerInventory(player);
+    syncAfterPlace(torchClaim);
     ctx.emitRosterEvent({ type: 'TORCH_PLACED', torch });
     return { ok: true, action: 'torch_placed', torch };
   }
@@ -464,16 +466,16 @@ export function placeBuildableEntityCore(
     if (Math.hypot(placeX - player.x, placeY - player.y) > placeCfg.maxDistance + 48) {
       return { ok: false, error: 'Place wall closer to your marble.' };
     }
-    if (
-      !ctx.totemService.isRectInsideTotem(
-        tribeTotem,
-        placeX,
-        placeY,
-        wallOri === 'h' ? length / 2 - 2 : 0,
-        wallOri === 'v' ? length / 2 - 2 : 0
-      )
-    ) {
-      return { ok: false, error: 'Walls must stay inside your Tribe Totem territory.' };
+    const wallClaim = ctx.totemService.findCoveringTribeClaim(
+      player.tribeId,
+      placeX,
+      placeY,
+      wallOri === 'h' ? length / 2 - 2 : 0,
+      wallOri === 'v' ? length / 2 - 2 : 0,
+      tribeClaims
+    );
+    if (!wallClaim) {
+      return { ok: false, error: 'Walls must stay inside your Tribe Totem or Pole Banner territory.' };
     }
 
     let ownedWalls = 0;
@@ -529,8 +531,7 @@ export function placeBuildableEntityCore(
     player.structuresBuilt += 1;
     player.score += 15;
 
-    ctx.syncStandingBaseAutosave(tribeTotem.tribeId || tribeTotem.ownerId, now);
-    if (!tribeTotem.tribeId) ctx.syncPlayerInventory(player);
+    syncAfterPlace(wallClaim);
     ctx.emitRosterEvent({ type: 'WALL_PLACED', wall });
     return { ok: true, action: 'wall_placed', wall };
   }
@@ -554,8 +555,16 @@ export function placeBuildableEntityCore(
     if (Math.hypot(placeX - player.x, placeY - player.y) > placeCfg.maxDistance + 64) {
       return { ok: false, error: `Place ${itemDef.name} closer to your marble.` };
     }
-    if (!ctx.totemService.isRectInsideTotem(tribeTotem, placeX, placeY, halfW - 2, halfH - 2)) {
-      return { ok: false, error: 'Must build inside your Tribe Totem territory.' };
+    const structClaim = ctx.totemService.findCoveringTribeClaim(
+      player.tribeId,
+      placeX,
+      placeY,
+      halfW - 2,
+      halfH - 2,
+      tribeClaims
+    );
+    if (!structClaim) {
+      return { ok: false, error: 'Must build inside your Tribe Totem or Pole Banner territory.' };
     }
 
     const resolvedRot: RotationQuarter =
@@ -674,8 +683,7 @@ export function placeBuildableEntityCore(
     player.structuresBuilt += 1;
     player.score += sKind === 'hut' ? 60 : sKind === 'watchtower' ? 45 : 30;
 
-    ctx.syncStandingBaseAutosave(tribeTotem.tribeId || tribeTotem.ownerId, now);
-    if (!tribeTotem.tribeId) ctx.syncPlayerInventory(player);
+    syncAfterPlace(structClaim);
     ctx.emitRosterEvent({ type: 'STRUCTURE_PLACED', structure });
     return { ok: true, action: 'structure_placed', structure };
   }

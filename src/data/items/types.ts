@@ -38,6 +38,7 @@ export interface ItemPlaceableConfig {
     | 'torch'
     | 'wall'
     | 'totem'
+    | 'pole_banner'
     | 'hut'
     | 'watchtower'
     | 'campfire'

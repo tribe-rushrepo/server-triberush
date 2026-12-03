@@ -124,9 +124,94 @@ export class TotemService {
   ): WorldPlacedTotem | null {
     if (!tribeId) return null;
     for (const t of totems) {
-      if (t.tribeId === tribeId) return t;
+      if (t.tribeId === tribeId && t.kind !== 'banner') return t;
     }
     return null;
+  }
+
+  public findClaimsForTribe(
+    tribeId: string | null | undefined,
+    totems: Iterable<WorldPlacedTotem>
+  ): WorldPlacedTotem[] {
+    if (!tribeId) return [];
+    const out: WorldPlacedTotem[] = [];
+    for (const t of totems) {
+      if (t.tribeId === tribeId) out.push(t);
+    }
+    return out;
+  }
+
+  public countBannersForTribe(
+    tribeId: string | null | undefined,
+    totems: Iterable<WorldPlacedTotem>
+  ): number {
+    if (!tribeId) return 0;
+    let count = 0;
+    for (const t of totems) {
+      if (t.tribeId === tribeId && t.kind === 'banner') count += 1;
+    }
+    return count;
+  }
+
+  public findCoveringTribeClaim(
+    tribeId: string | null | undefined,
+    cx: number,
+    cy: number,
+    halfW: number,
+    halfH: number,
+    totems: Iterable<WorldPlacedTotem>
+  ): WorldPlacedTotem | null {
+    if (!tribeId) return null;
+    let bannerMatch: WorldPlacedTotem | null = null;
+    for (const t of totems) {
+      if (t.tribeId !== tribeId) continue;
+      if (!this.isRectInsideTotem(t, cx, cy, halfW, halfH)) continue;
+      if (t.kind !== 'banner') return t;
+      if (!bannerMatch) bannerMatch = t;
+    }
+    return bannerMatch;
+  }
+
+  public findCoveringTribeClaimPoint(
+    tribeId: string | null | undefined,
+    x: number,
+    y: number,
+    inset: number,
+    totems: Iterable<WorldPlacedTotem>
+  ): WorldPlacedTotem | null {
+    if (!tribeId) return null;
+    let bannerMatch: WorldPlacedTotem | null = null;
+    for (const t of totems) {
+      if (t.tribeId !== tribeId) continue;
+      if (!this.isPointInsideTotem(t, x, y, inset)) continue;
+      if (t.kind !== 'banner') return t;
+      if (!bannerMatch) bannerMatch = t;
+    }
+    return bannerMatch;
+  }
+
+  public doesBannerOverlapOtherClaims(
+    x: number,
+    y: number,
+    sizeTiles: number,
+    totems: Iterable<WorldPlacedTotem>,
+    ownTribeId: string
+  ): boolean {
+    const halfPx = (sizeTiles * CONFIG.BUILD_GRID_SIZE) / 2;
+    const enemyBuf = CONFIG.TOTEM_NEUTRAL_BUFFER;
+    for (const other of totems) {
+      const isOwn = other.tribeId === ownTribeId;
+      if (isOwn && other.kind !== 'banner') continue;
+      const buf = isOwn ? 0 : enemyBuf;
+      const b = this.getTotemBounds(other);
+      const overlaps =
+        x - halfPx - buf < b.maxX &&
+        x + halfPx + buf > b.minX &&
+        y - halfPx - buf < b.maxY &&
+        y + halfPx + buf > b.minY;
+      if (overlaps) return true;
+    }
+    return false;
   }
 
   public findClaimCoveringPoint(
@@ -170,14 +255,23 @@ export class TotemService {
   ): WorldPlacedTotem | null {
     if (!ownerId) return null;
     for (const t of totems) {
+      if (t.kind === 'banner') continue;
       if (t.ownerId === ownerId || t.dormantOwnerId === ownerId) return t;
     }
     return null;
   }
 
   public serializeTotem(totem: WorldPlacedTotem) {
+    const isBanner = totem.kind === 'banner';
+    const resolvedSize =
+      typeof totem.sizeTiles === 'number' && totem.sizeTiles > 0
+        ? totem.sizeTiles
+        : isBanner
+          ? CONFIG.POLE_BANNER_SIZE_TILES
+          : CONFIG.TOTEM_SIZE_TILES;
     return {
       id: totem.id,
+      kind: isBanner ? ('banner' as const) : ('totem' as const),
       tribeId: totem.tribeId,
       tribeTag: totem.tribeTag,
       tribeName: totem.tribeName,
@@ -188,7 +282,7 @@ export class TotemService {
       claimY: typeof totem.claimY === 'number' ? totem.claimY : totem.y,
       radius: totem.radius,
       level: 1,
-      sizeTiles: CONFIG.TOTEM_SIZE_TILES,
+      sizeTiles: resolvedSize,
       hp: totem.hp,
       maxHp: totem.maxHp,
       huntCounts: { ...totem.huntCounts },

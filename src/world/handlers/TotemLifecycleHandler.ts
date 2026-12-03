@@ -481,6 +481,16 @@ export function stepDormantTotemsAndCollapseZonesCore(
     }
 
     if (now >= totem.dormantExpiresAt) {
+      if (totem.kind === 'banner') {
+        totem.dormantExpiresAt = null;
+        totem.dormantOwnerId = null;
+        ctx.emitRosterEvent({
+          type: 'TOTEM_UPDATED',
+          totem: ctx.totemService.serializeTotem(totem)
+        });
+        changed = true;
+        continue;
+      }
       if (totem.tribeId) {
         if (packAndVanishTribeBaseCore(ctx, totem.tribeId, now)) {
           changed = true;

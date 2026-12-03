@@ -42,6 +42,14 @@ export const RESOURCE_ITEMS: readonly Omit<ItemDefinition, 'netId'>[] = [
     handStyle: 'held_item'
   },
   {
+    id: 'wool',
+    name: 'Wool',
+    category: 'Resources',
+    maxStack: 32,
+    iconKey: 'wool',
+    handStyle: 'held_item'
+  },
+  {
     id: 'fiber',
     name: 'Plant Fiber',
     category: 'Resources',

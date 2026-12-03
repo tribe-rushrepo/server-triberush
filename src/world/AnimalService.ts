@@ -110,7 +110,7 @@ export class AnimalService {
     homeY: number,
     homeRadius: number,
     rng: () => number,
-    waterMeta?: { waterKind: 'pond' | 'lake'; waterId: number }
+    waterMeta?: { waterKind: 'pond' | 'lake' | 'sea_cove'; waterId: number }
   ): WorldAnimalEntity {
     const spec = ANIMAL_SPECIES[kind];
     const angle = Number(((rng() * 2 - 1) * Math.PI).toFixed(3));
@@ -246,6 +246,10 @@ export class AnimalService {
             spec.meatMin +
             Math.floor(Math.random() * (spec.meatMax - spec.meatMin + 1));
           callbacks.onSpawnDrop(spec.meatItem, meatCount, animal.x, animal.y);
+        }
+
+        if (animal.kind === 'sheep') {
+          callbacks.onSpawnDrop('wool', Math.random() < 0.5 ? 1 : 2, animal.x, animal.y);
         }
 
         if (spec.leatherChance > 0) {
