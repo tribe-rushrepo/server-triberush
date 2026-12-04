@@ -436,10 +436,15 @@ export function getDockHutWingBoxes(
   rotationQuarter: number = 0
 ): Array<{ kind: 'structure'; id: number; x: number; y: number; halfW: number; halfH: number }> {
   const rot = ((Math.round(rotationQuarter) % 4) + 4) % 4;
-  // Unrotated (rot=0): Land Door #1 at West (-148, 0), Sea Pier Door #2 at East (+12, 0), 80px clear central hall
+  // Unrotated (rot=0): Thin perimeter walls matching visual timber cabin (-148..+12 x -142..+114),
+  // opening the entire 136x232 interior room with wide 72px West & East doors (-36..+36)!
   const localWings = [
-    { lx: -68, ly: -88, hw: 80, hh: 48 },
-    { lx: -68, ly: 88, hw: 80, hh: 48 }
+    { lx: -68, ly: -136, hw: 80, hh: 6 },
+    { lx: -68, ly: 108, hw: 80, hh: 6 },
+    { lx: -142, ly: -89, hw: 6, hh: 53 },
+    { lx: -142, ly: 75, hw: 6, hh: 39 },
+    { lx: 6, ly: -89, hw: 6, hh: 53 },
+    { lx: 6, ly: 75, hw: 6, hh: 39 }
   ];
   return localWings.map((w) => {
     let rx = w.lx;
