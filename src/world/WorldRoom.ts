@@ -24,6 +24,8 @@ import {
 import { handleUseOrPlaceItemCore } from './handlers/BuildingHandler.js';
 import { handleRespawnCore, handleSwingCore } from './handlers/CombatSwingHandler.js';
 import { handleToggleAdminPolearmCore } from './handlers/AdminPolearmHandler.js';
+import { handleAdminSlashCommandCore, type ForceDisconnectPlayerFn } from './handlers/AdminCommandHandler.js';
+import type { TribeRushAuthService } from '../services/AuthService.js';
 import {
   addItemToSlotsCore, countPlayerItemCore, deductPlayerItemCore, handleCraftItemCore,
   handleDropHeldItemCore, handleEquipHeldItemCore, handleMoveSlotCore, handleOpenChestCore,
@@ -44,26 +46,17 @@ import {
   stripSpareTribeTotemItemsCore, sweepExpiredOfflineBasesCore
 } from './handlers/TotemHutHandler.js';
 import {
-  getBlueprintSummaryForPlayerCore,
-  handleBlueprintRetrieveBoatCore,
-  stepDormantTotemsAndCollapseZonesCore,
-  syncBoatBlueprintForOwner,
-  syncStandingBaseAutosaveCore
+  getBlueprintSummaryForPlayerCore, handleBlueprintRetrieveBoatCore,
+  stepDormantTotemsAndCollapseZonesCore, syncBoatBlueprintForOwner, syncStandingBaseAutosaveCore
 } from './handlers/TotemLifecycleHandler.js';
-import {
-  handleCookMeatCore,
-  handleFeedStructureCore
-} from './handlers/StructureFuelCookHandler.js';
+import { handleCookMeatCore, handleFeedStructureCore } from './handlers/StructureFuelCookHandler.js';
 import {
   handleChatMessageCore, handleCreateTribeCore, handleDisbandTribeCore, handleJoinTribeCore,
   handleKickTribeMemberCore, handleLeaveTribeCore, handleRenameTribeCore, handleRespondTribeLeaveCore,
   handleRespondTribeRequestCore, handleSetTribeBuildPermissionCore, handleSetTribeMemberRolesCore,
   handleSetTribeVisibilityCore
 } from './handlers/TribeChatHandler.js';
-import {
-  BINARY_PACKET_SNAPSHOT, SNAPSHOT_HEADER_BYTES, SNAPSHOT_PLAYER_STRIDE,
-  SNAPSHOT_TRAILER_BYTES, type WorldRoomContext
-} from './handlers/roomContext.js';
+import { BINARY_PACKET_SNAPSHOT, SNAPSHOT_HEADER_BYTES, SNAPSHOT_PLAYER_STRIDE, SNAPSHOT_TRAILER_BYTES, type WorldRoomContext } from './handlers/roomContext.js';
 import { SessionResumeCache } from './handlers/sessionResumeCache.js';
 
 export { BINARY_PACKET_SNAPSHOT, SNAPSHOT_HEADER_BYTES, SNAPSHOT_PLAYER_STRIDE, SNAPSHOT_TRAILER_BYTES };
@@ -690,5 +683,14 @@ export class WorldRoom {
 
   public handleToggleAdminPolearm(playerId: string, active?: boolean) {
     return handleToggleAdminPolearmCore(this.ctx, playerId, active);
+  }
+  public handleAdminSlashCommand(
+    playerId: string, rawText: string, authService: TribeRushAuthService,
+    forceDisconnectPlayer?: ForceDisconnectPlayerFn, now?: number
+  ) {
+    return handleAdminSlashCommandCore({
+      ctx: this.ctx, playerId, rawText, authService, forceDisconnectPlayer,
+      removePlayerFromWorld: (tid) => this.removePlayer(tid), now
+    });
   }
 }

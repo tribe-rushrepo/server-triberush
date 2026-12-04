@@ -480,6 +480,7 @@ export interface PlayerProfileData {
   earnedTitle?: string | null;
   isAdmin: boolean;
   hasFrostPolearm?: boolean;
+  canUseAdminCmds?: boolean;
   isBanned: boolean;
   banReason?: string | null;
 }
@@ -492,6 +493,7 @@ export interface ActiveWorldPlayer {
   title: string | null;
   isAdmin: boolean;
   hasFrostPolearm?: boolean;
+  canUseAdminCmds?: boolean;
   polearmStanceActive?: boolean;
   polearmComboStage?: number;
   polearmLastAttackEndAt?: number;

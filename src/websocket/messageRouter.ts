@@ -5,6 +5,7 @@ import { tribeRushAuthService } from '../services/AuthService.js';
 import { decodeCompactInventory, playerSaveService } from '../services/PlayerSaveService.js';
 import { worldPersistenceService } from '../services/WorldPersistenceService.js';
 import type { WorldRoom } from '../world/WorldRoom.js';
+import { isSlashCommandText, type ForceDisconnectPlayerFn } from '../world/handlers/AdminCommandHandler.js';
 import { packetRateGuard } from './packetRateGuard.js';
 import type { ClientMessage } from './schemas.js';
 
@@ -18,6 +19,7 @@ export interface MessageRouterContext {
   isConnectionActive: () => boolean;
   getOnlinePlayerCount: () => number;
   sendJsonToPlayer: (playerId: string, payload: Record<string, unknown>) => void;
+  forceDisconnectPlayer?: ForceDisconnectPlayerFn;
   setUseJsonSnapshots?: (enabled: boolean) => void;
 }
 
@@ -69,11 +71,13 @@ export async function dispatchClientMessage(
       if (ctx.hasJoinedWorld() && worldRoom.getPlayer(playerId)) {
         return;
       }
-      const profile = await tribeRushAuthService.getPlayerByIdAsync(playerId, username);
+      const profile = await tribeRushAuthService.getPlayerByIdAsync(playerId, username, true);
       if (!profile || profile.isBanned) {
         ctx.sendJsonToPlayer(playerId, {
           type: 'ERROR',
-          message: 'Account not found or suspended.'
+          message: profile?.isBanned
+            ? `Your account is banned. Reason: ${profile.banReason || 'Banned by Admin'}`
+            : 'Account not found or suspended.'
         });
         return;
       }
@@ -430,6 +434,15 @@ export async function dispatchClientMessage(
       return;
     }
     case 'CHAT_MESSAGE': {
+      if (isSlashCommandText(msg.text)) {
+        await worldRoom.handleAdminSlashCommand(
+          playerId,
+          msg.text,
+          tribeRushAuthService,
+          ctx.forceDisconnectPlayer
+        );
+        return;
+      }
       worldRoom.handleChatMessage(playerId, msg.text);
       return;
     }

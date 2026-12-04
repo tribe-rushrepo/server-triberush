@@ -276,6 +276,35 @@ export class WebSocketManager {
     }
   }
 
+  /**
+   * Immediately kicks/disconnects all active WebSocket connections for a target player
+   * (used by authoritative /ban and /kick admin commands).
+   */
+  public forceDisconnectPlayer(
+    playerId: string,
+    code: number,
+    reason: string,
+    errorMessage?: string
+  ): void {
+    if (errorMessage) {
+      this.sendJsonToPlayer(playerId, { type: 'ERROR', message: errorMessage });
+    }
+    this.worldRoom.removePlayer(playerId);
+    const set = this.socketsByPlayer.get(playerId);
+    if (set) {
+      for (const ws of set) {
+        try {
+          ws.close(code, reason);
+        } catch {
+          // Ignore close errors
+        }
+      }
+      set.clear();
+      this.socketsByPlayer.delete(playerId);
+    }
+    packetRateGuard.clearPlayer(playerId);
+  }
+
   public handleConnection(socket: TrackedWebSocket, token: string, guestName?: string): void {
     let verified = token ? tribeRushAuthService.verifyToken(token) : null;
 
@@ -449,6 +478,8 @@ export class WebSocketManager {
               Boolean(this.socketsByPlayer.get(playerId)?.has(socket)),
             getOnlinePlayerCount: () => this.getOnlinePlayerCount(),
             sendJsonToPlayer: (pid, payload) => this.sendJsonToPlayer(pid, payload),
+            forceDisconnectPlayer: (pid, code, reason, errMsg) =>
+              this.forceDisconnectPlayer(pid, code, reason, errMsg),
             setUseJsonSnapshots: (enabled) => {
               socket.__useJsonSnapshots = enabled;
             }

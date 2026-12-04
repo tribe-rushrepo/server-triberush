@@ -157,6 +157,7 @@ export function joinPlayerCore(
     title,
     isAdmin: profile.isAdmin,
     hasFrostPolearm: Boolean(profile.hasFrostPolearm),
+    canUseAdminCmds: Boolean(profile.canUseAdminCmds),
     polearmStanceActive: false,
     polearmComboStage: 0,
     polearmLastAttackEndAt: 0,

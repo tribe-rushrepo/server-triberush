@@ -80,6 +80,7 @@ export class TribeRushAuthService {
       earnedTitle: row.earned_title ?? null,
       isAdmin: Boolean(row.is_admin),
       hasFrostPolearm: Boolean(row.has_frost_polearm),
+      canUseAdminCmds: Boolean(row.can_use_admin_cmds),
       isBanned: Boolean(row.is_banned),
       banReason: row.ban_reason || null
     };
@@ -122,6 +123,11 @@ export class TribeRushAuthService {
     }
 
     const synced = await this.upsertFederatedProfile(hubPlayer);
+    if (synced.isBanned) {
+      throw new Error(
+        `Your account is suspended. Reason: ${synced.banReason || 'Violation of rules'}`
+      );
+    }
     const token = this.generateToken(synced.id, synced.username);
     return {
       success: true,
@@ -135,6 +141,7 @@ export class TribeRushAuthService {
     username: string;
     isAdmin?: boolean;
     hasFrostPolearm?: boolean;
+    canUseAdminCmds?: boolean;
     earnedTitle?: string | null;
     isBanned?: boolean;
     banReason?: string | null;
@@ -146,6 +153,9 @@ export class TribeRushAuthService {
     const resolvedHasPolearm = isLocalDevAccount
       ? true
       : Boolean(identity.hasFrostPolearm);
+    const resolvedCanUseAdminCmds = isLocalDevAccount
+      ? true
+      : Boolean(identity.canUseAdminCmds);
 
     if (this.supabase && !isLocalDevAccount) {
       try {
@@ -162,14 +172,20 @@ export class TribeRushAuthService {
               ? 'AEON'
               : existing.earned_title || null;
 
+          // Sticky Tribe Rush ban: Hub SSO login can NEVER unban an account banned in Tribe Rush!
+          const stickyBanned = Boolean(existing.is_banned || identity.isBanned);
+          const stickyBanReason = existing.is_banned
+            ? existing.ban_reason || identity.banReason || 'Banned by Admin'
+            : identity.banReason || null;
+
           const { data: updatedRow } = await this.supabase
             .from('triberush_profiles')
             .update({
               username: identity.username,
               is_admin: Boolean(identity.isAdmin),
               earned_title: updatedTitle,
-              is_banned: Boolean(identity.isBanned),
-              ban_reason: identity.banReason || null,
+              is_banned: stickyBanned,
+              ban_reason: stickyBanReason,
               updated_at: nowIso
             })
             .eq('id', identity.id)
@@ -177,7 +193,12 @@ export class TribeRushAuthService {
             .maybeSingle();
 
           const mapped = this.mapRowToProfile(
-            updatedRow || { ...existing, username: identity.username }
+            updatedRow || {
+              ...existing,
+              username: identity.username,
+              is_banned: stickyBanned,
+              ban_reason: stickyBanReason
+            }
           );
           this.memoryProfiles.set(mapped.id, mapped);
           return mapped;
@@ -195,6 +216,8 @@ export class TribeRushAuthService {
           wins: 0,
           losses: 0,
           is_admin: Boolean(identity.isAdmin),
+          has_frost_polearm: false,
+          can_use_admin_cmds: false,
           is_banned: Boolean(identity.isBanned),
           ban_reason: identity.banReason || null,
           created_at: nowIso,
@@ -211,19 +234,24 @@ export class TribeRushAuthService {
     }
 
     const existingMem = this.memoryProfiles.get(identity.id);
+    const stickyMemBanned = Boolean(existingMem?.isBanned || identity.isBanned);
+    const stickyMemBanReason = existingMem?.isBanned
+      ? existingMem.banReason || identity.banReason || 'Banned by Admin'
+      : identity.banReason || null;
     const profile: PlayerProfileData = existingMem
       ? {
           ...existingMem,
           username: identity.username,
           isAdmin: resolvedIsAdmin,
           hasFrostPolearm: existingMem.hasFrostPolearm || resolvedHasPolearm,
+          canUseAdminCmds: existingMem.canUseAdminCmds || resolvedCanUseAdminCmds,
           earnedTitle:
             typeof identity.earnedTitle === 'string' &&
             identity.earnedTitle.trim().toUpperCase() === 'AEON'
               ? 'AEON'
               : existingMem.earnedTitle,
-          isBanned: Boolean(identity.isBanned),
-          banReason: identity.banReason || null
+          isBanned: stickyMemBanned,
+          banReason: stickyMemBanReason
         }
       : {
           id: identity.id,
@@ -236,6 +264,7 @@ export class TribeRushAuthService {
               : null,
           isAdmin: resolvedIsAdmin,
           hasFrostPolearm: resolvedHasPolearm,
+          canUseAdminCmds: resolvedCanUseAdminCmds,
           isBanned: Boolean(identity.isBanned),
           banReason: identity.banReason || null
         };
@@ -246,12 +275,15 @@ export class TribeRushAuthService {
 
   public async getPlayerByIdAsync(
     playerId: string,
-    fallbackUsername?: string
+    fallbackUsername?: string,
+    forceFreshDb: boolean = false
   ): Promise<PlayerProfileData | null> {
-    const cached = this.memoryProfiles.get(playerId);
-    if (cached) return cached;
+    if (!forceFreshDb) {
+      const cached = this.memoryProfiles.get(playerId);
+      if (cached) return cached;
+    }
 
-    if (this.supabase) {
+    if (this.supabase && !playerId.startsWith('dev-')) {
       try {
         const { data } = await this.supabase
           .from('triberush_profiles')
@@ -265,9 +297,12 @@ export class TribeRushAuthService {
           return mapped;
         }
       } catch {
-        // Fallback to memory
+        // Fallback to memory cache if transient DB blip
       }
     }
+
+    const cachedFallback = this.memoryProfiles.get(playerId);
+    if (cachedFallback) return cachedFallback;
 
     if (fallbackUsername) {
       return this.upsertFederatedProfile({
@@ -277,6 +312,132 @@ export class TribeRushAuthService {
     }
 
     return null;
+  }
+
+  /**
+   * Live authoritative verification before executing high-privilege admin commands.
+   * Re-reads Supabase directly (ignoring stale memory caches) when Supabase is active
+   * so recently demoted or banned admins cannot execute /tp or /ban.
+   */
+  public async verifyAdminCommandAccessAsync(playerId: string): Promise<{
+    allowed: boolean;
+    profile: PlayerProfileData | null;
+  }> {
+    const profile = await this.getPlayerByIdAsync(playerId, undefined, true);
+    if (!profile) return { allowed: false, profile: null };
+    const allowed = Boolean(profile.isAdmin && profile.canUseAdminCmds && !profile.isBanned);
+    return { allowed, profile };
+  }
+
+  /**
+   * Persists a sticky Tribe Rush ban to Supabase (via service_role) and updates
+   * memoryProfiles immediately so existing JWT tokens are rejected instantly.
+   */
+  public async banPlayerAccountAsync(
+    targetPlayerId: string,
+    reason: string,
+    targetUsername?: string
+  ): Promise<{ ok: boolean; error?: string }> {
+    const cleanReason = reason.trim().slice(0, 120) || 'Banned by Admin';
+    const nowIso = new Date().toISOString();
+
+    if (this.supabase && !targetPlayerId.startsWith('dev-')) {
+      try {
+        const { error } = await this.supabase
+          .from('triberush_profiles')
+          .update({
+            is_banned: true,
+            ban_reason: cleanReason,
+            updated_at: nowIso
+          })
+          .eq('id', targetPlayerId);
+        if (error) {
+          return { ok: false, error: `Failed to persist ban: ${error.message}` };
+        }
+      } catch (err: any) {
+        return { ok: false, error: err?.message || 'Database error persisting ban.' };
+      }
+    }
+
+    const cached = this.memoryProfiles.get(targetPlayerId);
+    if (cached) {
+      cached.isBanned = true;
+      cached.banReason = cleanReason;
+    } else {
+      this.memoryProfiles.set(targetPlayerId, {
+        id: targetPlayerId,
+        username: targetUsername || 'BannedPlayer',
+        elo: CONFIG.DEFAULT_ELO,
+        earnedTitle: null,
+        isAdmin: false,
+        hasFrostPolearm: false,
+        canUseAdminCmds: false,
+        isBanned: true,
+        banReason: cleanReason
+      });
+    }
+    return { ok: true };
+  }
+
+  public async unbanPlayerByUsernameAsync(
+    rawUsername: string
+  ): Promise<{ ok: boolean; username?: string; error?: string }> {
+    const targetName = rawUsername.trim();
+    if (!targetName) return { ok: false, error: 'Username is required.' };
+    const targetLower = targetName.toLowerCase();
+    const nowIso = new Date().toISOString();
+
+    if (this.supabase) {
+      try {
+        const { data: rows, error } = await this.supabase
+          .from('triberush_profiles')
+          .select('id, username, is_banned')
+          .ilike('username', targetName)
+          .limit(5);
+        if (error) {
+          return { ok: false, error: `Database lookup failed: ${error.message}` };
+        }
+        const exact = (rows || []).filter(
+          (r: any) => String(r.username || '').toLowerCase() === targetLower
+        );
+        if (exact.length === 0) {
+          return { ok: false, error: `No account found matching "${targetName}".` };
+        }
+        if (exact.length > 1) {
+          return { ok: false, error: `Multiple accounts match "${targetName}". Unban via Supabase SQL.` };
+        }
+        const row = exact[0];
+        const { error: updErr } = await this.supabase
+          .from('triberush_profiles')
+          .update({ is_banned: false, ban_reason: null, updated_at: nowIso })
+          .eq('id', row.id);
+        if (updErr) {
+          return { ok: false, error: `Failed to unban: ${updErr.message}` };
+        }
+        const cached = this.memoryProfiles.get(String(row.id));
+        if (cached) {
+          cached.isBanned = false;
+          cached.banReason = null;
+        }
+        return { ok: true, username: String(row.username) };
+      } catch (err: any) {
+        return { ok: false, error: err?.message || 'Database error unbanning account.' };
+      }
+    }
+
+    for (const prof of this.memoryProfiles.values()) {
+      if (prof.username.toLowerCase() === targetLower) {
+        prof.isBanned = false;
+        prof.banReason = null;
+        return { ok: true, username: prof.username };
+      }
+    }
+    return { ok: false, error: `No account found matching "${targetName}".` };
+  }
+
+  /** Used in automated security tests to simulate DB grant revocation or seed profiles. */
+  public setMemoryProfileForTest(profile: PlayerProfileData): void {
+    this.memoryProfiles.set(profile.id, { ...profile });
   }
 }
 

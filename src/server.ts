@@ -131,10 +131,16 @@ async function main() {
     const isReadOnly = String(req.query?.readonly || '') === '1';
     const player = await tribeRushAuthService.getPlayerByIdAsync(
       verified.playerId,
-      isReadOnly ? undefined : verified.username
+      isReadOnly ? undefined : verified.username,
+      !isReadOnly
     );
     if (!player) {
       return reply.status(404).send({ error: 'Player profile not found.' });
+    }
+    if (player.isBanned) {
+      return reply.status(403).send({
+        error: `Your account is suspended. Reason: ${player.banReason || 'Banned by Admin'}`
+      });
     }
 
     return reply.send({
