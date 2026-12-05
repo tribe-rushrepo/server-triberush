@@ -66,6 +66,8 @@ export function joinPlayerCore(
 ): { ok: boolean; player?: ActiveWorldPlayer; error?: string } {
   const existing = ctx.playersById.get(profile.id);
   if (existing) {
+    existing.isAdmin = Boolean(profile.isAdmin);
+    existing.hasLimitless = Boolean(profile.isAdmin && profile.hasLimitless);
     hooks.setEmptySince(null);
     hooks.clearSoloOwnerDisconnected(profile.id);
     return { ok: true, player: existing };

@@ -338,18 +338,18 @@ export class TribeRushAuthService {
   public async verifyAdminGrantAsync(
     playerId: string,
     grantKey: string
-  ): Promise<{ allowed: boolean; profile: PlayerProfileData | null }> {
+  ): Promise<{ allowed: boolean; profile: PlayerProfileData | null; reason?: string }> {
     const isLocalDev = CONFIG.NODE_ENV === 'development' && playerId.startsWith('dev-');
     const profile = await this.getPlayerByIdAsync(playerId, undefined, !isLocalDev);
     if (!profile || profile.isBanned) {
-      return { allowed: false, profile };
+      return { allowed: false, profile, reason: 'profile_unavailable' };
     }
     if (isLocalDev) {
       profile.hasLimitless = true;
       return { allowed: true, profile };
     }
     if (!profile.isAdmin) {
-      return { allowed: false, profile };
+      return { allowed: false, profile, reason: 'not_admin' };
     }
 
     if (this.supabase) {
@@ -360,21 +360,26 @@ export class TribeRushAuthService {
           .eq('player_id', playerId)
           .eq('grant_key', grantKey)
           .maybeSingle();
-        if (error || !data) {
-          return { allowed: false, profile };
+        if (error) {
+          console.warn(`[TRIBERUSH-AUTH] triberush_admin_grants query error (${error.code}): ${error.message}`);
+          return { allowed: false, profile, reason: `db_error:${error.code || 'unknown'}` };
+        }
+        if (!data) {
+          return { allowed: false, profile, reason: 'no_grant_row' };
         }
         if (data.expires_at) {
           const expMs = Date.parse(String(data.expires_at));
           if (Number.isFinite(expMs) && expMs <= Date.now()) {
-            return { allowed: false, profile };
+            return { allowed: false, profile, reason: 'expired' };
           }
         }
         if (grantKey === 'limitless_gojo') {
           profile.hasLimitless = true;
         }
         return { allowed: true, profile };
-      } catch {
-        return { allowed: false, profile };
+      } catch (err: any) {
+        console.warn(`[TRIBERUSH-AUTH] triberush_admin_grants exception: ${err?.message || err}`);
+        return { allowed: false, profile, reason: 'db_exception' };
       }
     }
 
@@ -382,7 +387,7 @@ export class TribeRushAuthService {
     if (grantKey === 'limitless_gojo') {
       profile.hasLimitless = granted;
     }
-    return { allowed: granted, profile };
+    return { allowed: granted, profile, reason: granted ? undefined : 'no_grant_row' };
   }
 
   /** Used in automated security tests to grant or revoke private admin power rows. */

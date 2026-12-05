@@ -104,8 +104,15 @@ export async function handleToggleLimitlessAsync(params: {
     const liveCheck = await authService.verifyAdminGrantAsync(playerId, LIMITLESS_GRANT_KEY);
     if (!liveCheck.allowed) {
       console.warn(
-        `[TRIBERUSH-SECURITY-ALERT] Unauthorized LIMITLESS_TOGGLE player=${player.id}(${player.username})`
+        `[TRIBERUSH-SECURITY-ALERT] Unauthorized LIMITLESS_TOGGLE player=${player.id}(${player.username}) reason=${liveCheck.reason || 'denied'}`
       );
+      if (liveCheck.profile?.isAdmin) {
+        const msg =
+          liveCheck.reason?.startsWith('db_error:')
+            ? `Limitless DB check failed (${liveCheck.reason}) — verify triberush_admin_grants & SUPABASE_SERVICE_ROLE_KEY`
+            : 'Limitless grant row not found in public.triberush_admin_grants for your account';
+        ctx.emitPlayerEvent(player.id, { type: 'ACTION_NOTICE', message: msg });
+      }
       return { ok: false };
     }
     player.isAdmin = true;
