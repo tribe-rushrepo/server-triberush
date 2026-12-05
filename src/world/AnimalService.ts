@@ -388,6 +388,10 @@ export class AnimalService {
         a.kbVy = 0;
       }
 
+      if (now < (a.domainParalyzedUntil || 0)) {
+        a.isMoving = false;
+        continue;
+      }
       if (isBeachWildlifeSpecies(a.kind)) {
         if (
           stepBeachWildlifeEntity({

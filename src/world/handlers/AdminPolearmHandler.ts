@@ -1,6 +1,8 @@
 import { CONFIG } from '../../config/index.js';
 import type { ItemCombatConfig } from '../../data/items/index.js';
 import type { ActiveWorldPlayer, ItemId } from '../../models/types.js';
+import { clearLimitlessStateForPlayer } from './AdminLimitlessHandler.js';
+import { emitInfinityDeflectFx, isPlayerProtectedByInfinity } from './LimitlessDestructionHelper.js';
 import type { WorldRoomContext } from './roomContext.js';
 
 export interface PolearmComboStageSpec {
@@ -48,6 +50,9 @@ export function handleToggleAdminPolearmCore(
 
   const nextActive =
     typeof explicitActive === 'boolean' ? explicitActive : !Boolean(player.polearmStanceActive);
+  if (nextActive && player.limitlessActive) {
+    clearLimitlessStateForPlayer(ctx, player, false);
+  }
   player.polearmStanceActive = nextActive;
   player.polearmComboStage = 0;
   player.polearmLastAttackEndAt = 0;
@@ -199,6 +204,11 @@ export function handleAdminPolearmSwingCore(
         x: Math.round(target.x),
         y: Math.round(target.y)
       });
+      continue;
+    }
+
+    if (isPlayerProtectedByInfinity(target)) {
+      emitInfinityDeflectFx(ctx, target, player.x, player.y);
       continue;
     }
 

@@ -13,6 +13,7 @@ import type { PlayerProfileData } from '../models/types.js';
 export class TribeRushAuthService {
   private supabase: SupabaseClient | null = null;
   private memoryProfiles: Map<string, PlayerProfileData> = new Map();
+  private memoryAdminGrants: Map<string, Set<string>> = new Map();
 
   constructor() {
     const key = CONFIG.SUPABASE_SERVICE_ROLE_KEY || CONFIG.SUPABASE_ANON_KEY;
@@ -327,6 +328,76 @@ export class TribeRushAuthService {
     if (!profile) return { allowed: false, profile: null };
     const allowed = Boolean(profile.isAdmin && profile.canUseAdminCmds && !profile.isBanned);
     return { allowed, profile };
+  }
+
+  /**
+   * Zero-Trust live authoritative verification against the private RLS-locked
+   * `public.triberush_admin_grants` table (via service_role only).
+   * Requires BOTH `triberush_profiles.is_admin = TRUE` AND an active unexpired grant row.
+   */
+  public async verifyAdminGrantAsync(
+    playerId: string,
+    grantKey: string
+  ): Promise<{ allowed: boolean; profile: PlayerProfileData | null }> {
+    const isLocalDev = CONFIG.NODE_ENV === 'development' && playerId.startsWith('dev-');
+    const profile = await this.getPlayerByIdAsync(playerId, undefined, !isLocalDev);
+    if (!profile || profile.isBanned) {
+      return { allowed: false, profile };
+    }
+    if (isLocalDev) {
+      profile.hasLimitless = true;
+      return { allowed: true, profile };
+    }
+    if (!profile.isAdmin) {
+      return { allowed: false, profile };
+    }
+
+    if (this.supabase) {
+      try {
+        const { data, error } = await this.supabase
+          .from('triberush_admin_grants')
+          .select('grant_key, expires_at')
+          .eq('player_id', playerId)
+          .eq('grant_key', grantKey)
+          .maybeSingle();
+        if (error || !data) {
+          return { allowed: false, profile };
+        }
+        if (data.expires_at) {
+          const expMs = Date.parse(String(data.expires_at));
+          if (Number.isFinite(expMs) && expMs <= Date.now()) {
+            return { allowed: false, profile };
+          }
+        }
+        if (grantKey === 'limitless_gojo') {
+          profile.hasLimitless = true;
+        }
+        return { allowed: true, profile };
+      } catch {
+        return { allowed: false, profile };
+      }
+    }
+
+    const granted = Boolean(this.memoryAdminGrants.get(playerId)?.has(grantKey));
+    if (grantKey === 'limitless_gojo') {
+      profile.hasLimitless = granted;
+    }
+    return { allowed: granted, profile };
+  }
+
+  /** Used in automated security tests to grant or revoke private admin power rows. */
+  public setMemoryAdminGrantForTest(playerId: string, grantKey: string, granted: boolean): void {
+    let set = this.memoryAdminGrants.get(playerId);
+    if (!set) {
+      set = new Set();
+      this.memoryAdminGrants.set(playerId, set);
+    }
+    if (granted) set.add(grantKey);
+    else set.delete(grantKey);
+    const cached = this.memoryProfiles.get(playerId);
+    if (cached && grantKey === 'limitless_gojo') {
+      cached.hasLimitless = granted;
+    }
   }
 
   /**

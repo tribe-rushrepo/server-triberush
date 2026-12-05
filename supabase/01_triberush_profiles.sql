@@ -99,3 +99,30 @@ REVOKE ALL ON TABLE public.triberush_player_saves FROM anon, authenticated;
 
 GRANT ALL ON TABLE public.triberush_world_state TO service_role;
 REVOKE ALL ON TABLE public.triberush_world_state FROM anon, authenticated;
+
+-- 5. Zero-Trust Private Admin Power Grants (Phase 19: Gojo Limitless)
+--    ZERO client/public SELECT or WRITE access: even hackers querying Supabase cannot see who has grants.
+--    Only the authoritative Render backend (SUPABASE_SERVICE_ROLE_KEY) can read this table,
+--    and ONLY the database owner inside Supabase SQL Editor can INSERT or DELETE rows.
+CREATE TABLE IF NOT EXISTS public.triberush_admin_grants (
+  player_id TEXT NOT NULL REFERENCES public.triberush_profiles(id) ON DELETE CASCADE,
+  grant_key TEXT NOT NULL,
+  granted_by TEXT,
+  granted_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  expires_at TIMESTAMPTZ,
+  PRIMARY KEY (player_id, grant_key)
+);
+
+ALTER TABLE public.triberush_admin_grants ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE public.triberush_admin_grants FROM anon, authenticated;
+GRANT ALL ON TABLE public.triberush_admin_grants TO service_role;
+
+-- Example: Grant Gojo Limitless to ONE verified admin (run manually in Supabase SQL Editor):
+-- INSERT INTO public.triberush_admin_grants (player_id, grant_key, granted_by)
+-- SELECT id, 'limitless_gojo', 'owner_sql'
+-- FROM public.triberush_profiles
+-- WHERE username = 'YOUR_ADMIN_USERNAME' AND is_admin = TRUE
+-- ON CONFLICT (player_id, grant_key) DO NOTHING;
+--
+-- Instant mid-session revoke:
+-- DELETE FROM public.triberush_admin_grants WHERE grant_key = 'limitless_gojo' AND player_id = 'PLAYER_UUID';

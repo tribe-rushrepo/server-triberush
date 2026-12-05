@@ -15,6 +15,12 @@ import { canSeagullStealItem } from '../animals/beachWildlifeAi.js';
 import { resolvePlayerOutOfBoats } from '../pirateBoatCollision.js';
 import { migrateLegacyArchipelagoPoint } from '../terrain/islandArchipelago.js';
 import {
+  applyLimitlessInfinityMovement,
+  clearLimitlessStateForPlayer,
+  stepAdminLimitlessWorldCore
+} from './AdminLimitlessHandler.js';
+import { isPlayerProtectedByInfinity } from './LimitlessDestructionHelper.js';
+import {
   broadcastTribePositionsSync,
   broadcastWatchtowerRadars,
   buildSavedPlayerWorldState,
@@ -158,6 +164,9 @@ export function joinPlayerCore(
     isAdmin: profile.isAdmin,
     hasFrostPolearm: Boolean(profile.hasFrostPolearm),
     canUseAdminCmds: Boolean(profile.canUseAdminCmds),
+    hasLimitless: Boolean(profile.hasLimitless),
+    limitlessActive: false,
+    infinityActive: false,
     polearmStanceActive: false,
     polearmComboStage: 0,
     polearmLastAttackEndAt: 0,
@@ -321,6 +330,7 @@ export function removePlayerCore(
   ctx.pirateBoatService.releasePlayerFromBoats(existing, ctx.placedBoats, (b) =>
     ctx.emitRosterEvent({ type: 'BOAT_UPDATED', boat: ctx.pirateBoatService.serializeBoat(b) })
   );
+  clearLimitlessStateForPlayer(ctx, existing, false);
   ctx.playersById.delete(playerId);
   ctx.playersByShortId.delete(existing.shortId);
   const clearedPending = ctx.tribeManager.clearPendingRequestsForPlayer(existing.id);
@@ -475,7 +485,7 @@ export function stepPlayersAndWorldCore(
     }
 
     const terrainMult = ctx.world.getMovementSpeedMultiplier(p.x, p.y);
-    const effectiveSpeed = surv.effectiveBaseSpeed * terrainMult;
+    const effectiveSpeed = now < (p.domainParalyzedUntil || 0) ? 0 : surv.effectiveBaseSpeed * terrainMult;
     p.vx = p.moveX * effectiveSpeed;
     p.vy = p.moveY * effectiveSpeed;
 
@@ -486,8 +496,9 @@ export function stepPlayersAndWorldCore(
       p.kbVy = 0;
     }
 
-    const totalVx = p.vx + p.kbVx;
-    const totalVy = p.vy + p.kbVy;
+    const infVel = applyLimitlessInfinityMovement(ctx, p, p.vx + p.kbVx, p.vy + p.kbVy);
+    const totalVx = infVel.vx;
+    const totalVy = infVel.vy;
     if (totalVx !== 0 || totalVy !== 0) {
       const resolved = ctx.world.resolvePlayerPosition(
         p.x + totalVx * dt,
@@ -517,8 +528,9 @@ export function stepPlayersAndWorldCore(
       p.y = boatResolved.y;
     }
 
-    // Spiny Sea Urchin beach contact hazard
+    // Spiny Sea Urchin beach contact hazard (blocked cleanly by Infinity!)
     if (
+      !isPlayerProtectedByInfinity(p) &&
       now >= p.spawnProtectedUntil &&
       now - (p.lastUrchinPrickAt || 0) >= CONFIG.URCHIN_PRICK_COOLDOWN_MS
     ) {
@@ -641,6 +653,8 @@ export function stepPlayersAndWorldCore(
       }
     }
   });
+
+  stepAdminLimitlessWorldCore(ctx, dt, now);
 
   if (serverTick % 20 === 0 && hasPlayerEventCb) {
     broadcastWatchtowerRadars(ctx);

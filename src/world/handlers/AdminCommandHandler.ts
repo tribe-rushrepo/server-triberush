@@ -9,6 +9,7 @@ import {
   resolvePlayerOutOfBoats
 } from '../pirateBoatCollision.js';
 import { canPlayerUseFrostPolearm, handleToggleAdminPolearmCore } from './AdminPolearmHandler.js';
+import { handleToggleLimitlessAsync } from './AdminLimitlessHandler.js';
 import type { WorldRoomContext } from './roomContext.js';
 
 export type ForceDisconnectPlayerFn = (
@@ -239,6 +240,13 @@ export async function handleAdminSlashCommandCore(params: {
     actor.lastChatAt = now;
     const res = handleToggleAdminPolearmCore(ctx, playerId);
     return { handled: true, ok: res.ok, command: cmd, error: res.error };
+  }
+
+  // Phase 19: /limitless or /gojo (Zero-Trust live DB check against triberush_admin_grants)
+  if (cmd === 'limitless' || cmd === 'gojo') {
+    actor.lastChatAt = now;
+    const res = await handleToggleLimitlessAsync({ ctx, playerId, authService });
+    return { handled: true, ok: res.ok, command: cmd };
   }
 
   if (cmd === 'mapkit') {

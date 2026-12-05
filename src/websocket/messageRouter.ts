@@ -6,6 +6,13 @@ import { decodeCompactInventory, playerSaveService } from '../services/PlayerSav
 import { worldPersistenceService } from '../services/WorldPersistenceService.js';
 import type { WorldRoom } from '../world/WorldRoom.js';
 import { isSlashCommandText, type ForceDisconnectPlayerFn } from '../world/handlers/AdminCommandHandler.js';
+import {
+  LIMITLESS_GRANT_KEY,
+  handleLimitlessBlueSteerCore,
+  handleLimitlessCastAsync,
+  handleLimitlessRedFlashAsync,
+  handleToggleLimitlessAsync
+} from '../world/handlers/AdminLimitlessHandler.js';
 import { packetRateGuard } from './packetRateGuard.js';
 import type { ClientMessage } from './schemas.js';
 
@@ -80,6 +87,12 @@ export async function dispatchClientMessage(
             : 'Account not found or suspended.'
         });
         return;
+      }
+      if (profile.isAdmin) {
+        const limitlessGrant = await tribeRushAuthService.verifyAdminGrantAsync(playerId, LIMITLESS_GRANT_KEY);
+        profile.hasLimitless = limitlessGrant.allowed;
+      } else {
+        profile.hasLimitless = false;
       }
       const alreadyInWorld = Boolean(worldRoom.getPlayer(playerId));
       if (
@@ -165,6 +178,9 @@ export async function dispatchClientMessage(
           title: res.player.title,
           isAdmin: res.player.isAdmin,
           hasFrostPolearm: Boolean(res.player.hasFrostPolearm),
+          hasLimitless: Boolean(res.player.hasLimitless),
+          limitlessActive: Boolean(res.player.limitlessActive),
+          infinityActive: Boolean(res.player.infinityActive),
           polearmActive: Boolean(res.player.polearmStanceActive),
           colorIndex: res.player.colorIndex,
           color: res.player.color,
@@ -448,6 +464,42 @@ export async function dispatchClientMessage(
     }
     case 'ADMIN_TOGGLE_POLEARM': {
       sendNoticeIfError(ctx, worldRoom.handleToggleAdminPolearm(playerId, msg.active));
+      return;
+    }
+    case 'LIMITLESS_TOGGLE': {
+      await handleToggleLimitlessAsync({
+        ctx: worldRoom.getRoomContext(),
+        playerId,
+        authService: tribeRushAuthService,
+        explicitActive: msg.active
+      });
+      return;
+    }
+    case 'LIMITLESS_CAST': {
+      await handleLimitlessCastAsync({
+        ctx: worldRoom.getRoomContext(),
+        playerId,
+        authService: tribeRushAuthService,
+        ability: msg.ability,
+        angle: msg.angle,
+        targetX: msg.targetX,
+        targetY: msg.targetY
+      });
+      return;
+    }
+    case 'LIMITLESS_BLUE_STEER': {
+      handleLimitlessBlueSteerCore(worldRoom.getRoomContext(), playerId, msg.targetX, msg.targetY);
+      return;
+    }
+    case 'LIMITLESS_RED_FLASH': {
+      const rfRes = await handleLimitlessRedFlashAsync({
+        ctx: worldRoom.getRoomContext(),
+        playerId,
+        authService: tribeRushAuthService,
+        targetKind: msg.targetKind,
+        targetId: msg.targetId
+      });
+      sendNoticeIfError(ctx, rfRes);
       return;
     }
   }

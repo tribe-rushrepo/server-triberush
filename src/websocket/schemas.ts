@@ -271,6 +271,31 @@ export const AdminTogglePolearmSchema = z.object({
   active: z.boolean().optional()
 });
 
+export const LimitlessToggleSchema = z.object({
+  type: z.literal('LIMITLESS_TOGGLE'),
+  active: z.boolean().optional()
+});
+
+export const LimitlessCastSchema = z.object({
+  type: z.literal('LIMITLESS_CAST'),
+  ability: z.enum(['blue', 'red', 'purple', 'infinity', 'domain']),
+  angle: z.number().min(-Math.PI * 2).max(Math.PI * 2).optional(),
+  targetX: z.number().finite().optional(),
+  targetY: z.number().finite().optional()
+});
+
+export const LimitlessBlueSteerSchema = z.object({
+  type: z.literal('LIMITLESS_BLUE_STEER'),
+  targetX: z.number().finite(),
+  targetY: z.number().finite()
+});
+
+export const LimitlessRedFlashSchema = z.object({
+  type: z.literal('LIMITLESS_RED_FLASH'),
+  targetKind: z.enum(['player', 'animal']),
+  targetId: z.number().int().positive()
+});
+
 export const ClientMessageSchema = z.discriminatedUnion('type', [
   JoinWorldSchema,
   LeaveWorldSchema,
@@ -312,7 +337,11 @@ export const ClientMessageSchema = z.discriminatedUnion('type', [
   ChatMessageSchema,
   PingSchema,
   UseJsonSnapshotsSchema,
-  AdminTogglePolearmSchema
+  AdminTogglePolearmSchema,
+  LimitlessToggleSchema,
+  LimitlessCastSchema,
+  LimitlessBlueSteerSchema,
+  LimitlessRedFlashSchema
 ]);
 
 export type ClientMessage = z.infer<typeof ClientMessageSchema>;

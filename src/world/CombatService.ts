@@ -61,6 +61,17 @@ export class CombatService {
   ): void {
     const now = Date.now();
     if (victim.isDead || now < victim.spawnProtectedUntil) return;
+    if (victim.isAdmin && victim.hasLimitless && victim.limitlessActive && victim.infinityActive) {
+      callbacks.onBroadcastProximityEvent(victim.x, victim.y, {
+        type: 'LIMITLESS_FX',
+        kind: 'infinity_deflect',
+        casterShortId: victim.shortId,
+        x: Math.round(victim.x * 10) / 10,
+        y: Math.round(victim.y * 10) / 10,
+        angle: Number(Math.atan2(predator.y - victim.y, predator.x - victim.x).toFixed(4))
+      });
+      return;
+    }
     victim.hp = Math.max(0, victim.hp - damage);
     victim.lastDamagedAt = now;
     victim.combatUntil = now + CONFIG.COMBAT_MODE_MS;
@@ -143,6 +154,19 @@ export class CombatService {
           message: 'Target has Spawn Protection',
           x: Math.round(target.x),
           y: Math.round(target.y)
+        });
+        continue;
+      }
+
+      // Phase 19: Limitless Infinity blocks 100% PvP damage & knockback with refractive ripple!
+      if (target.isAdmin && target.hasLimitless && target.limitlessActive && target.infinityActive) {
+        callbacks.onBroadcastProximityEvent(target.x, target.y, {
+          type: 'LIMITLESS_FX',
+          kind: 'infinity_deflect',
+          casterShortId: target.shortId,
+          x: Math.round(target.x * 10) / 10,
+          y: Math.round(target.y * 10) / 10,
+          angle: Number(Math.atan2(attacker.y - target.y, attacker.x - target.x).toFixed(4))
         });
         continue;
       }
@@ -254,6 +278,22 @@ export class CombatService {
         type: 'PLAYER_POLEARM_STANCE',
         shortId: victim.shortId,
         active: false
+      });
+    }
+    if (victim.limitlessActive || victim.infinityActive) {
+      victim.limitlessActive = false;
+      victim.infinityActive = false;
+      callbacks.onSendPlayerEvent(victim.id, {
+        type: 'LIMITLESS_STANCE',
+        shortId: victim.shortId,
+        active: false,
+        infinityActive: false,
+        revoked: false
+      });
+      callbacks.onBroadcastGlobalEvent({
+        type: 'LIMITLESS_INFINITY_SYNC',
+        shortId: victim.shortId,
+        infinityActive: false
       });
     }
 

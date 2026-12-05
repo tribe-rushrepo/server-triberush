@@ -681,6 +681,7 @@ export class WorldRoom {
     return encodePlayerBinarySnapshot(this.serverTick, viewer, nearby, now);
   }
 
+  public getRoomContext(): WorldRoomContext { return this.ctx; }
   public handleToggleAdminPolearm(playerId: string, active?: boolean) {
     return handleToggleAdminPolearmCore(this.ctx, playerId, active);
   }

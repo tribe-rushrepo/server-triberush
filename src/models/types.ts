@@ -103,6 +103,9 @@ export interface WorldAnimalEntity {
   // Phase 15 Beach Wildlife extensions
   sizeVariant?: 0 | 1 | 2; // 0 = 1.0x adult, 1 = 0.72x juvenile, 2 = 1.28x elder (Turtle pods!)
   stealFlightEndAt?: number; // Seagull 5-second getaway timer
+  // Phase 19 Limitless Unlimited Void paralysis & amp
+  domainParalyzedUntil?: number;
+  domainDamageAmpUntil?: number;
 }
 
 export interface InventorySlotItem {
@@ -481,6 +484,7 @@ export interface PlayerProfileData {
   isAdmin: boolean;
   hasFrostPolearm?: boolean;
   canUseAdminCmds?: boolean;
+  hasLimitless?: boolean;
   isBanned: boolean;
   banReason?: string | null;
 }
@@ -494,6 +498,14 @@ export interface ActiveWorldPlayer {
   isAdmin: boolean;
   hasFrostPolearm?: boolean;
   canUseAdminCmds?: boolean;
+  hasLimitless?: boolean;
+  limitlessActive?: boolean;
+  infinityActive?: boolean;
+  limitlessCastLockUntil?: number;
+  limitlessBasicCombo?: number;
+  limitlessLastBasicAt?: number;
+  domainParalyzedUntil?: number;
+  domainDamageAmpUntil?: number;
   polearmStanceActive?: boolean;
   polearmComboStage?: number;
   polearmLastAttackEndAt?: number;
