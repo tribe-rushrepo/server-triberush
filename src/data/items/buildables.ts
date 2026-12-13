@@ -70,6 +70,32 @@ export const BUILDABLE_ITEMS: readonly Omit<ItemDefinition, 'netId'>[] = [
     }
   },
   {
+    id: 'wall_gate',
+    name: 'Wooden Wall Gate',
+    category: 'Build',
+    maxStack: 8,
+    iconKey: 'wall_gate',
+    handStyle: 'held_item',
+    placeable: {
+      kind: 'wall_gate',
+      maxDistance: 190,
+      tilesW: 2,
+      tilesH: 2,
+      rotatable: true,
+      maxHp: 2500,
+      requiresTotem: true
+    },
+    recipe: {
+      costs: [
+        { itemId: 'wood', count: 16 },
+        { itemId: 'stone', count: 4 },
+        { itemId: 'rope', count: 2 }
+      ],
+      outputCount: 1,
+      station: 'hand'
+    }
+  },
+  {
     id: 'tribe_totem',
     name: 'Tribe Totem',
     category: 'Build',

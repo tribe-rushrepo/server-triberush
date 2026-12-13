@@ -130,3 +130,31 @@ export function handleComposterConvertCore(
   });
   return { ok: true, converted: want };
 }
+
+export function handleToggleWallGateCore(
+  ctx: WorldRoomContext,
+  playerId: string,
+  structureId: number
+): { ok: boolean; gateOpen?: boolean; error?: string } {
+  const player = ctx.playersById.get(playerId);
+  if (!player || player.isDead) return { ok: false, error: 'Player not available.' };
+  const s = ctx.placedStructures.get(structureId);
+  if (!s || s.kind !== 'wall_gate') return { ok: false, error: 'Wall Gate not found.' };
+
+  if (Math.hypot(s.x - player.x, s.y - player.y) > CONFIG.WALL_GATE_INTERACT_RADIUS + 18) {
+    return { ok: false, error: 'Walk closer to open or close this Wall Gate.' };
+  }
+  if (s.tribeId) {
+    if (player.tribeId !== s.tribeId) {
+      return { ok: false, error: 'Locked — Tribe members only.' };
+    }
+  } else if (s.ownerId !== player.id) {
+    return { ok: false, error: 'This Wall Gate belongs to another survivor.' };
+  }
+
+  s.gateOpen = !s.gateOpen;
+  ctx.registerStructureColliders(s);
+  ctx.markWorldStateDirty();
+  ctx.emitRosterEvent({ type: 'STRUCTURE_UPDATED', structure: s });
+  return { ok: true, gateOpen: s.gateOpen };
+}

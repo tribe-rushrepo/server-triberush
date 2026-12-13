@@ -358,7 +358,8 @@ export function hydrateWorldRoomFromRow(
           millHopperWheat: Math.max(0, Math.floor(Number(raw.millHopperWheat) || 0)),
           millOutputRice: Math.max(0, Math.floor(Number(raw.millOutputRice) || 0)),
           millNextBatchAt: typeof raw.millNextBatchAt === 'number' ? raw.millNextBatchAt : 0
-        } : {})
+        } : {}),
+        ...(kind === 'wall_gate' ? { gateOpen: Boolean(raw.gateOpen) } : {})
       };
       room.placedStructures.set(structure.id, structure);
       if (structure.id > maxStructureId) maxStructureId = structure.id;

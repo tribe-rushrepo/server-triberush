@@ -378,6 +378,10 @@ export async function dispatchClientMessage(
       );
       return;
     }
+    case 'TOGGLE_WALL_GATE': {
+      sendNoticeIfError(ctx, worldRoom.handleToggleWallGate(playerId, msg.structureId));
+      return;
+    }
     case 'BLUEPRINT_REMOVE_ENTITY': {
       sendNoticeIfError(
         ctx,

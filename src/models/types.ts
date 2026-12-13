@@ -276,6 +276,7 @@ export type StructureKind =
   | 'hut_box'
   | 'windmill'
   | 'composter'
+  | 'wall_gate'
   | 'watchtower'
   | 'campfire'
   | 'cooking_pot'
@@ -318,6 +319,7 @@ export interface WorldPlacedWall {
   millHopperWheat?: number;
   millOutputRice?: number;
   millNextBatchAt?: number;
+  gateOpen?: boolean;
 }
 
 export interface WorldPlacedStructure {
@@ -339,6 +341,7 @@ export interface WorldPlacedStructure {
   millHopperWheat?: number;
   millOutputRice?: number;
   millNextBatchAt?: number;
+  gateOpen?: boolean;
 }
 
 export type TotemHuntCounts = Partial<Record<AnimalKind, number>>;

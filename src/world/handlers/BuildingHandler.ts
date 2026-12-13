@@ -623,7 +623,7 @@ export function placeBuildableEntityCore(
         return { ok: false, error: 'Blocked by trees, rocks, or existing builds.' };
       }
     } else {
-      const checkRadius = Math.max(18, Math.min(halfW, halfH) - 10);
+      const checkRadius = sKind === 'wall_gate' ? 44 : Math.max(18, Math.min(halfW, halfH) - 10);
       if (ctx.world.overlapsWaterOrMud(placeX, placeY, checkRadius)) {
         return { ok: false, error: `Cannot build ${itemDef.name} in water or mud.` };
       }
@@ -650,7 +650,8 @@ export function placeBuildableEntityCore(
       createdAt: now,
       lastDamagedAt: 0,
       ...(spec.isFuelBurner ? { litUntil: 0 } : {}),
-      ...(spec.isWindmill ? { millHopperWheat: 0, millOutputRice: 0, millNextBatchAt: 0 } : {})
+      ...(spec.isWindmill ? { millHopperWheat: 0, millOutputRice: 0, millNextBatchAt: 0 } : {}),
+      ...(sKind === 'wall_gate' ? { gateOpen: false } : {})
     };
     ctx.placedStructures.set(structure.id, structure);
     ctx.registerStructureColliders(structure);

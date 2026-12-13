@@ -18,6 +18,7 @@ export const MULTI_TILE_STRUCTURE_KINDS: ReadonlySet<string> = new Set<Structure
   'hut_box',
   'windmill',
   'composter',
+  'wall_gate',
   'watchtower',
   'campfire',
   'cooking_pot',
@@ -80,6 +81,16 @@ export function getStructurePlacementSpec(kind: StructureKind): StructurePlaceme
         worldCap: CONFIG.MAX_WORLD_COMPOSTERS,
         maxHp: CONFIG.COMPOSTER_MAX_HP,
         score: 30
+      };
+    case 'wall_gate':
+      return {
+        tilesW: 2,
+        tilesH: 2,
+        rotatable: true,
+        perPlayerCap: CONFIG.MAX_WALL_GATES_PER_PLAYER,
+        worldCap: CONFIG.MAX_WORLD_WALL_GATES,
+        maxHp: CONFIG.WALL_GATE_MAX_HP,
+        score: 25
       };
     case 'watchtower':
       return {

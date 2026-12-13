@@ -444,6 +444,9 @@ export function handleSwingCore(
         } else if (s.kind === 'composter') {
           ctx.spawnGroundDrop('wood', 6, s.x, s.y);
           ctx.spawnGroundDrop('stone', 2, s.x, s.y);
+        } else if (s.kind === 'wall_gate') {
+          ctx.spawnGroundDrop('wood', 6, s.x, s.y);
+          ctx.spawnGroundDrop('stone', 2, s.x, s.y);
         } else if (s.kind === 'watchtower') {
           ctx.spawnGroundDrop('wood', 8, s.x, s.y);
           ctx.spawnGroundDrop('stone', 4, s.x, s.y);

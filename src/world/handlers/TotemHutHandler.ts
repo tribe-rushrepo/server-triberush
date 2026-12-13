@@ -44,6 +44,17 @@ export function registerStructureCollidersCore(
     ctx.world.addSolidCollider({ kind: 'structure', id: s.id, x: s.x, y: s.y, radius: 74 });
   } else if (s.kind === 'composter') {
     ctx.world.addSolidCollider({ kind: 'structure', id: s.id, x: s.x, y: s.y, radius: 26 });
+  } else if (s.kind === 'wall_gate') {
+    ctx.world.removeBoxCollider('structure', s.id, s.x, s.y, 70, 70);
+    ctx.world.removeSolidCollider('structure', s.id, s.x, s.y, 72);
+    const isV = (s.rotationQuarter & 1) === 1;
+    if (s.gateOpen) {
+      const off = 54;
+      ctx.world.addSolidCollider({ kind: 'structure', id: s.id, x: s.x - (isV ? 0 : off), y: s.y - (isV ? off : 0), radius: 11 });
+      ctx.world.addSolidCollider({ kind: 'structure', id: s.id, x: s.x + (isV ? 0 : off), y: s.y + (isV ? off : 0), radius: 11 });
+    } else {
+      ctx.world.addBoxCollider({ kind: 'structure', id: s.id, x: s.x, y: s.y, halfW: isV ? 11 : 64, halfH: isV ? 64 : 11 });
+    }
   } else if (s.kind === 'dock_hut') {
     ctx.world.registerDockHutColliders(s.id, s.x, s.y, s.rotationQuarter);
   } else if (s.kind === 'watchtower') {
@@ -73,6 +84,9 @@ export function removeStructureEntityCore(
     ctx.world.removeSolidCollider('structure', s.id, s.x, s.y, 74);
   } else if (s.kind === 'composter') {
     ctx.world.removeSolidCollider('structure', s.id, s.x, s.y, 26);
+  } else if (s.kind === 'wall_gate') {
+    ctx.world.removeBoxCollider('structure', s.id, s.x, s.y, 70, 70);
+    ctx.world.removeSolidCollider('structure', s.id, s.x, s.y, 72);
   } else if (s.kind === 'dock_hut') {
     ctx.world.removeDockHutColliders(s.id, s.x, s.y);
   } else if (s.kind === 'watchtower') {

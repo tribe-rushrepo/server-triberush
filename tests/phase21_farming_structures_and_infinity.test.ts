@@ -234,3 +234,66 @@ test('Phase 21 Structures: Box Hut Home, Windmill (2 Wheat -> 3 Rice + Reach), C
   assert.equal(ctx.countPlayerItem(p, 'corn_seed'), 1);
   assert.equal(ctx.countPlayerItem(p, 'potato_seed'), 2);
 });
+
+test('Phase 21 Wall Gate: 2x2 placement flush between walls, Tribe-only open/close colliders, and reach limit', () => {
+  const { room, ctx, join, clearX, clearY } = createFarmingHarness();
+  const chief = join({ id: 'gate-chief', username: 'GateChief', elo: 1200, isAdmin: false });
+  const outsider = join({ id: 'gate-outsider', username: 'Outsider', elo: 1200, isAdmin: false });
+
+  const gx = Math.round(clearX / 64) * 64;
+  const gy = Math.round(clearY / 64) * 64;
+  chief.x = gx;
+  chief.y = gy + 90;
+
+  room.handleCreateTribe(chief.id, 'Gatekeepers', 'GATE', 'public');
+  chief.inventory[0] = { itemId: 'tribe_totem', count: 1 };
+  chief.activeSlot = 0;
+  assert.equal(room.handleUseOrPlaceItem(chief.id, gx - 192, gy + 128).ok, true);
+
+  // Place two Wooden Walls flanking a 128px gap, then place 2x2 Wooden Wall Gate flush in the middle!
+  chief.inventory[0] = { itemId: 'wooden_wall', count: 2 };
+  chief.x = gx - 128;
+  assert.equal(room.handleUseOrPlaceItem(chief.id, gx - 128, gy, 'h').ok, true);
+  chief.x = gx + 128;
+  assert.equal(room.handleUseOrPlaceItem(chief.id, gx + 128, gy, 'h').ok, true);
+
+  chief.x = gx;
+  chief.y = gy + 90;
+  chief.inventory[0] = { itemId: 'wall_gate', count: 1 };
+  const gateRes = room.handleUseOrPlaceItem(chief.id, gx, gy, undefined, 0);
+  assert.equal(gateRes.ok, true);
+  const gate = gateRes.structure!;
+  assert.equal(gate.kind, 'wall_gate');
+  assert.equal(gate.tilesW, 2);
+  assert.equal(gate.tilesH, 2);
+  assert.equal(gate.maxHp, 2500);
+  assert.equal(gate.gateOpen, false);
+
+  // Closed gate MUST block player walking through center (gx, gy)!
+  const blockedPos = ctx.world.resolvePlayerPosition(gx, gy + 4, CONFIG.PLAYER_RADIUS);
+  assert.ok(Math.abs(blockedPos.y - gy) >= 25, `Expected closed gate to block center, got y=${blockedPos.y} vs ${gy}`);
+
+  // Outsider within reach CANNOT open Tribe gate!
+  outsider.x = gx;
+  outsider.y = gy + 70;
+  assert.equal(room.handleToggleWallGate(outsider.id, gate.id).ok, false);
+  assert.equal(gate.gateOpen, false);
+
+  // Chief too far away (> 185px) cannot toggle; inside reach opens cleanly & allows walkthrough!
+  chief.y = gy + 260;
+  assert.equal(room.handleToggleWallGate(chief.id, gate.id).ok, false);
+  chief.y = gy + 85;
+  const openRes = room.handleToggleWallGate(chief.id, gate.id);
+  assert.equal(openRes.ok, true);
+  assert.equal(gate.gateOpen, true);
+
+  // Open gate MUST allow walking straight through center (gx, gy)!
+  const openPos = ctx.world.resolvePlayerPosition(gx, gy, CONFIG.PLAYER_RADIUS);
+  assert.ok(Math.hypot(openPos.x - gx, openPos.y - gy) < 1, `Expected open gate center clear, got (${openPos.x},${openPos.y})`);
+
+  // Close gate again -> solid barrier restored!
+  assert.equal(room.handleToggleWallGate(chief.id, gate.id).ok, true);
+  assert.equal(gate.gateOpen, false);
+  const reBlocked = ctx.world.resolvePlayerPosition(gx, gy + 4, CONFIG.PLAYER_RADIUS);
+  assert.ok(Math.abs(reBlocked.y - gy) >= 25);
+});

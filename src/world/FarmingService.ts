@@ -8,6 +8,7 @@ import type {
 } from '../models/types.js';
 import {
   handleComposterConvertCore,
+  handleToggleWallGateCore,
   handleWindmillActionCore
 } from './handlers/FarmingStationsHandler.js';
 import { snapTileCenter, type WorldRoomContext } from './handlers/roomContext.js';
@@ -548,6 +549,14 @@ export class FarmingService {
     convertAll: boolean
   ): { ok: boolean; converted?: number; error?: string } {
     return handleComposterConvertCore(ctx, playerId, structureId, targetSeed, convertAll);
+  }
+
+  public handleToggleWallGate(
+    ctx: WorldRoomContext,
+    playerId: string,
+    structureId: number
+  ): { ok: boolean; gateOpen?: boolean; error?: string } {
+    return handleToggleWallGateCore(ctx, playerId, structureId);
   }
 
   /**

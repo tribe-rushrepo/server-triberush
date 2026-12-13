@@ -105,6 +105,7 @@ export const BlueprintPlaceBuildSchema = z.object({
     'tribe_totem',
     'pole_banner',
     'wooden_wall',
+    'wall_gate',
     'campfire',
     'cooking_pot',
     'wooden_chest',
@@ -321,6 +322,11 @@ export const ComposterConvertSchema = z.object({
   convertAll: z.boolean().optional()
 });
 
+export const ToggleWallGateSchema = z.object({
+  type: z.literal('TOGGLE_WALL_GATE'),
+  structureId: z.number().int().positive()
+});
+
 export const ClientMessageSchema = z.discriminatedUnion('type', [
   JoinWorldSchema,
   LeaveWorldSchema,
@@ -369,7 +375,8 @@ export const ClientMessageSchema = z.discriminatedUnion('type', [
   LimitlessRedFlashSchema,
   FarmHarvestSchema,
   WindmillActionSchema,
-  ComposterConvertSchema
+  ComposterConvertSchema,
+  ToggleWallGateSchema
 ]);
 
 export type ClientMessage = z.infer<typeof ClientMessageSchema>;

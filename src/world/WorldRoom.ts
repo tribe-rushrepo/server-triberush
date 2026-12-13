@@ -509,6 +509,7 @@ export class WorldRoom {
   }
   public handleWindmillAction(playerId: string, structureId: number, action: 'load_2' | 'load_all' | 'collect') { return this.farmingService.handleWindmillAction(this.ctx, playerId, structureId, action); }
   public handleComposterConvert(playerId: string, structureId: number, targetSeed: 'corn_seed' | 'potato_seed', convertAll = false) { return this.farmingService.handleComposterConvert(this.ctx, playerId, structureId, targetSeed, convertAll); }
+  public handleToggleWallGate(playerId: string, structureId: number) { return this.dirtyIfOk(this.farmingService.handleToggleWallGate(this.ctx, playerId, structureId)); }
   public handlePickupOrHarvest(playerId: string) { return handlePickupOrHarvestCore(this.ctx, playerId); }
   public handleDropHeldItem(playerId: string, dropAll = false, source: 'inventory' | 'chest' = 'inventory', explicitSlot?: number, chestId?: number, explicitCount?: number) { const res = handleDropHeldItemCore(this.ctx, playerId, dropAll, source, explicitSlot, chestId, explicitCount); if (res.ok && source === 'chest') this.onMarkWorldDirty?.(); return res; }
   public handleMoveSlot(playerId: string, fromSource: 'inventory' | 'chest', fromSlot: number, toSource: 'inventory' | 'chest', toSlot: number, chestId?: number) { const res = handleMoveSlotCore(this.ctx, playerId, fromSource, fromSlot, toSource, toSlot, chestId); if (res.ok && (fromSource === 'chest' || toSource === 'chest')) this.onMarkWorldDirty?.(); return res; }
