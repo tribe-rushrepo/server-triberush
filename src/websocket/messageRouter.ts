@@ -352,6 +352,32 @@ export async function dispatchClientMessage(
       );
       return;
     }
+    case 'FARM_HARVEST': {
+      sendNoticeIfError(
+        ctx,
+        worldRoom.handleFarmHarvest(playerId, msg.targetX, msg.targetY)
+      );
+      return;
+    }
+    case 'WINDMILL_ACTION': {
+      sendNoticeIfError(
+        ctx,
+        worldRoom.handleWindmillAction(playerId, msg.structureId, msg.action)
+      );
+      return;
+    }
+    case 'COMPOSTER_CONVERT': {
+      sendNoticeIfError(
+        ctx,
+        worldRoom.handleComposterConvert(
+          playerId,
+          msg.structureId,
+          msg.targetSeed,
+          Boolean(msg.convertAll)
+        )
+      );
+      return;
+    }
     case 'BLUEPRINT_REMOVE_ENTITY': {
       sendNoticeIfError(
         ctx,

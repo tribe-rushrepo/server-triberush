@@ -94,11 +94,12 @@ describe('1. Deterministic 25600x25600 Living Forest, 5 Detailed Environment Fea
     assert.ok(giantRocks.length > 50);
     assert.ok(giantRocks[0].radius >= 100);
 
-    // Verify all 5 detailed bush types (0..4) exist and ~60% spawn fruiting
-    const bushKinds = new Set(worldA.bushes.map((b) => b.kind));
+    // Verify all 5 detailed berry bush types (0..4) exist and ~60% spawn fruiting (plus Phase 21 Wild Grass kind 12)
+    const berryBushes = worldA.bushes.filter((b) => b.kind !== 12);
+    const bushKinds = new Set(berryBushes.map((b) => b.kind));
     assert.strictEqual(bushKinds.size, 5);
     const fruitingRatio =
-      worldA.bushes.filter((b) => b.spawnsFruit).length / worldA.bushes.length;
+      berryBushes.filter((b) => b.spawnsFruit).length / berryBushes.length;
     assert.ok(fruitingRatio > 0.50 && fruitingRatio < 0.70);
 
     // Verify all 4 rock types, 3 size tiers ('S','M','L'), 3-5 Stone/Coal drops, and ~60% coal / ~40% stone split

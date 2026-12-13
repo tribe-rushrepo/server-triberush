@@ -143,6 +143,84 @@ export const BUILDABLE_ITEMS: readonly Omit<ItemDefinition, 'netId'>[] = [
     }
   },
   {
+    id: 'hut_box',
+    name: 'Timber Box Hut',
+    category: 'Build',
+    maxStack: 1,
+    iconKey: 'hut_box',
+    handStyle: 'held_item',
+    placeable: {
+      kind: 'hut_box',
+      maxDistance: 210,
+      tilesW: 3,
+      tilesH: 3,
+      rotatable: true,
+      maxHp: 520,
+      requiresTotem: true
+    },
+    recipe: {
+      costs: [
+        { itemId: 'wood', count: 45 },
+        { itemId: 'stone', count: 18 }
+      ],
+      outputCount: 1,
+      station: 'hand'
+    }
+  },
+  {
+    id: 'windmill',
+    name: 'Grain Windmill',
+    category: 'Build',
+    maxStack: 1,
+    iconKey: 'windmill',
+    handStyle: 'held_item',
+    placeable: {
+      kind: 'windmill',
+      maxDistance: 220,
+      tilesW: 3,
+      tilesH: 3,
+      rotatable: true,
+      maxHp: 650,
+      requiresTotem: true
+    },
+    recipe: {
+      costs: [
+        { itemId: 'wood', count: 65 },
+        { itemId: 'stone', count: 35 },
+        { itemId: 'rope', count: 12 },
+        { itemId: 'wool', count: 12 }
+      ],
+      outputCount: 1,
+      station: 'hand'
+    }
+  },
+  {
+    id: 'composter',
+    name: 'Oak Composter',
+    category: 'Build',
+    maxStack: 4,
+    iconKey: 'composter',
+    handStyle: 'held_item',
+    placeable: {
+      kind: 'composter',
+      maxDistance: 165,
+      tilesW: 1,
+      tilesH: 1,
+      rotatable: false,
+      maxHp: 320,
+      requiresTotem: true
+    },
+    recipe: {
+      costs: [
+        { itemId: 'wood', count: 20 },
+        { itemId: 'stone', count: 8 },
+        { itemId: 'rope', count: 4 }
+      ],
+      outputCount: 1,
+      station: 'hand'
+    }
+  },
+  {
     id: 'watchtower',
     name: 'Wooden Watchtower',
     category: 'Build',

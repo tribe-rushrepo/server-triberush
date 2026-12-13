@@ -227,13 +227,21 @@ export function handleSwingCore(
       if (isDestroyed) {
         bestBush.destroyedAt = now;
         ctx.pendingBushRespawns.add(bestBush);
-        for (let d = 0; d < bestBush.stickDrops; d++) {
-          ctx.spawnGroundDrop('stick', 1, bestBush.x, bestBush.y);
-        }
-        const fruitId = BUSH_FRUIT_ITEMS[bestBush.kind];
-        if (bestBush.hasFruit && fruitId) {
-          bestBush.hasFruit = false;
-          ctx.spawnGroundDrop(fruitId, 1, bestBush.x, bestBush.y);
+        if (bestBush.kind === 12) {
+          // Wild Grass Bush: 80% chance to drop strictly 2 or 3 Wheat Seeds!
+          if (Math.random() < CONFIG.WILD_GRASS_SEED_DROP_CHANCE) {
+            const seedQty = Math.random() < 0.5 ? 2 : 3;
+            ctx.spawnGroundDrop('wheat_seeds', seedQty, bestBush.x, bestBush.y);
+          }
+        } else {
+          for (let d = 0; d < bestBush.stickDrops; d++) {
+            ctx.spawnGroundDrop('stick', 1, bestBush.x, bestBush.y);
+          }
+          const fruitId = BUSH_FRUIT_ITEMS[bestBush.kind];
+          if (bestBush.hasFruit && fruitId) {
+            bestBush.hasFruit = false;
+            ctx.spawnGroundDrop(fruitId, 1, bestBush.x, bestBush.y);
+          }
         }
       }
 
@@ -426,9 +434,16 @@ export function handleSwingCore(
         if (s.kind === 'dock_hut') {
           ctx.spawnGroundDrop('wood', 20, s.x, s.y);
           ctx.spawnGroundDrop('stone', 10, s.x, s.y);
-        } else if (s.kind === 'hut') {
+        } else if (s.kind === 'hut' || s.kind === 'hut_box') {
           ctx.spawnGroundDrop('wood', 12, s.x, s.y);
           ctx.spawnGroundDrop('stone', 6, s.x, s.y);
+        } else if (s.kind === 'windmill') {
+          ctx.spawnGroundDrop('wood', 18, s.x, s.y);
+          ctx.spawnGroundDrop('stone', 10, s.x, s.y);
+          ctx.spawnGroundDrop('rope', 4, s.x, s.y);
+        } else if (s.kind === 'composter') {
+          ctx.spawnGroundDrop('wood', 6, s.x, s.y);
+          ctx.spawnGroundDrop('stone', 2, s.x, s.y);
         } else if (s.kind === 'watchtower') {
           ctx.spawnGroundDrop('wood', 8, s.x, s.y);
           ctx.spawnGroundDrop('stone', 4, s.x, s.y);
@@ -579,7 +594,7 @@ export function handleRespawnCore(
     const homeHut = ctx.placedStructures.get(player.homeHutId);
     if (
       homeHut &&
-      homeHut.kind === 'hut' &&
+      (homeHut.kind === 'hut' || homeHut.kind === 'hut_box') &&
       (homeHut.ownerId === player.id || (player.tribeId && homeHut.tribeId === player.tribeId))
     ) {
       spawnPos = { x: homeHut.x, y: homeHut.y + 18 };

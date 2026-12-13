@@ -21,7 +21,21 @@ export const MARBLE_PALETTE_ORDER: readonly MarblePaletteId[] = [
 
 export type RockSizeTier = 'S' | 'M' | 'L' | 'XL';
 export type TreeKind = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9;
-export type BushKind = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11;
+export type BushKind = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12;
+export type CropKind = 'wheat' | 'corn' | 'potato';
+
+export interface WorldFarmlandTile {
+  key: string;
+  gx: number;
+  gy: number;
+  ownerId: string;
+  tribeId: string | null;
+  cropType: CropKind | null;
+  stage: 0 | 1 | 2 | 3 | null;
+  stageProgressMs: number;
+  wateredUntil: number;
+  createdAt: number;
+}
 export type AnimalKind =
   | 'pig'
   | 'cow'
@@ -257,7 +271,15 @@ export interface WorldPlacedTorch {
 }
 
 export type WallOrientation = 'h' | 'v';
-export type StructureKind = 'hut' | 'watchtower' | 'campfire' | 'cooking_pot' | 'dock_hut';
+export type StructureKind =
+  | 'hut'
+  | 'hut_box'
+  | 'windmill'
+  | 'composter'
+  | 'watchtower'
+  | 'campfire'
+  | 'cooking_pot'
+  | 'dock_hut';
 export type RotationQuarter = 0 | 1 | 2 | 3;
 
 export interface WorldPirateBoat {
@@ -293,6 +315,9 @@ export interface WorldPlacedWall {
   lastDamagedAt: number;
   litUntil?: number;
   lastCookAt?: number;
+  millHopperWheat?: number;
+  millOutputRice?: number;
+  millNextBatchAt?: number;
 }
 
 export interface WorldPlacedStructure {
@@ -311,6 +336,9 @@ export interface WorldPlacedStructure {
   lastDamagedAt: number;
   litUntil?: number;
   lastCookAt?: number;
+  millHopperWheat?: number;
+  millOutputRice?: number;
+  millNextBatchAt?: number;
 }
 
 export type TotemHuntCounts = Partial<Record<AnimalKind, number>>;
@@ -399,6 +427,13 @@ export interface SavedBlueprintChestItem {
 export type BlueprintStoredBuilds = Record<string, number>;
 export type BlueprintTargetKind = 'wall' | 'structure' | 'chest' | 'torch' | 'totem' | 'boat';
 
+export interface SavedBlueprintFarmlandItem {
+  dx: number;
+  dy: number;
+  cropType?: CropKind | null;
+  stage?: 0 | 1 | 2 | 3 | null;
+}
+
 export interface SavedBaseBlueprintSlot {
   ownerId: string;
   tribeId?: string;
@@ -411,6 +446,7 @@ export interface SavedBaseBlueprintSlot {
   structures: SavedBlueprintStructureItem[];
   chests: SavedBlueprintChestItem[];
   torches: SavedBlueprintPointItem[];
+  farmland?: SavedBlueprintFarmlandItem[];
   savedAt: number;
 }
 
@@ -565,4 +601,6 @@ export interface ActiveWorldPlayer {
   boatLocalX?: number;
   boatLocalY?: number;
   lastUrchinPrickAt?: number;
+  waterBucketCharges?: number;
+  lastHoeAt?: number;
 }

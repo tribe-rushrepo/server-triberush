@@ -9,6 +9,7 @@ import type { CompactInventorySave, SavedPlayerWorldState } from '../services/Pl
 import { AnimalService } from './AnimalService.js';
 import { BlueprintService } from './BlueprintService.js';
 import { CombatService } from './CombatService.js';
+import { FarmingService } from './FarmingService.js';
 import { PirateBoatService } from './PirateBoatService.js';
 import { SeashellService } from './SeashellService.js';
 import { SeededWorld } from './SeededWorld.js';
@@ -76,6 +77,7 @@ export class WorldRoom {
   public readonly tribeManager: TribeManager;
   public readonly survivalService: SurvivalService;
   public readonly combatService: CombatService;
+  public readonly farmingService: FarmingService;
   public readonly animalService: AnimalService;
   public readonly totemService: TotemService;
   public readonly blueprintService: BlueprintService;
@@ -142,6 +144,7 @@ export class WorldRoom {
     this.tribeManager = new TribeManager();
     this.survivalService = new SurvivalService();
     this.combatService = new CombatService();
+    this.farmingService = new FarmingService();
     this.animalService = new AnimalService(this.world);
     this.totemService = new TotemService();
     this.blueprintService = new BlueprintService(blueprintStoragePath);
@@ -155,6 +158,7 @@ export class WorldRoom {
       tribeManager: this.tribeManager,
       survivalService: this.survivalService,
       combatService: this.combatService,
+      farmingService: this.farmingService,
       animalService: this.animalService,
       totemService: this.totemService,
       blueprintService: this.blueprintService,
@@ -408,6 +412,7 @@ export class WorldRoom {
     this.placedWalls.clear();
     this.placedTotems.clear();
     this.placedStructures.clear();
+    this.farmingService.clear();
     this.placedBoats.clear();
     this.brokenTotemZones.clear();
     this.pendingTreeRespawns.clear();
@@ -497,27 +502,19 @@ export class WorldRoom {
 
   public handleSwing(playerId: string, angle?: number, clayRollOverride?: number) { return handleSwingCore(this.ctx, playerId, angle, clayRollOverride); }
   public handleFeedStructure(playerId: string, structureId: number) { return handleFeedStructureCore(this.ctx, playerId, structureId); }
-  public handleCookMeat(playerId: string, structureId: number, rawItemId: ItemId, cookAll = false) {
-    return handleCookMeatCore(this.ctx, playerId, structureId, rawItemId, cookAll);
+  public handleCookMeat(playerId: string, structureId: number, rawItemId: ItemId, cookAll = false) { return handleCookMeatCore(this.ctx, playerId, structureId, rawItemId, cookAll); }
+  public handleFarmHarvest(playerId: string, x: number, y: number) {
+    const p = this.playersById.get(playerId);
+    return p && !p.isDead ? this.farmingService.handleHarvestTile(this.ctx, p, x, y) : { ok: false };
   }
+  public handleWindmillAction(playerId: string, structureId: number, action: 'load_2' | 'load_all' | 'collect') { return this.farmingService.handleWindmillAction(this.ctx, playerId, structureId, action); }
+  public handleComposterConvert(playerId: string, structureId: number, targetSeed: 'corn_seed' | 'potato_seed', convertAll = false) { return this.farmingService.handleComposterConvert(this.ctx, playerId, structureId, targetSeed, convertAll); }
   public handlePickupOrHarvest(playerId: string) { return handlePickupOrHarvestCore(this.ctx, playerId); }
-  public handleDropHeldItem(playerId: string, dropAll = false, source: 'inventory' | 'chest' = 'inventory', explicitSlot?: number, chestId?: number, explicitCount?: number) {
-    const res = handleDropHeldItemCore(this.ctx, playerId, dropAll, source, explicitSlot, chestId, explicitCount);
-    if (res.ok && source === 'chest') this.onMarkWorldDirty?.();
-    return res;
-  }
-  public handleMoveSlot(playerId: string, fromSource: 'inventory' | 'chest', fromSlot: number, toSource: 'inventory' | 'chest', toSlot: number, chestId?: number) {
-    const res = handleMoveSlotCore(this.ctx, playerId, fromSource, fromSlot, toSource, toSlot, chestId);
-    if (res.ok && (fromSource === 'chest' || toSource === 'chest')) this.onMarkWorldDirty?.();
-    return res;
-  }
+  public handleDropHeldItem(playerId: string, dropAll = false, source: 'inventory' | 'chest' = 'inventory', explicitSlot?: number, chestId?: number, explicitCount?: number) { const res = handleDropHeldItemCore(this.ctx, playerId, dropAll, source, explicitSlot, chestId, explicitCount); if (res.ok && source === 'chest') this.onMarkWorldDirty?.(); return res; }
+  public handleMoveSlot(playerId: string, fromSource: 'inventory' | 'chest', fromSlot: number, toSource: 'inventory' | 'chest', toSlot: number, chestId?: number) { const res = handleMoveSlotCore(this.ctx, playerId, fromSource, fromSlot, toSource, toSlot, chestId); if (res.ok && (fromSource === 'chest' || toSource === 'chest')) this.onMarkWorldDirty?.(); return res; }
   public handleCraftItem(playerId: string, recipeItemId: ItemId) { return handleCraftItemCore(this.ctx, playerId, recipeItemId); }
   public handleEquipHeldItem(playerId: string, explicitSlot?: number) { return handleEquipHeldItemCore(this.ctx, playerId, explicitSlot); }
-  public handleUseOrPlaceItem(playerId: string, targetX?: number, targetY?: number, orientation?: WallOrientation, rotationQuarter?: RotationQuarter) {
-    const res = handleUseOrPlaceItemCore(this.ctx, playerId, targetX, targetY, orientation, rotationQuarter);
-    if (res.ok && res.action !== 'healed') this.onMarkWorldDirty?.();
-    return res;
-  }
+  public handleUseOrPlaceItem(playerId: string, targetX?: number, targetY?: number, orientation?: WallOrientation, rotationQuarter?: RotationQuarter) { const res = handleUseOrPlaceItemCore(this.ctx, playerId, targetX, targetY, orientation, rotationQuarter); if (res.ok && res.action !== 'healed') this.onMarkWorldDirty?.(); return res; }
   public handleUpgradeTotem(playerId: string, totemId: number) { return this.dirtyIfOk(handleUpgradeTotemCore(this.ctx, playerId, totemId)); }
   public handleRemoveTotem(playerId: string, totemId: number) { return this.dirtyIfOk(handleRemoveTotemCore(this.ctx, playerId, totemId)); }
   public handleSetHutHome(playerId: string, structureId: number) { return handleSetHutHomeCore(this.ctx, playerId, structureId); }

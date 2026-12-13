@@ -1,5 +1,6 @@
 import { CONFIG } from '../../config/index.js';
 import { getItemDef } from '../../data/items/index.js';
+import { getStructurePlacementSpec } from './StructurePlacementMeta.js';
 import type {
   InventorySlotItem,
   WorldPlacedChest,
@@ -202,33 +203,23 @@ export function handleLoadBlueprintBuildCore(
   }
 
   for (const s of consumed.structures) {
-    const tilesW = s.kind === 'dock_hut' ? 5 : s.kind === 'hut' ? 3 : 2;
-    const tilesH = s.kind === 'dock_hut' ? 5 : s.kind === 'hut' ? 3 : 2;
-    const maxHp =
-      s.kind === 'dock_hut'
-        ? CONFIG.DOCK_HUT_MAX_HP
-        : s.kind === 'hut'
-          ? CONFIG.HUT_MAX_HP
-          : s.kind === 'watchtower'
-            ? CONFIG.WATCHTOWER_MAX_HP
-            : s.kind === 'cooking_pot'
-              ? CONFIG.COOKING_POT_MAX_HP
-              : CONFIG.CAMPFIRE_MAX_HP;
+    const spec = getStructurePlacementSpec(s.kind);
     const structure: WorldPlacedStructure = {
       id: ctx.nextStructureId(),
       kind: s.kind,
       x: cx + s.dx,
       y: cy + s.dy,
-      tilesW,
-      tilesH,
-      rotationQuarter: s.kind === 'watchtower' || s.kind === 'dock_hut' ? s.rotationQuarter : 0,
-      hp: maxHp,
-      maxHp,
+      tilesW: spec.tilesW,
+      tilesH: spec.tilesH,
+      rotationQuarter: spec.rotatable ? s.rotationQuarter : 0,
+      hp: spec.maxHp,
+      maxHp: spec.maxHp,
       ownerId: tribe.leaderId,
       tribeId: tribe.id,
       createdAt: now,
       lastDamagedAt: 0,
-      ...(s.kind === 'campfire' || s.kind === 'cooking_pot' ? { litUntil: 0 } : {})
+      ...(spec.isFuelBurner ? { litUntil: 0 } : {}),
+      ...(spec.isWindmill ? { millHopperWheat: 0, millOutputRice: 0, millNextBatchAt: 0 } : {})
     };
     ctx.placedStructures.set(structure.id, structure);
     ctx.registerStructureColliders(structure);

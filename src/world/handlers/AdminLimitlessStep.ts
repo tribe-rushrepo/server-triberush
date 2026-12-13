@@ -15,46 +15,7 @@ import {
   segDistToPt
 } from './AdminLimitlessState.js';
 import type { WorldRoomContext } from './roomContext.js';
-
-/**
- * Anime-accurate Infinity asymptotic spatial deceleration applied during player movement step!
- * Non-allied players approaching inside 138px slow down exponentially until suspended at 50px.
- */
-export function applyLimitlessInfinityMovement(
-  ctx: WorldRoomContext,
-  mover: ActiveWorldPlayer,
-  vx: number,
-  vy: number
-): { vx: number; vy: number } {
-  let outVx = vx;
-  let outVy = vy;
-  const outerR = 138;
-  const freezeR = 50;
-
-  for (const defender of ctx.playersById.values()) {
-    if (defender.id === mover.id || !isPlayerProtectedByInfinity(defender)) continue;
-    if (ctx.tribeManager.areAllies(defender, mover)) continue;
-    const dx = defender.x - mover.x;
-    const dy = defender.y - mover.y;
-    const dist = Math.hypot(dx, dy);
-    if (dist <= 0.001 || dist >= outerR) continue;
-    const nx = dx / dist;
-    const ny = dy / dist;
-    const norm = Math.max(0, (dist - freezeR) / (outerR - freezeR));
-    const speedScale = Math.pow(norm, 2.05);
-    const inward = outVx * nx + outVy * ny;
-    if (inward > 0) {
-      const reduced = inward * speedScale;
-      outVx -= nx * (inward - reduced);
-      outVy -= ny * (inward - reduced);
-    }
-    if (dist < freezeR + 2) {
-      mover.x = defender.x - nx * (freezeR + 2);
-      mover.y = defender.y - ny * (freezeR + 2);
-    }
-  }
-  return { vx: outVx, vy: outVy };
-}
+export { applyLimitlessInfinityMovement } from './AdminLimitlessInfinityHelper.js';
 
 /**
  * Steps all active Limitless Blue orbs, Red railguns, Red->Blue Unlimited Hollow Purple nukes,

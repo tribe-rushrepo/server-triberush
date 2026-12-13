@@ -213,6 +213,7 @@ describe('Phase 16: Pole Banner Outposts, Dense Island Flora, Unified Bushes & A
       }
     }
     for (const b of room.world.bushes) {
+      if (b.kind === 12) continue; // Phase 21 Wild Grass Bush
       assert.ok(b.kind >= 0 && b.kind <= 4, `Bush kind must be unified 0..4, got ${b.kind}`);
       const info = classifyArchipelagoPoint(b.x, b.y, room.world.size);
       if (info.island && !info.island.isMain) {

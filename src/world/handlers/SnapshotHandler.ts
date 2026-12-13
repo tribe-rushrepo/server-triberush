@@ -165,6 +165,7 @@ export function buildDynamicWorldStateSnapshot(ctx: WorldRoomContext) {
     totems: Array.from(ctx.placedTotems.values()).map((t) => ctx.totemService.serializeTotem(t)),
     collapseZones: Array.from(ctx.brokenTotemZones.values()),
     structures: Array.from(ctx.placedStructures.values()),
+    farmland: ctx.farmingService.serializeAll(),
     boats: Array.from(ctx.placedBoats.values()).map((b) =>
       ctx.pirateBoatService.serializeBoat(b, ctx.playersById)
     ),

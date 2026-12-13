@@ -210,15 +210,13 @@ export function handleBlueprintRemoveEntityCore(
     entityX = s.x;
     entityY = s.y;
     label =
-      s.kind === 'dock_hut'
-        ? 'Coastal Dock & Hut'
-        : s.kind === 'hut'
-          ? 'Circular Hut'
-          : s.kind === 'watchtower'
-            ? 'Wooden Watchtower'
-            : s.kind === 'cooking_pot'
-              ? 'Cooking Pot'
-              : 'Campfire';
+      s.kind === 'dock_hut' ? 'Coastal Dock & Hut'
+        : s.kind === 'hut' ? 'Circular Hut'
+        : s.kind === 'hut_box' ? 'Timber Box Hut'
+        : s.kind === 'windmill' ? 'Grain Windmill'
+        : s.kind === 'composter' ? 'Oak Composter'
+        : s.kind === 'watchtower' ? 'Wooden Watchtower'
+        : s.kind === 'cooking_pot' ? 'Cooking Pot' : 'Campfire';
   } else if (targetKind === 'chest') {
     const chest = ctx.placedChests.get(targetId);
     if (!chest) return { ok: false, error: 'Chest not found.' };
@@ -558,28 +556,26 @@ export function handleBlueprintMoveEntityCore(
     }
     const prevX = s.x;
     const prevY = s.y;
-    if (s.kind === 'hut') {
-      ctx.world.removeHutColliders(s.id, prevX, prevY);
-    } else if (s.kind === 'dock_hut') {
-      ctx.world.removeDockHutColliders(s.id, prevX, prevY);
-    } else if (s.kind === 'watchtower') {
-      ctx.world.removeWatchtowerColliders(s.id, prevX, prevY);
-    } else {
-      ctx.world.removeSolidCollider('structure', s.id, prevX, prevY, 38);
-    }
-    const checkR = Math.min(halfW, halfH) - 10;
+    if (s.kind === 'hut' || s.kind === 'hut_box') ctx.world.removeHutColliders(s.id, prevX, prevY);
+    else if (s.kind === 'windmill') ctx.world.removeSolidCollider('structure', s.id, prevX, prevY, 74);
+    else if (s.kind === 'composter') ctx.world.removeSolidCollider('structure', s.id, prevX, prevY, 26);
+    else if (s.kind === 'dock_hut') ctx.world.removeDockHutColliders(s.id, prevX, prevY);
+    else if (s.kind === 'watchtower') ctx.world.removeWatchtowerColliders(s.id, prevX, prevY);
+    else ctx.world.removeSolidCollider('structure', s.id, prevX, prevY, 38);
+    const checkR = Math.max(18, Math.min(halfW, halfH) - 10);
     const blockedMove =
-      s.kind === 'dock_hut'
+      ctx.farmingService.hasFarmlandInRect(placeX, placeY, halfW - 4, halfH - 4) ||
+      (s.kind === 'dock_hut'
         ? ctx.world.overlapsAnySolid(placeX, placeY, 64)
         : ctx.world.overlapsWaterOrMud(placeX, placeY, checkR) ||
-          ctx.world.overlapsAnySolid(placeX, placeY, checkR);
+          ctx.world.overlapsAnySolid(placeX, placeY, checkR));
     if (blockedMove) {
       ctx.registerStructureColliders(s);
-      return { ok: false, error: 'Blocked by trees, rocks, or water.' };
+      return { ok: false, error: 'Blocked by farmland, trees, rocks, or water.' };
     }
     s.x = placeX;
     s.y = placeY;
-    if ((s.kind === 'watchtower' || s.kind === 'dock_hut') && typeof rotationQuarter === 'number') {
+    if ((s.kind === 'watchtower' || s.kind === 'dock_hut' || s.kind === 'hut_box' || s.kind === 'windmill') && typeof rotationQuarter === 'number') {
       s.rotationQuarter = (Math.floor(rotationQuarter) & 3) as RotationQuarter;
     }
     ctx.registerStructureColliders(s);

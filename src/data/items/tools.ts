@@ -106,5 +106,81 @@ export const TOOL_ITEMS: readonly Omit<ItemDefinition, 'netId'>[] = [
       outputCount: 1,
       station: 'hand'
     }
+  },
+  {
+    id: 'wooden_hoe',
+    name: 'Wooden Hoe',
+    category: 'Tools',
+    maxStack: 1,
+    iconKey: 'wooden-hoe',
+    handStyle: 'heavy_swing',
+    trailTheme: 'wood',
+    toolTier: 1,
+    combat: {
+      cooldownMs: 480,
+      durationMs: 340,
+      reach: 128,
+      treeDmg: 0,
+      bushDmg: 22,
+      rockDmg: 0,
+      combatDmg: 6,
+      knockback: 220
+    },
+    recipe: {
+      costs: [{ itemId: 'wood', count: 10 }],
+      outputCount: 1,
+      station: 'hand'
+    }
+  },
+  {
+    id: 'stone_hoe',
+    name: 'Stone Hoe',
+    category: 'Tools',
+    maxStack: 1,
+    iconKey: 'stone-hoe',
+    handStyle: 'heavy_swing',
+    trailTheme: 'stone',
+    toolTier: 2,
+    combat: {
+      cooldownMs: 340,
+      durationMs: 280,
+      reach: 148,
+      treeDmg: 0,
+      bushDmg: 32,
+      rockDmg: 0,
+      combatDmg: 8,
+      knockback: 240
+    },
+    recipe: {
+      costs: [
+        { itemId: 'wood', count: 10 },
+        { itemId: 'stone', count: 7 }
+      ],
+      outputCount: 1,
+      station: 'hand'
+    }
+  },
+  {
+    id: 'wooden_bucket',
+    name: 'Wooden Bucket',
+    category: 'Tools',
+    maxStack: 1,
+    iconKey: 'wooden-bucket',
+    handStyle: 'held_item',
+    toolTier: 1,
+    recipe: {
+      costs: [{ itemId: 'wood', count: 12 }],
+      outputCount: 1,
+      station: 'hand'
+    }
+  },
+  {
+    id: 'water_bucket',
+    name: 'Water Bucket',
+    category: 'Tools',
+    maxStack: 1,
+    iconKey: 'water-bucket',
+    handStyle: 'held_item',
+    toolTier: 1
   }
 ];

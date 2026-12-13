@@ -99,6 +99,46 @@ export const RESOURCE_ITEMS: readonly Omit<ItemDefinition, 'netId'>[] = [
     iconKey: 'clay',
     handStyle: 'held_item'
   },
+  {
+    id: 'wheat_seeds',
+    name: 'Wheat Seeds',
+    category: 'Resources',
+    maxStack: 32,
+    iconKey: 'wheat_seeds',
+    handStyle: 'held_item'
+  },
+  {
+    id: 'random_seed',
+    name: 'Random Seed',
+    category: 'Resources',
+    maxStack: 32,
+    iconKey: 'random-seed',
+    handStyle: 'held_item'
+  },
+  {
+    id: 'corn_seed',
+    name: 'Corn Seed',
+    category: 'Resources',
+    maxStack: 32,
+    iconKey: 'corn-seed',
+    handStyle: 'held_item'
+  },
+  {
+    id: 'potato_seed',
+    name: 'Potato Seed',
+    category: 'Resources',
+    maxStack: 32,
+    iconKey: 'potato-seed',
+    handStyle: 'held_item'
+  },
+  {
+    id: 'wheat',
+    name: 'Harvested Wheat',
+    category: 'Resources',
+    maxStack: 32,
+    iconKey: 'wheat',
+    handStyle: 'held_item'
+  },
   // 5 Collectible Beach Artifact Seashells (Pickable via [F], pure keepsake artifacts)
   {
     id: 'shell_conch',

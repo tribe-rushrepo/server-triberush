@@ -16,6 +16,7 @@ import {
 } from './animals/animalConfig.js';
 import { isBeachWildlifeSpecies, stepBeachWildlifeEntity } from './animals/beachWildlifeAi.js';
 import { stepPredatorOrBirdEntity } from './animals/predatorAndBirdAi.js';
+import { applyLimitlessInfinityToAnimalStep } from './handlers/AdminLimitlessInfinityHelper.js';
 import { spawnInitialWildlifeEntities } from './animals/animalSpawner.js';
 import { classifyArchipelagoPoint, isStrictLandGrassPoint } from './terrain/islandArchipelago.js';
 
@@ -388,21 +389,12 @@ export class AnimalService {
         a.kbVy = 0;
       }
 
-      if (now < (a.domainParalyzedUntil || 0)) {
-        a.isMoving = false;
-        continue;
-      }
+      if (now < (a.domainParalyzedUntil || 0)) { a.isMoving = false; continue; }
+      const prevAx = a.x;
+      const prevAy = a.y;
       if (isBeachWildlifeSpecies(a.kind)) {
-        if (
-          stepBeachWildlifeEntity({
-            world: this.world,
-            animal: a,
-            dt,
-            now,
-            activePlayers,
-            callbacks: stepCtx?.callbacks
-          })
-        ) {
+        if (stepBeachWildlifeEntity({ world: this.world, animal: a, dt, now, activePlayers, callbacks: stepCtx?.callbacks })) {
+          applyLimitlessInfinityToAnimalStep(a, prevAx, prevAy, activePlayers);
           anyMoved = true;
         }
         continue;
@@ -410,18 +402,13 @@ export class AnimalService {
 
       if (isPhase13Species) {
         const moved = stepPredatorOrBirdEntity({
-          world: this.world,
-          animal: a,
-          dt,
-          now,
-          dayPhase,
-          activePlayers,
-          playersById: stepCtx?.playersById,
-          groundDrops: stepCtx?.groundDrops,
-          claimedDropIds,
-          callbacks: stepCtx?.callbacks
+          world: this.world, animal: a, dt, now, dayPhase, activePlayers,
+          playersById: stepCtx?.playersById, groundDrops: stepCtx?.groundDrops, claimedDropIds, callbacks: stepCtx?.callbacks
         });
-        if (moved) anyMoved = true;
+        if (moved) {
+          applyLimitlessInfinityToAnimalStep(a, prevAx, prevAy, activePlayers);
+          anyMoved = true;
+        }
         continue;
       }
 
@@ -530,6 +517,7 @@ export class AnimalService {
           if (!hitsWater) {
             a.x = resolved.x;
             a.y = resolved.y;
+            applyLimitlessInfinityToAnimalStep(a, prevAx, prevAy, activePlayers);
             anyMoved = true;
           }
 

@@ -17,6 +17,9 @@ export interface PersistedChestRecord {
   items: Array<[number, ItemId, number]>; createdAt: number;
 }
 
+import { getStructurePlacementSpec, isMultiTileStructureKind } from '../world/handlers/StructurePlacementMeta.js';
+import type { WorldFarmlandTile } from '../models/types.js';
+
 export interface PersistedWorldStateJson {
   __v: 1;
   savedAt: number;
@@ -35,6 +38,7 @@ export interface PersistedWorldStateJson {
   torches: WorldPlacedTorch[];
   drops: WorldGroundDrop[];
   boats?: WorldPirateBoat[];
+  farmland?: WorldFarmlandTile[];
 }
 
 export interface PersistedWorldRow {
@@ -202,6 +206,7 @@ export function serializeWorldRoom(
       chests,
       torches: Array.from(room.placedTorches.values()).map((t) => ({ ...t })),
       drops,
+      farmland: room.farmingService.serializeAll(),
       boats: Array.from(room.placedBoats.values()).map((b) => ({
         ...b,
         helmPlayerId: null,
@@ -338,31 +343,22 @@ export function hydrateWorldRoomFromRow(
     for (const raw of state.structures) {
       if (!raw || typeof raw.id !== 'number') continue;
       if (raw.tribeId && !room.tribeManager.hasTribe(raw.tribeId)) continue;
-      const kind: StructureKind =
-        raw.kind === 'hut' ||
-        raw.kind === 'watchtower' ||
-        raw.kind === 'cooking_pot' ||
-        raw.kind === 'dock_hut'
-          ? raw.kind
-          : 'campfire';
+      const kind: StructureKind = isMultiTileStructureKind(String(raw.kind)) ? (raw.kind as StructureKind) : 'campfire';
+      const spec = getStructurePlacementSpec(kind);
       const rot = ((Number(raw.rotationQuarter) || 0) & 3) as RotationQuarter;
-      const defaultTiles = kind === 'dock_hut' ? 5 : kind === 'hut' ? 3 : 2;
       const sPos = shiftPt(Number(raw.x) || 0, Number(raw.y) || 0);
       const structure: WorldPlacedStructure = {
-        id: Math.floor(raw.id),
-        kind,
-        x: sPos.x,
-        y: sPos.y,
-        tilesW: Number(raw.tilesW) || defaultTiles,
-        tilesH: Number(raw.tilesH) || defaultTiles,
-        rotationQuarter: rot,
-        hp: Math.max(1, Number(raw.hp) || 100),
-        maxHp: Number(raw.maxHp) || 100,
-        ownerId: String(raw.ownerId || ''),
-        tribeId: raw.tribeId ? String(raw.tribeId) : null,
-        createdAt: Number(raw.createdAt) || bootNow,
-        lastDamagedAt: 0,
-        litUntil: typeof raw.litUntil === 'number' ? raw.litUntil : 0
+        id: Math.floor(raw.id), kind, x: sPos.x, y: sPos.y,
+        tilesW: Number(raw.tilesW) || spec.tilesW, tilesH: Number(raw.tilesH) || spec.tilesH,
+        rotationQuarter: rot, hp: Math.max(1, Number(raw.hp) || spec.maxHp), maxHp: Number(raw.maxHp) || spec.maxHp,
+        ownerId: String(raw.ownerId || ''), tribeId: raw.tribeId ? String(raw.tribeId) : null,
+        createdAt: Number(raw.createdAt) || bootNow, lastDamagedAt: 0,
+        litUntil: typeof raw.litUntil === 'number' ? raw.litUntil : 0,
+        ...(kind === 'windmill' ? {
+          millHopperWheat: Math.max(0, Math.floor(Number(raw.millHopperWheat) || 0)),
+          millOutputRice: Math.max(0, Math.floor(Number(raw.millOutputRice) || 0)),
+          millNextBatchAt: typeof raw.millNextBatchAt === 'number' ? raw.millNextBatchAt : 0
+        } : {})
       };
       room.placedStructures.set(structure.id, structure);
       if (structure.id > maxStructureId) maxStructureId = structure.id;
@@ -461,6 +457,12 @@ export function hydrateWorldRoomFromRow(
     }
   }
 
+  if (Array.isArray(state.farmland)) {
+    room.farmingService.hydrateFromSaved(
+      state.farmland.map((f) => { const p = shiftPt(Number(f.gx) || 0, Number(f.gy) || 0); return { ...f, gx: p.x, gy: p.y }; }),
+      bootNow
+    );
+  }
   // Relocate any procedural trees/rocks that had been cleared where structures now stand
   clearOverlappingNaturalNodesForHydratedBase(room);
 

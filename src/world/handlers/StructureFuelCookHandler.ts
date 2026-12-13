@@ -125,7 +125,7 @@ export function handleCookMeatCore(
 
   const cookedItemId = RAW_TO_COOKED_MEAT[rawItemId];
   if (!cookedItemId) {
-    return { ok: false, error: 'Only raw meats can be cooked in the Cooking Pot.' };
+    return { ok: false, error: 'This item cannot be cooked in the Cooking Pot.' };
   }
   const cookedDef = getItemDef(cookedItemId);
   if (!cookedDef) {

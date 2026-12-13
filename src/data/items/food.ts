@@ -162,6 +162,60 @@ export const FOOD_ITEMS: readonly Omit<ItemDefinition, 'netId'>[] = [
     iconKey: 'cooked_crab',
     handStyle: 'held_item',
     food: { healAmount: 14, hungerAmount: 22 }
+  },
+  {
+    id: 'grain_rice',
+    name: 'Grain Rice',
+    category: 'Food',
+    maxStack: 32,
+    iconKey: 'grain-rice',
+    handStyle: 'held_item',
+    food: { healAmount: 10, hungerAmount: 18 }
+  },
+  {
+    id: 'steamed_rice_bowl',
+    name: 'Steamed Rice Bowl',
+    category: 'Food',
+    maxStack: 32,
+    iconKey: 'steamed_rice_bowl',
+    handStyle: 'held_item',
+    food: { healAmount: 22, hungerAmount: 38 }
+  },
+  {
+    id: 'corn',
+    name: 'Sweet Corn',
+    category: 'Food',
+    maxStack: 32,
+    iconKey: 'corn',
+    handStyle: 'held_item',
+    food: { healAmount: 8, hungerAmount: 14 }
+  },
+  {
+    id: 'roasted_corn',
+    name: 'Roasted Corn',
+    category: 'Food',
+    maxStack: 32,
+    iconKey: 'roasted_corn',
+    handStyle: 'held_item',
+    food: { healAmount: 16, hungerAmount: 28 }
+  },
+  {
+    id: 'potato',
+    name: 'Golden Potato',
+    category: 'Food',
+    maxStack: 32,
+    iconKey: 'potato',
+    handStyle: 'held_item',
+    food: { healAmount: 6, hungerAmount: 12 }
+  },
+  {
+    id: 'baked_potato',
+    name: 'Baked Potato',
+    category: 'Food',
+    maxStack: 32,
+    iconKey: 'baked_potato',
+    handStyle: 'held_item',
+    food: { healAmount: 18, hungerAmount: 30 }
   }
 ];
 
@@ -171,5 +225,8 @@ export const RAW_TO_COOKED_MEAT: Readonly<Record<string, string>> = {
   raw_chicken: 'cooked_chicken',
   raw_duck: 'cooked_duck',
   raw_mutton: 'cooked_mutton',
-  raw_crab: 'cooked_crab'
+  raw_crab: 'cooked_crab',
+  grain_rice: 'steamed_rice_bowl',
+  corn: 'roasted_corn',
+  potato: 'baked_potato'
 };

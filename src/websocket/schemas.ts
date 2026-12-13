@@ -110,6 +110,9 @@ export const BlueprintPlaceBuildSchema = z.object({
     'wooden_chest',
     'torch',
     'hut',
+    'hut_box',
+    'windmill',
+    'composter',
     'watchtower',
     'dock_hut',
     'pirate_boat'
@@ -140,7 +143,10 @@ export const CookMeatSchema = z.object({
     'raw_chicken',
     'raw_duck',
     'raw_mutton',
-    'raw_crab'
+    'raw_crab',
+    'grain_rice',
+    'corn',
+    'potato'
   ]),
   cookAll: z.boolean().optional()
 });
@@ -296,6 +302,25 @@ export const LimitlessRedFlashSchema = z.object({
   targetId: z.number().int().positive()
 });
 
+export const FarmHarvestSchema = z.object({
+  type: z.literal('FARM_HARVEST'),
+  targetX: z.number().finite(),
+  targetY: z.number().finite()
+});
+
+export const WindmillActionSchema = z.object({
+  type: z.literal('WINDMILL_ACTION'),
+  structureId: z.number().int().positive(),
+  action: z.enum(['load_2', 'load_all', 'collect'])
+});
+
+export const ComposterConvertSchema = z.object({
+  type: z.literal('COMPOSTER_CONVERT'),
+  structureId: z.number().int().positive(),
+  targetSeed: z.enum(['corn_seed', 'potato_seed']),
+  convertAll: z.boolean().optional()
+});
+
 export const ClientMessageSchema = z.discriminatedUnion('type', [
   JoinWorldSchema,
   LeaveWorldSchema,
@@ -341,7 +366,10 @@ export const ClientMessageSchema = z.discriminatedUnion('type', [
   LimitlessToggleSchema,
   LimitlessCastSchema,
   LimitlessBlueSteerSchema,
-  LimitlessRedFlashSchema
+  LimitlessRedFlashSchema,
+  FarmHarvestSchema,
+  WindmillActionSchema,
+  ComposterConvertSchema
 ]);
 
 export type ClientMessage = z.infer<typeof ClientMessageSchema>;

@@ -400,4 +400,39 @@ export function populateOakBiome(target: BiomeGeneratorTarget): void {
       overlapsAnySolid: (x, y, gap) => target.overlapsAnySolid(x, y, gap)
     });
   }
+
+  // FEATURE 10 (Phase 21): Realistic Wild Grass Bushes (BushKind = 12, 80% drop 2-3 Wheat Seeds)
+  // Uses an independent deterministic seed so zero existing trees/rocks/bushes shift!
+  const grassRng = createSeededRng((target.seed ^ 0x9e3779b9) >>> 0);
+  let nextGrassBushId = target.bushes.length > 0 ? target.bushes[target.bushes.length - 1].id + 1 : 1;
+  const targetWildGrass = Math.round(130 * scaleFactor);
+  let placedWildGrass = 0;
+  for (let attempt = 0; attempt < targetWildGrass * 5 && placedWildGrass < targetWildGrass; attempt++) {
+    const x = Math.round(mainOrigin + margin + grassRng() * (mainSpan - margin * 2));
+    const y = Math.round(mainOrigin + margin + grassRng() * (mainSpan - margin * 2));
+    const radius = Math.round(24 + grassRng() * 8);
+    if (isArchipelago && getNormalizedIslandRadialRatio(mainIsl, x, y) > 0.89) continue;
+    if (target.overlapsWaterOrMud(x, y, radius + 12)) continue;
+    if (target.overlapsAnySolid(x, y, radius + 14)) continue;
+    const rotation = Number((grassRng() * Math.PI * 2).toFixed(3));
+    const node: WorldBushNode = {
+      id: nextGrassBushId++,
+      kind: 12,
+      x,
+      y,
+      radius,
+      rotation,
+      spawnsFruit: false,
+      hasFruit: false,
+      fruitRegrowAt: null,
+      stickDrops: 1,
+      hp: 20,
+      maxHp: 20,
+      destroyedAt: null
+    };
+    target.bushes.push(node);
+    target.bushesById.set(node.id, node);
+    target.registerBushBucket(node, radius + 220);
+    placedWildGrass++;
+  }
 }

@@ -53,6 +53,9 @@ const ALLOWED_STORED_BUILD_IDS = new Set<string>([
   'wooden_chest',
   'torch',
   'hut',
+  'hut_box',
+  'windmill',
+  'composter',
   'watchtower',
   'dock_hut',
   'pirate_boat'
@@ -442,7 +445,7 @@ export class BlueprintService {
     let campfireCount = 0;
     let cookingPotCount = 0;
     for (const s of slot.structures) {
-      if (s.kind === 'hut') hutCount++;
+      if (s.kind === 'hut' || s.kind === 'hut_box') hutCount++;
       else if (s.kind === 'watchtower') watchtowerCount++;
       else if (s.kind === 'campfire') campfireCount++;
       else if (s.kind === 'cooking_pot') cookingPotCount++;

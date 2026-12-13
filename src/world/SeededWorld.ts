@@ -387,14 +387,15 @@ export class SeededWorld {
     }
   }
 
-  public registerHutColliders(structureId: number, x: number, y: number): void {
+  public registerHutColliders(structureId: number, x: number, y: number, rotationQuarter = 0): void {
     const ringRadius = 72;
     const segRadius = 15;
     const totalSegments = 12;
+    const doorAngle = Math.PI / 2 + (rotationQuarter * Math.PI) / 2;
     for (let i = 0; i < totalSegments; i++) {
       const ang = (i / totalSegments) * Math.PI * 2;
-      const diffFromSouth = Math.abs(Math.atan2(Math.sin(ang - Math.PI / 2), Math.cos(ang - Math.PI / 2)));
-      if (diffFromSouth < 0.56) continue;
+      const diffFromDoor = Math.abs(Math.atan2(Math.sin(ang - doorAngle), Math.cos(ang - doorAngle)));
+      if (diffFromDoor < 0.56) continue;
       this.addSolidCollider({
         kind: 'structure',
         id: structureId,

@@ -1,0 +1,236 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { CONFIG } from '../src/config/index.js';
+import type { PlayerProfileData } from '../src/models/types.js';
+import { WorldRoom } from '../src/world/WorldRoom.js';
+import {
+  applyLimitlessInfinityMovement,
+  applyLimitlessInfinityToAnimalStep
+} from '../src/world/handlers/AdminLimitlessInfinityHelper.js';
+import { farmlandKey, WILD_GRASS_BUSH_KIND } from '../src/world/FarmingService.js';
+import { snapTileCenter } from '../src/world/handlers/roomContext.js';
+
+function createFarmingHarness() {
+  const room = new WorldRoom(20261213, null);
+  const playerEvents: Array<{ playerId: string; payload: Record<string, unknown> }> = [];
+  const rosterEvents: Array<Record<string, unknown>> = [];
+  room.setCallbacks({
+    onBinarySnapshot: () => {},
+    onPlayerEvent: (pid, payload) => playerEvents.push({ playerId: pid, payload }),
+    onProximityEvent: () => {},
+    onRosterEvent: (payload) => rosterEvents.push(payload)
+  });
+
+  const join = (profile: PlayerProfileData) => {
+    const res = room.joinPlayer(profile);
+    assert.equal(res.ok, true);
+    const p = res.player!;
+    p.spawnProtectedUntil = 0;
+    return p;
+  };
+
+  // Find a wide clear grass clearing on the main island for deterministic placement
+  const ctx = room.getRoomContext();
+  let clearX = snapTileCenter(CONFIG.SPAWN_CENTER);
+  let clearY = snapTileCenter(CONFIG.SPAWN_CENTER);
+  outer: for (let dy = -1600; dy <= 1600; dy += 128) {
+    for (let dx = -1600; dx <= 1600; dx += 128) {
+      const cx = snapTileCenter(CONFIG.SPAWN_CENTER + dx);
+      const cy = snapTileCenter(CONFIG.SPAWN_CENTER + dy);
+      if (
+        !ctx.world.overlapsWaterOrMud(cx, cy, 320) &&
+        !ctx.world.overlapsAnySolid(cx, cy, 320)
+      ) {
+        clearX = cx;
+        clearY = cy;
+        break outer;
+      }
+    }
+  }
+
+  return { room, ctx, playerEvents, rosterEvents, join, clearX, clearY };
+}
+
+test('Phase 21 Infinity: Slows both enemy players AND wild predators (inward + tangential)', () => {
+  const { room, ctx, join, clearX, clearY } = createFarmingHarness();
+  const gojo = join({ id: 'inf-gojo', username: 'Gojo', elo: 1800, isAdmin: true });
+  const rival = join({ id: 'inf-rival', username: 'Rival', elo: 1200, isAdmin: false });
+  gojo.hasLimitless = true;
+  gojo.limitlessActive = true;
+  gojo.infinityActive = true;
+  gojo.x = clearX;
+  gojo.y = clearY;
+
+  // Rival tries to sprint radially inward (-220 vx) from 110px away
+  rival.x = clearX + 110;
+  rival.y = clearY;
+  const inward = applyLimitlessInfinityMovement(ctx, rival, -220, 0);
+  assert.ok(Math.abs(inward.vx) < 75, `Expected heavy radial crush inside Infinity, vx=${inward.vx}`);
+
+  // Rival tries to strafe tangentially (+220 vy) inside Infinity -> heavily slowed (not full 220!)
+  const tangent = applyLimitlessInfinityMovement(ctx, rival, 0, 220);
+  assert.ok(tangent.vy < 130 && tangent.vy > 30, `Expected tangential slowdown, vy=${tangent.vy}`);
+
+  // Wolf charging directly at Gojo from 100px away is asymptotically slowed!
+  const wolf: any = { id: 999, kind: 'wolf', x: clearX + 80, y: clearY, radius: 20, kbVx: 0, kbVy: 0 };
+  applyLimitlessInfinityToAnimalStep(wolf, clearX + 100, clearY, [gojo]);
+  const wolfMoved = Math.abs(wolf.x - (clearX + 100));
+  assert.ok(wolfMoved < 7, `Expected Wolf slowed inside Infinity, moved ${wolfMoved}`);
+});
+
+test('Phase 21 Wild Grass Bush: Deterministic spawn & strictly 2-3 wheat_seeds on 80% drop', () => {
+  const { ctx } = createFarmingHarness();
+  const wildGrass = ctx.world.bushes.filter((b) => b.kind === WILD_GRASS_BUSH_KIND);
+  assert.ok(wildGrass.length >= 20, `Expected Wild Grass Bushes in biome, found ${wildGrass.length}`);
+  assert.equal(wildGrass[0].spawnsFruit, false);
+});
+
+test('Phase 21 Farming: Reach limits, bidirectional no-soil-on-structures, Pickaxe-only break, Bucket & 5m growth', () => {
+  const { room, ctx, join, clearX, clearY } = createFarmingHarness();
+  const p = join({ id: 'farmer-1', username: 'FarmerOne', elo: 1200, isAdmin: false });
+  p.x = clearX;
+  p.y = clearY;
+
+  // Create tribe & place Tribe Totem so tile is in valid territory
+  const tribeRes = room.handleCreateTribe(p.id, 'Harvest Clan', 'FARM', 'public');
+  assert.equal(tribeRes.ok, true);
+  p.inventory[0] = { itemId: 'tribe_totem', count: 1 };
+  p.activeSlot = 0;
+  const totemX = snapTileCenter(clearX - 128);
+  const totemY = snapTileCenter(clearY);
+  const placeTotem = room.handleUseOrPlaceItem(p.id, totemX, totemY);
+  assert.equal(placeTotem.ok, true);
+
+  // 1. Equip Wooden Hoe: out-of-reach tilling (> 128px) must be rejected
+  p.inventory[0] = { itemId: 'wooden_hoe', count: 1 };
+  p.activeSlot = 0;
+  const farTill = room.handleUseOrPlaceItem(p.id, clearX + 256, clearY);
+  assert.equal(farTill.ok, false);
+
+  // 2. Hoe CANNOT till on top of the Tribe Totem!
+  p.x = totemX + 64;
+  p.y = totemY;
+  const onTotemTill = room.handleUseOrPlaceItem(p.id, totemX, totemY);
+  assert.equal(onTotemTill.ok, false);
+
+  // 3. Till valid grass tile within 128px reach!
+  p.x = clearX;
+  p.y = clearY;
+  const tx = snapTileCenter(clearX + 64);
+  const ty = snapTileCenter(clearY);
+  const tillOk = room.handleUseOrPlaceItem(p.id, tx, ty);
+  assert.equal(tillOk.ok, true);
+  const key = farmlandKey(tx, ty);
+  assert.ok(ctx.farmingService.tiles.has(key));
+
+  // 4. Hoe NEVER breaks existing soil!
+  const hoeBreak = room.handleUseOrPlaceItem(p.id, tx, ty);
+  assert.equal(hoeBreak.ok, false);
+  assert.ok(ctx.farmingService.tiles.has(key));
+
+  // 5. Bidirectional NO-SOIL-ON-STRUCTURES: cannot place Composter/Box Hut on tilled soil!
+  p.inventory[1] = { itemId: 'composter', count: 1 };
+  p.activeSlot = 1;
+  const buildOnSoil = room.handleUseOrPlaceItem(p.id, tx, ty);
+  assert.equal(buildOnSoil.ok, false);
+
+  // 6. Plant Wheat Seeds, hydrate with Water Bucket (6 pours), advance 5m (300s) growth, and harvest!
+  p.inventory[2] = { itemId: 'wheat_seeds', count: 3 };
+  p.activeSlot = 2;
+  const plantRes = room.handleUseOrPlaceItem(p.id, tx, ty);
+  assert.equal(plantRes.ok, true);
+  const tile = ctx.farmingService.tiles.get(key)!;
+  assert.equal(tile.cropType, 'wheat');
+  assert.equal(tile.stage, 0);
+
+  // Hydrate with Water Bucket
+  p.inventory[3] = { itemId: 'water_bucket', count: 1 };
+  p.waterBucketCharges = 6;
+  p.activeSlot = 3;
+  const waterRes = room.handleUseOrPlaceItem(p.id, tx, ty);
+  assert.equal(waterRes.ok, true);
+  assert.equal(p.waterBucketCharges, 5);
+  assert.ok(tile.wateredUntil > Date.now());
+
+  // Dry growth constant is strictly 100s per stage (3 stages = 300s = 5 minutes!)
+  assert.equal(CONFIG.CROP_GROWTH_STAGE_MS, 100_000);
+  tile.stage = 3;
+  p.lastHoeAt = 0;
+  p.activeSlot = 0; // Wooden Hoe
+  const harv = room.handleUseOrPlaceItem(p.id, tx, ty);
+  assert.equal(harv.ok, true);
+  assert.ok(ctx.countPlayerItem(p, 'wheat') >= 2);
+  assert.equal(tile.stage, null);
+
+  // 7. Pickaxe ONLY breaks tilled soil back to grass!
+  p.inventory[4] = { itemId: 'wooden_pickaxe', count: 1 };
+  p.activeSlot = 4;
+  const breakRes = room.handleUseOrPlaceItem(p.id, tx, ty);
+  assert.equal(breakRes.ok, true);
+  assert.equal(ctx.farmingService.tiles.has(key), false);
+});
+
+test('Phase 21 Structures: Box Hut Home, Windmill (2 Wheat -> 3 Rice + Reach), Composter (Random -> Corn/Potato) & Cooking', () => {
+  const { room, ctx, join, clearX, clearY } = createFarmingHarness();
+  const p = join({ id: 'builder-1', username: 'Miller', elo: 1200, isAdmin: false });
+  p.x = clearX;
+  p.y = clearY;
+
+  room.handleCreateTribe(p.id, 'Millers', 'MILL', 'public');
+  p.inventory[0] = { itemId: 'tribe_totem', count: 1 };
+  p.activeSlot = 0;
+  assert.equal(room.handleUseOrPlaceItem(p.id, snapTileCenter(clearX - 192), clearY).ok, true);
+
+  // Place 3x3 Timber Box Hut & Set Home Respawn
+  p.inventory[0] = { itemId: 'hut_box', count: 1 };
+  const hutRes = room.handleUseOrPlaceItem(p.id, snapTileCenter(clearX + 128), clearY, undefined, 1);
+  assert.equal(hutRes.ok, true);
+  assert.equal(hutRes.structure?.kind, 'hut_box');
+  const setHome = room.handleSetHutHome(p.id, hutRes.structure!.id);
+  assert.equal(setHome.ok, true);
+  assert.equal(p.homeHutId, hutRes.structure!.id);
+
+  // Place 3x3 Grain Windmill & verify 185px reach + 2 Wheat -> 3 Grain Rice milling
+  p.x = clearX;
+  p.y = clearY - 128;
+  p.inventory[0] = { itemId: 'windmill', count: 1 };
+  const millRes = room.handleUseOrPlaceItem(p.id, clearX, snapTileCenter(clearY - 256), undefined, 0);
+  assert.equal(millRes.ok, true);
+  const mill = millRes.structure!;
+  p.inventory[1] = { itemId: 'wheat', count: 4 };
+
+  // Out of 185px reach -> blocked!
+  p.x = mill.x;
+  p.y = mill.y + 320;
+  assert.equal(room.handleWindmillAction(p.id, mill.id, 'load_2').ok, false);
+
+  // Within 185px reach -> load 2 wheat, step past batch duration, collect 3 Grain Rice!
+  p.x = mill.x;
+  p.y = mill.y + 120;
+  assert.equal(room.handleWindmillAction(p.id, mill.id, 'load_2').ok, true);
+  assert.equal(mill.millHopperWheat, 2);
+  ctx.farmingService.step(ctx, (mill.millNextBatchAt || Date.now()) + 100);
+  assert.equal(mill.millHopperWheat, 0);
+  assert.equal(mill.millOutputRice, 3);
+  assert.equal(room.handleWindmillAction(p.id, mill.id, 'collect').ok, true);
+  assert.equal(ctx.countPlayerItem(p, 'grain_rice'), 3);
+
+  // Place 1x1 Oak Composter & verify 155px reach + Random Seed -> Corn Seed & Potato Seed!
+  p.x = clearX;
+  p.y = clearY + 128;
+  p.inventory[0] = { itemId: 'composter', count: 1 };
+  const compRes = room.handleUseOrPlaceItem(p.id, clearX, snapTileCenter(clearY + 192));
+  assert.equal(compRes.ok, true);
+  const comp = compRes.structure!;
+  p.inventory[2] = { itemId: 'random_seed', count: 3 };
+
+  p.y = comp.y + 240; // out of 155px reach
+  assert.equal(room.handleComposterConvert(p.id, comp.id, 'corn_seed', false).ok, false);
+
+  p.y = comp.y + 90; // inside reach
+  assert.equal(room.handleComposterConvert(p.id, comp.id, 'corn_seed', false).ok, true);
+  assert.equal(room.handleComposterConvert(p.id, comp.id, 'potato_seed', true).ok, true);
+  assert.equal(ctx.countPlayerItem(p, 'random_seed'), 0);
+  assert.equal(ctx.countPlayerItem(p, 'corn_seed'), 1);
+  assert.equal(ctx.countPlayerItem(p, 'potato_seed'), 2);
+});

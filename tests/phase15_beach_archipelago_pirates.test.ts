@@ -106,6 +106,7 @@ describe('Phase 15: The Beach, Archipelago & Pirate Seas', () => {
     const outerBushKinds = new Set<number>();
     let outerBushCount = 0;
     for (const b of bushes) {
+      if (b.kind === 12) continue; // Phase 21 Wild Grass Bush
       assert.ok(b.kind >= 0 && b.kind <= 4, `All islands must use unified berry bush kinds 0..4, got ${b.kind}`);
       const info = classifyArchipelagoPoint(b.x, b.y, room.world.size);
       if (info.island && !info.island.isMain) {

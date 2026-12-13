@@ -151,9 +151,10 @@ export function joinPlayerCore(
               : null;
 
   const candidateHutId = stateSource ? stateSource.homeHutId : null;
+  const candidateStructKind = candidateHutId !== null ? ctx.placedStructures.get(candidateHutId)?.kind : undefined;
   const restoredHomeHutId =
     candidateHutId !== null &&
-    (resumed !== null || ctx.placedStructures.get(candidateHutId)?.kind === 'hut')
+    (resumed !== null || candidateStructKind === 'hut' || candidateStructKind === 'hut_box')
       ? candidateHutId
       : null;
 
@@ -595,12 +596,23 @@ export function stepPlayersAndWorldCore(
     });
   }
 
+  ctx.farmingService.step(ctx, now);
   ctx.animalService.step(dt, now, activePlayersScratch, {
     dayPhase: ctx.getDayCycleSnapshot().phase,
     playersById: ctx.playersById,
     groundDrops: ctx.groundDrops,
     callbacks: {
       onPredatorAttackPlayer: (predator, victim, damage, causeText) => {
+        if (victim.limitlessActive && victim.infinityActive && !victim.isDead) {
+          ctx.broadcastProximityEvent(victim.x, victim.y, {
+            type: 'LIMITLESS_FX',
+            kind: 'infinity_deflect',
+            x: Math.round(victim.x),
+            y: Math.round(victim.y),
+            angle: Number(Math.atan2(predator.y - victim.y, predator.x - victim.x).toFixed(3))
+          });
+          return;
+        }
         ctx.combatService.applyWildlifeAttackDamage(predator, victim, damage, causeText, {
           onSpawnDrop: (itemId, count, ox, oy) => ctx.spawnGroundDrop(itemId, count, ox, oy),
           onBroadcastProximityEvent: (x, y, payload) =>
@@ -629,6 +641,7 @@ export function stepPlayersAndWorldCore(
         ctx.spawnGroundDrop(itemId, count, x, y, x, y, false);
       },
       onSeagullStealFromPlayer: (_gull, victim) => {
+        if (victim.limitlessActive && victim.infinityActive && !victim.isDead) return null;
         const eligibleSlots: number[] = [];
         for (let s = 0; s < victim.unlockedSlots; s++) {
           const sl = victim.inventory[s];

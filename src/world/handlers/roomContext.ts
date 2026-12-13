@@ -22,6 +22,7 @@ import type {
 import type { AnimalService } from '../AnimalService.js';
 import type { BlueprintService, BlueprintSlotSummary } from '../BlueprintService.js';
 import type { CombatService } from '../CombatService.js';
+import type { FarmingService } from '../FarmingService.js';
 import type { PirateBoatService } from '../PirateBoatService.js';
 import type { SeashellService } from '../SeashellService.js';
 import type { SeededWorld } from '../SeededWorld.js';
@@ -59,6 +60,7 @@ export interface WorldRoomContext {
   readonly tribeManager: TribeManager;
   readonly survivalService: SurvivalService;
   readonly combatService: CombatService;
+  readonly farmingService: FarmingService;
   readonly animalService: AnimalService;
   readonly totemService: TotemService;
   readonly blueprintService: BlueprintService;

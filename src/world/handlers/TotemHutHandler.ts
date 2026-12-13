@@ -23,7 +23,10 @@ export function checkPlayerShelterCore(
     const dSq = dx * dx + dy * dy;
     if (s.kind === 'campfire' && s.litUntil && now < s.litUntil && dSq <= cfRadSq) {
       nearCampfire = true;
-    } else if ((s.kind === 'hut' && dSq <= hutRadSq) || (s.kind === 'dock_hut' && dSq <= 150 * 150)) {
+    } else if (
+      ((s.kind === 'hut' || s.kind === 'hut_box') && dSq <= hutRadSq) ||
+      (s.kind === 'dock_hut' && dSq <= 150 * 150)
+    ) {
       insideHut = true;
     }
     if (nearCampfire && insideHut) break;
@@ -35,8 +38,12 @@ export function registerStructureCollidersCore(
   ctx: WorldRoomContext,
   s: WorldPlacedStructure
 ): void {
-  if (s.kind === 'hut') {
-    ctx.world.registerHutColliders(s.id, s.x, s.y);
+  if (s.kind === 'hut' || s.kind === 'hut_box') {
+    ctx.world.registerHutColliders(s.id, s.x, s.y, s.kind === 'hut_box' ? s.rotationQuarter : 0);
+  } else if (s.kind === 'windmill') {
+    ctx.world.addSolidCollider({ kind: 'structure', id: s.id, x: s.x, y: s.y, radius: 74 });
+  } else if (s.kind === 'composter') {
+    ctx.world.addSolidCollider({ kind: 'structure', id: s.id, x: s.x, y: s.y, radius: 26 });
   } else if (s.kind === 'dock_hut') {
     ctx.world.registerDockHutColliders(s.id, s.x, s.y, s.rotationQuarter);
   } else if (s.kind === 'watchtower') {
@@ -57,11 +64,15 @@ export function removeStructureEntityCore(
   s: WorldPlacedStructure
 ): void {
   ctx.placedStructures.delete(s.id);
-  if (s.kind === 'hut') {
+  if (s.kind === 'hut' || s.kind === 'hut_box') {
     ctx.world.removeHutColliders(s.id, s.x, s.y);
     for (const p of ctx.playersById.values()) {
       if (p.homeHutId === s.id) p.homeHutId = null;
     }
+  } else if (s.kind === 'windmill') {
+    ctx.world.removeSolidCollider('structure', s.id, s.x, s.y, 74);
+  } else if (s.kind === 'composter') {
+    ctx.world.removeSolidCollider('structure', s.id, s.x, s.y, 26);
   } else if (s.kind === 'dock_hut') {
     ctx.world.removeDockHutColliders(s.id, s.x, s.y);
   } else if (s.kind === 'watchtower') {
@@ -137,6 +148,10 @@ export function purgeUnpackedBuildsForTribeCore(ctx: WorldRoomContext, tribeId: 
       removedAny = true;
     }
   }
+  if (ctx.farmingService.purgeByTribe(tribeId)) {
+    ctx.emitRosterEvent({ type: 'FARMLAND_SYNC', farmland: ctx.farmingService.serializeAll() });
+    removedAny = true;
+  }
   return removedAny;
 }
 
@@ -192,6 +207,10 @@ export function purgeUnpackedSoloBuildsForOwnerCore(
       ctx.emitRosterEvent({ type: 'TORCH_REMOVED', id: torch.id });
       removedAny = true;
     }
+  }
+  if (ctx.farmingService.purgeBySoloOwner(ownerId)) {
+    ctx.emitRosterEvent({ type: 'FARMLAND_SYNC', farmland: ctx.farmingService.serializeAll() });
+    removedAny = true;
   }
   return removedAny;
 }
@@ -312,17 +331,17 @@ export function handleSetHutHomeCore(
   const player = ctx.playersById.get(playerId);
   if (!player || player.isDead) return { ok: false, error: 'Player not available.' };
   const s = ctx.placedStructures.get(structureId);
-  if (!s || s.kind !== 'hut') return { ok: false, error: 'Circular Hut not found.' };
+  if (!s || (s.kind !== 'hut' && s.kind !== 'hut_box')) return { ok: false, error: 'Hut not found.' };
   if (s.ownerId !== player.id && (!player.tribeId || s.tribeId !== player.tribeId)) {
     return { ok: false, error: 'This Hut belongs to another Tribe.' };
   }
   if (Math.hypot(s.x - player.x, s.y - player.y) > 210) {
-    return { ok: false, error: 'Walk closer to the Circular Hut to set Home.' };
+    return { ok: false, error: 'Walk closer to the Hut to set Home.' };
   }
   player.homeHutId = s.id;
   ctx.emitPlayerEvent(player.id, {
     type: 'ACTION_NOTICE',
-    message: 'Home Circular Hut Respawn Set!',
+    message: s.kind === 'hut_box' ? 'Home Box Hut Respawn Set!' : 'Home Circular Hut Respawn Set!',
     x: s.x,
     y: s.y
   });

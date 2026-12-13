@@ -8,6 +8,8 @@ import { classifyArchipelagoPoint } from '../terrain/islandArchipelago.js';
 import { displacePlayersOverlappingBoat } from '../pirateBoatCollision.js';
 import { snapGridLine, snapTileCenter, type WorldRoomContext } from './roomContext.js';
 import { placePoleBannerCore } from './PoleBannerHandler.js';
+import { isBucketItem, isHoeItem, isPickaxeItem } from '../FarmingService.js';
+import { getStructurePlacementSpec, isMultiTileStructureKind } from './StructurePlacementMeta.js';
 import {
   findActiveCollapseZoneForPlayer,
   getVaultBoatStatus,
@@ -69,7 +71,17 @@ export function handleUseOrPlaceItemCore(
     return { ok: true, action: 'healed', hp: player.hp, hunger: player.hunger };
   }
 
-  if (!itemDef.placeable) return { ok: false };
+  if (!itemDef.placeable) {
+    const rx = typeof targetX === 'number' && Number.isFinite(targetX) ? targetX : player.x + Math.cos(player.angle) * 72;
+    const ry = typeof targetY === 'number' && Number.isFinite(targetY) ? targetY : player.y + Math.sin(player.angle) * 72;
+    if (isHoeItem(slotItem.itemId)) return ctx.farmingService.handleTillWithHoe(ctx, player, rx, ry) as PlaceBuildableResult;
+    if (isPickaxeItem(slotItem.itemId)) return ctx.farmingService.handleBreakSoilWithPickaxe(ctx, player, rx, ry) as PlaceBuildableResult;
+    if (isBucketItem(slotItem.itemId)) return ctx.farmingService.handleUseBucket(ctx, player, rx, ry) as PlaceBuildableResult;
+    if (slotItem.itemId === 'wheat_seeds' || slotItem.itemId === 'corn_seed' || slotItem.itemId === 'potato_seed') {
+      return ctx.farmingService.handlePlantSeed(ctx, player, rx, ry) as PlaceBuildableResult;
+    }
+    return { ok: false };
+  }
 
   return placeBuildableEntityCore(
     ctx,
@@ -360,6 +372,9 @@ export function placeBuildableEntityCore(
     if (ctx.world.overlapsWaterOrMud(placeX, placeY, chestRadius)) {
       return { ok: false, error: 'Cannot place chest in water or mud.' };
     }
+    if (ctx.farmingService.hasFarmlandInRect(placeX, placeY, chestRadius, chestRadius)) {
+      return { ok: false, error: 'Break Farmland Soil with a Pickaxe before building here.' };
+    }
     if (ctx.world.overlapsAnySolid(placeX, placeY, chestRadius + 4)) {
       return { ok: false, error: 'Blocked by obstacle.' };
     }
@@ -499,6 +514,9 @@ export function placeBuildableEntityCore(
     if (ctx.world.overlapsWaterOrMud(placeX, placeY, 16)) {
       return { ok: false, error: 'Cannot build wall over water or mud.' };
     }
+    if (ctx.farmingService.hasFarmlandInRect(placeX, placeY, halfW, halfH)) {
+      return { ok: false, error: 'Break Farmland Soil with a Pickaxe before building walls here.' };
+    }
     if (ctx.world.overlapsAnySolid(placeX, placeY, 12)) {
       return { ok: false, error: 'Blocked by tree, rock, or structure.' };
     }
@@ -536,17 +554,12 @@ export function placeBuildableEntityCore(
     return { ok: true, action: 'wall_placed', wall };
   }
 
-  // 5. Multi-Tile Structures (Hut, Watchtower, Campfire, Cooking Pot, 5x5 Coastal Dock & Hut)
-  if (
-    placeCfg.kind === 'hut' ||
-    placeCfg.kind === 'watchtower' ||
-    placeCfg.kind === 'campfire' ||
-    placeCfg.kind === 'cooking_pot' ||
-    placeCfg.kind === 'dock_hut'
-  ) {
+  // 5. Multi-Tile Structures (Hut, Box Hut, Windmill, Composter, Watchtower, Campfire, Cooking Pot, Dock Hut)
+  if (isMultiTileStructureKind(placeCfg.kind)) {
     const sKind: StructureKind = placeCfg.kind;
-    const tilesW = placeCfg.tilesW ?? (sKind === 'dock_hut' ? 5 : sKind === 'hut' ? 3 : 2);
-    const tilesH = placeCfg.tilesH ?? (sKind === 'dock_hut' ? 5 : sKind === 'hut' ? 3 : 2);
+    const spec = getStructurePlacementSpec(sKind);
+    const tilesW = placeCfg.tilesW ?? spec.tilesW;
+    const tilesH = placeCfg.tilesH ?? spec.tilesH;
     const placeX = tilesW % 2 === 1 ? snapTileCenter(rawX) : snapGridLine(rawX);
     const placeY = tilesH % 2 === 1 ? snapTileCenter(rawY) : snapGridLine(rawY);
     const halfW = (tilesW * CONFIG.BUILD_GRID_SIZE) / 2;
@@ -556,42 +569,19 @@ export function placeBuildableEntityCore(
       return { ok: false, error: `Place ${itemDef.name} closer to your marble.` };
     }
     const structClaim = ctx.totemService.findCoveringTribeClaim(
-      player.tribeId,
-      placeX,
-      placeY,
-      halfW - 2,
-      halfH - 2,
-      tribeClaims
+      player.tribeId, placeX, placeY, halfW - 2, halfH - 2, tribeClaims
     );
     if (!structClaim) {
       return { ok: false, error: 'Must build inside your Tribe Totem or Pole Banner territory.' };
     }
+    if (ctx.farmingService.hasFarmlandInRect(placeX, placeY, halfW - 4, halfH - 4)) {
+      return { ok: false, error: 'Cannot build over Farmland Soil. Break soil with a Pickaxe first.' };
+    }
 
     const resolvedRot: RotationQuarter =
-      (sKind === 'watchtower' || sKind === 'dock_hut') && typeof rotationQuarter === 'number'
+      spec.rotatable && typeof rotationQuarter === 'number'
         ? ((Math.floor(rotationQuarter) & 3) as RotationQuarter)
         : 0;
-
-    const perPlayerCap =
-      sKind === 'dock_hut'
-        ? CONFIG.MAX_DOCK_HUTS_PER_PLAYER
-        : sKind === 'hut'
-          ? CONFIG.MAX_HUTS_PER_PLAYER
-          : sKind === 'watchtower'
-            ? CONFIG.MAX_WATCHTOWERS_PER_PLAYER
-            : sKind === 'cooking_pot'
-              ? CONFIG.MAX_COOKING_POTS_PER_PLAYER
-              : CONFIG.MAX_CAMPFIRES_PER_PLAYER;
-    const worldCap =
-      sKind === 'dock_hut'
-        ? CONFIG.MAX_WORLD_DOCK_HUTS
-        : sKind === 'hut'
-          ? CONFIG.MAX_WORLD_HUTS
-          : sKind === 'watchtower'
-            ? CONFIG.MAX_WORLD_WATCHTOWERS
-            : sKind === 'cooking_pot'
-              ? CONFIG.MAX_WORLD_COOKING_POTS
-              : CONFIG.MAX_WORLD_CAMPFIRES;
 
     let ownedOfKind = 0;
     let worldOfKind = 0;
@@ -602,17 +592,14 @@ export function placeBuildableEntityCore(
       }
       const sHalfW = (s.tilesW * CONFIG.BUILD_GRID_SIZE) / 2;
       const sHalfH = (s.tilesH * CONFIG.BUILD_GRID_SIZE) / 2;
-      if (
-        Math.abs(placeX - s.x) < halfW + sHalfW - 4 &&
-        Math.abs(placeY - s.y) < halfH + sHalfH - 4
-      ) {
+      if (Math.abs(placeX - s.x) < halfW + sHalfW - 4 && Math.abs(placeY - s.y) < halfH + sHalfH - 4) {
         return { ok: false, error: 'Overlaps another structure.' };
       }
     }
-    if (ownedOfKind >= perPlayerCap) {
-      return { ok: false, error: `Maximum ${perPlayerCap} ${itemDef.name}s per survivor.` };
+    if (ownedOfKind >= spec.perPlayerCap) {
+      return { ok: false, error: `Maximum ${spec.perPlayerCap} ${itemDef.name}s per survivor.` };
     }
-    if (worldOfKind >= worldCap) {
+    if (worldOfKind >= spec.worldCap) {
       return { ok: false, error: `World ${itemDef.name} limit reached.` };
     }
 
@@ -626,10 +613,7 @@ export function placeBuildableEntityCore(
         const landInfo = classifyArchipelagoPoint(landX, landY, ctx.world.size);
         const pierInfo = classifyArchipelagoPoint(pierX, pierY, ctx.world.size);
         if (landInfo.isSeawater) {
-          return {
-            ok: false,
-            error: 'Anchor the Coastal Dock House cabin on beach sand or dry shore (rotate with R).'
-          };
+          return { ok: false, error: 'Anchor the Coastal Dock House cabin on beach sand or dry shore (rotate with R).' };
         }
         if (pierInfo.radialRatio > 1.16) {
           return { ok: false, error: 'Coastal Dock pier extends too far into deep ocean.' };
@@ -639,7 +623,7 @@ export function placeBuildableEntityCore(
         return { ok: false, error: 'Blocked by trees, rocks, or existing builds.' };
       }
     } else {
-      const checkRadius = Math.min(halfW, halfH) - 10;
+      const checkRadius = Math.max(18, Math.min(halfW, halfH) - 10);
       if (ctx.world.overlapsWaterOrMud(placeX, placeY, checkRadius)) {
         return { ok: false, error: `Cannot build ${itemDef.name} in water or mud.` };
       }
@@ -650,18 +634,7 @@ export function placeBuildableEntityCore(
 
     onConsumeCost();
 
-    const maxHp =
-      placeCfg.maxHp ??
-      (sKind === 'dock_hut'
-        ? CONFIG.DOCK_HUT_MAX_HP
-        : sKind === 'hut'
-          ? CONFIG.HUT_MAX_HP
-          : sKind === 'watchtower'
-            ? CONFIG.WATCHTOWER_MAX_HP
-            : sKind === 'cooking_pot'
-              ? CONFIG.COOKING_POT_MAX_HP
-              : CONFIG.CAMPFIRE_MAX_HP);
-
+    const maxHp = placeCfg.maxHp ?? spec.maxHp;
     const structure: WorldPlacedStructure = {
       id: ctx.nextStructureId(),
       kind: sKind,
@@ -676,12 +649,13 @@ export function placeBuildableEntityCore(
       tribeId: player.tribeId,
       createdAt: now,
       lastDamagedAt: 0,
-      ...(sKind === 'campfire' || sKind === 'cooking_pot' ? { litUntil: 0 } : {})
+      ...(spec.isFuelBurner ? { litUntil: 0 } : {}),
+      ...(spec.isWindmill ? { millHopperWheat: 0, millOutputRice: 0, millNextBatchAt: 0 } : {})
     };
     ctx.placedStructures.set(structure.id, structure);
     ctx.registerStructureColliders(structure);
     player.structuresBuilt += 1;
-    player.score += sKind === 'hut' ? 60 : sKind === 'watchtower' ? 45 : 30;
+    player.score += spec.score;
 
     syncAfterPlace(structClaim);
     ctx.emitRosterEvent({ type: 'STRUCTURE_PLACED', structure });
