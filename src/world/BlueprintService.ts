@@ -638,9 +638,12 @@ export class BlueprintService {
             sparseItems.push([idx, item.itemId, Math.floor(item.count)]);
           }
         }
-        return sparseItems.length > 0
-          ? { dx: c.x - anchorX, dy: c.y - anchorY, items: sparseItems }
-          : { dx: c.x - anchorX, dy: c.y - anchorY };
+        return {
+          dx: c.x - anchorX,
+          dy: c.y - anchorY,
+          ...(c.signItemId ? { signItemId: c.signItemId } : {}),
+          ...(sparseItems.length > 0 ? { items: sparseItems } : {})
+        };
       }),
       torches: torches.map((t) => ({
         dx: t.x - anchorX,

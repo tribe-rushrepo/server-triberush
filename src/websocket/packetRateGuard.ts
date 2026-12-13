@@ -7,6 +7,7 @@ const ACTION_COOLDOWNS_MS: Partial<Record<ClientMessage['type'], number>> = {
   CRAFT_ITEM: 80,
   MOVE_SLOT: 60,
   OPEN_CHEST: 150,
+  SET_CHEST_SIGN: 120,
   TRIBE_CREATE: 1000,
   TRIBE_RENAME: 1000,
   TRIBE_JOIN: 1000,

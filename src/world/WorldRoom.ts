@@ -30,7 +30,7 @@ import type { TribeRushAuthService } from '../services/AuthService.js';
 import {
   addItemToSlotsCore, countPlayerItemCore, deductPlayerItemCore, handleCraftItemCore,
   handleDropHeldItemCore, handleEquipHeldItemCore, handleMoveSlotCore, handleOpenChestCore,
-  handlePickupOrHarvestCore, spawnGroundDropCore
+  handlePickupOrHarvestCore, handleSetChestSignCore, spawnGroundDropCore
 } from './handlers/InventoryHandler.js';
 import {
   joinPlayerCore, removePlayerCore, stepPlayersAndWorldCore, type LifecycleHooks
@@ -567,6 +567,7 @@ export class WorldRoom {
   }
 
   public handleOpenChest(playerId: string, chestId: number) { return handleOpenChestCore(this.ctx, playerId, chestId); }
+  public handleSetChestSign(playerId: string, chestId: number, itemId: string | null) { return handleSetChestSignCore(this.ctx, playerId, chestId, itemId); }
   public handleRespawn(playerId: string) { return handleRespawnCore(this.ctx, playerId); }
   public handleCreateTribe(playerId: string, name: string, tag: string, visibility: 'public' | 'private' = 'public') {
     return this.dirtyIfOk(handleCreateTribeCore(this.ctx, playerId, name, tag, visibility));

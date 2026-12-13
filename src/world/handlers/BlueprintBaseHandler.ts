@@ -171,6 +171,7 @@ export function handleLoadBlueprintBuildCore(
     radius: number;
     ownerId: string;
     ownerTribeId: string | null;
+    signItemId: string | null;
   }> = [];
   const deployedTorches: WorldPlacedTorch[] = [];
 
@@ -260,6 +261,7 @@ export function handleLoadBlueprintBuildCore(
       radius: 25,
       ownerId: tribe.leaderId,
       ownerTribeId: tribe.id,
+      signItemId: typeof c.signItemId === 'string' && getItemDef(c.signItemId) ? c.signItemId : null,
       slots: restoredSlots,
       createdAt: now
     };
@@ -277,7 +279,8 @@ export function handleLoadBlueprintBuildCore(
       y: chest.y,
       radius: chest.radius,
       ownerId: chest.ownerId,
-      ownerTribeId: chest.ownerTribeId
+      ownerTribeId: chest.ownerTribeId,
+      signItemId: chest.signItemId ?? null
     });
   }
 

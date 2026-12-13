@@ -193,6 +193,12 @@ export const OpenChestSchema = z.object({
   chestId: z.number().int().positive()
 });
 
+export const SetChestSignSchema = z.object({
+  type: z.literal('SET_CHEST_SIGN'),
+  chestId: z.number().int().positive(),
+  itemId: z.string().trim().min(1).max(64).nullable()
+});
+
 export const RespawnSchema = z.object({
   type: z.literal('RESPAWN')
 });
@@ -358,6 +364,7 @@ export const ClientMessageSchema = z.discriminatedUnion('type', [
   BlueprintMoveEntitySchema,
   EquipItemSchema,
   OpenChestSchema,
+  SetChestSignSchema,
   RespawnSchema,
   CreateTribeSchema,
   RenameTribeSchema,

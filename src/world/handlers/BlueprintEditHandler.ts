@@ -573,7 +573,8 @@ export function handleBlueprintMoveEntityCore(
         y: chest.y,
         radius: chest.radius,
         ownerId: chest.ownerId,
-        ownerTribeId: chest.ownerTribeId
+        ownerTribeId: chest.ownerTribeId,
+        signItemId: chest.signItemId ?? null
       }
     });
     syncAfterMove(moveChestClaim);

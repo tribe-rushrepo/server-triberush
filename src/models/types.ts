@@ -270,6 +270,7 @@ export interface WorldPlacedChest {
   radius: number;
   ownerId: string;
   ownerTribeId: string | null;
+  signItemId?: ItemId | null;
   slots: Array<InventorySlotItem | null>;
   createdAt: number;
 }
@@ -447,6 +448,7 @@ export interface SavedBlueprintPointItem {
 export interface SavedBlueprintChestItem {
   dx: number;
   dy: number;
+  signItemId?: ItemId | null;
   items?: Array<[number, ItemId, number]>; // Sparse [slotIndex, itemId, count] preserving chest loot!
 }
 

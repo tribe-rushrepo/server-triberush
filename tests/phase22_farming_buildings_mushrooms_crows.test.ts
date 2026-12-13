@@ -286,3 +286,60 @@ test('Phase 22 Windmill Flour (3 Wheat -> 1 Flour), Cooking Pot Bread (2 Flour -
   assert.equal(pickRes.ok, true);
   assert.ok(sampleMush.pickedAt !== null);
 });
+
+test('Chest display sign: tribe member sets/clears sign, outsider blocked, persists across restart', () => {
+  const { room, ctx, chief, clearX, clearY } = createHarness();
+  const broadcastEvents: Array<Record<string, unknown>> = [];
+  room.setCallbacks({
+    onBinarySnapshot: () => {},
+    onPlayerEvent: () => {},
+    onProximityEvent: (_x, _y, _r, p) => { broadcastEvents.push(p); },
+    onRosterEvent: (p) => { broadcastEvents.push(p); }
+  });
+
+  // Place a wooden chest inside the claimed base
+  const chestX = snapTileCenter(clearX - 64);
+  const chestY = snapTileCenter(clearY - 64);
+  chief.x = chestX;
+  chief.y = chestY + 48;
+  chief.inventory[0] = { itemId: 'wooden_chest', count: 1 };
+  chief.activeSlot = 0;
+  const placeRes = room.handleUseOrPlaceItem(chief.id, chestX, chestY);
+  assert.equal(placeRes.ok, true, placeRes.error);
+  const chest = Array.from(ctx.placedChests.values())[0];
+  assert.ok(chest);
+
+  // Set sign item to 'wheat'
+  const setRes = room.handleSetChestSign(chief.id, chest.id, 'wheat');
+  assert.equal(setRes.ok, true, setRes.error);
+  assert.equal(chest.signItemId, 'wheat');
+  const signBroadcast = broadcastEvents.find(
+    (e) => e.type === 'CHEST_PLACED' && (e.chest as { id?: number; signItemId?: string | null })?.id === chest.id && (e.chest as { signItemId?: string | null })?.signItemId === 'wheat'
+  );
+  assert.ok(signBroadcast, 'Expected CHEST_PLACED broadcast with signItemId: wheat');
+
+  // Invalid / bare_hands item is rejected
+  assert.equal(room.handleSetChestSign(chief.id, chest.id, 'bare_hands').ok, false);
+  assert.equal(room.handleSetChestSign(chief.id, chest.id, 'not_a_real_item').ok, false);
+  assert.equal(chest.signItemId, 'wheat');
+
+  // Outsider cannot modify tribe chest sign
+  const outsider = room.joinPlayer({ id: 'p22-outsider', username: 'StrayGuest', elo: 1200, isAdmin: false }).player!;
+  outsider.x = chestX;
+  outsider.y = chestY + 48;
+  const outRes = room.handleSetChestSign(outsider.id, chest.id, 'wood_log');
+  assert.equal(outRes.ok, false);
+  assert.equal(chest.signItemId, 'wheat');
+
+  // Persists across world serialization & hydration
+  const serialized = serializeWorldRoom(room);
+  const room2 = new WorldRoom(20261214, null);
+  hydrateWorldRoomFromRow(room2, serialized);
+  const hydratedChest = room2.getRoomContext().placedChests.get(chest.id);
+  assert.equal(hydratedChest?.signItemId, 'wheat');
+
+  // Tribe member clears sign back to null
+  const clearRes = room.handleSetChestSign(chief.id, chest.id, null);
+  assert.equal(clearRes.ok, true, clearRes.error);
+  assert.equal(chest.signItemId, null);
+});

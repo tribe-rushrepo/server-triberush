@@ -268,7 +268,7 @@ describe('Phase 13: Predators (Wolf & Lion), Birds (Sparrow & Crow), Campfire Fu
     assert.ok(distMoved > 500, `Expected Crow to carry item far away, moved ${distMoved.toFixed(0)}px`);
   });
 
-  it('Campfire starts unlit (no heal), lights for 5m with 3 Wood Logs, and Cooking Pot crafts, lights for 10m (3 Wood + 3 Coal), and cooks all 5 meats', () => {
+  it('Campfire starts unlit (no heal), lights for 20m with 3 Wood Logs, and Cooking Pot crafts, lights for 10m (3 Wood + 3 Coal), and cooks all 5 meats', () => {
     const room = new WorldRoom(13004);
     const host = room.joinPlayer(makeProfile('p13-chef', 'MasterChef')).player!;
     assert.strictEqual(room.handleCreateTribe(host.id, 'Fire Keepers', 'FIRE', 'public').ok, true);
@@ -312,11 +312,11 @@ describe('Phase 13: Predators (Wolf & Lion), Birds (Sparrow & Crow), Campfire Fu
     room.stepSimulation(1.0);
     assert.strictEqual(host.hp, 60, 'Unlit campfire should not heal');
 
-    // Feed Campfire 3 Wood Logs -> lights for 5 minutes (300,000 ms) and heals!
+    // Feed Campfire 3 Wood Logs -> lights for 20 minutes (1,200,000 ms) and heals!
     const feedCf = room.handleFeedStructure(host.id, campfire.id);
     assert.strictEqual(feedCf.ok, true, feedCf.error);
     const cfDuration = (campfire.litUntil || 0) - Date.now();
-    assert.ok(cfDuration > 295_000 && cfDuration <= 300_500, 'Campfire lights for 5 minutes');
+    assert.ok(cfDuration > 1_195_000 && cfDuration <= 1_200_500, 'Campfire lights for 20 minutes');
     host.lastHearthHealAt = 0;
     room.stepSimulation(1.0);
     assert.ok(host.hp >= 61, 'Lit campfire heals +1 HP/s');

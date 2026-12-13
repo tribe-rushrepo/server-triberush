@@ -13,7 +13,7 @@ import type { WorldRoom } from '../world/WorldRoom.js';
 
 export interface PersistedChestRecord {
   id: number; x: number; y: number; radius: number;
-  ownerId: string; ownerTribeId: string | null;
+  ownerId: string; ownerTribeId: string | null; signItemId?: ItemId | null;
   items: Array<[number, ItemId, number]>; createdAt: number;
 }
 
@@ -168,6 +168,7 @@ export function serializeWorldRoom(
       radius: c.radius,
       ownerId: c.ownerId,
       ownerTribeId: c.ownerTribeId,
+      ...(c.signItemId ? { signItemId: c.signItemId } : {}),
       items: encodeChestSlots(c.slots),
       createdAt: c.createdAt
     });
@@ -381,6 +382,7 @@ export function hydrateWorldRoomFromRow(
         radius: Number(raw.radius) || 25,
         ownerId: String(raw.ownerId || ''),
         ownerTribeId: raw.ownerTribeId ? String(raw.ownerTribeId) : null,
+        signItemId: typeof raw.signItemId === 'string' && getItemDef(raw.signItemId) ? raw.signItemId : null,
         slots: decodeChestSlots(raw.items),
         createdAt: Number(raw.createdAt) || bootNow
       };

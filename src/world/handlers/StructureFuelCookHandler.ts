@@ -43,7 +43,7 @@ export function handleFeedStructureCore(
     if (ctx.countPlayerItem(player, 'wood') < woodCost) {
       return {
         ok: false,
-        error: `Need ${woodCost} Wood Logs to light Campfire for 5 minutes.`
+        error: `Need ${woodCost} Wood Logs to light Campfire for 20 minutes.`
       };
     }
     ctx.deductPlayerItem(player, 'wood', woodCost);
@@ -53,7 +53,7 @@ export function handleFeedStructureCore(
     ctx.emitRosterEvent({ type: 'STRUCTURE_UPDATED', structure: s });
     ctx.emitPlayerEvent(player.id, {
       type: 'ACTION_NOTICE',
-      message: `Campfire lit for 5:00 (-${woodCost} Wood Logs)`,
+      message: `Campfire lit for 20:00 (-${woodCost} Wood Logs)`,
       x: s.x,
       y: s.y
     });

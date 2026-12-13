@@ -665,3 +665,34 @@ export function handleOpenChestCore(
   });
   return { ok: true, chest };
 }
+
+export function handleSetChestSignCore(
+  ctx: WorldRoomContext,
+  playerId: string,
+  chestId: number,
+  itemId: string | null
+): { ok: boolean; chest?: WorldPlacedChest; error?: string } {
+  const player = ctx.playersById.get(playerId);
+  if (!player || player.isDead) return { ok: false, error: 'Player not available.' };
+  const chest = ctx.placedChests.get(chestId);
+  if (!chest) return { ok: false, error: 'Chest not found.' };
+  if (Math.hypot(chest.x - player.x, chest.y - player.y) > CONFIG.CHEST_INTERACT_RADIUS) {
+    return { ok: false, error: 'Walk closer to label this chest.' };
+  }
+  const access = ctx.tribeManager.canAccessChest(player, chest, ctx.playersById);
+  if (!access.allowed) return { ok: false, error: access.reason || 'Only Tribe members can label this chest.' };
+  let cleanSign: ItemId | null = null;
+  if (typeof itemId === 'string' && itemId.trim().length > 0) {
+    const def = getItemDef(itemId.trim());
+    if (!def || def.id === 'bare_hands') return { ok: false, error: 'Invalid chest sign item.' };
+    cleanSign = def.id;
+  }
+  chest.signItemId = cleanSign;
+  ctx.markWorldStateDirty();
+  if (chest.ownerTribeId || chest.ownerId) ctx.syncStandingBaseAutosave(chest.ownerTribeId || chest.ownerId, Date.now());
+  ctx.emitRosterEvent({
+    type: 'CHEST_PLACED',
+    chest: { id: chest.id, x: chest.x, y: chest.y, radius: chest.radius, ownerId: chest.ownerId, ownerTribeId: chest.ownerTribeId, signItemId: chest.signItemId ?? null }
+  });
+  return { ok: true, chest };
+}

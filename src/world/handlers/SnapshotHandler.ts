@@ -165,7 +165,8 @@ export function buildDynamicWorldStateSnapshot(ctx: WorldRoomContext) {
       y: c.y,
       radius: c.radius,
       ownerId: c.ownerId,
-      ownerTribeId: c.ownerTribeId
+      ownerTribeId: c.ownerTribeId,
+      signItemId: c.signItemId ?? null
     })),
     torches: Array.from(ctx.placedTorches.values()),
     walls: Array.from(ctx.placedWalls.values()),

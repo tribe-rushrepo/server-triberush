@@ -423,6 +423,10 @@ export async function dispatchClientMessage(
       sendNoticeIfError(ctx, worldRoom.handleOpenChest(playerId, msg.chestId));
       return;
     }
+    case 'SET_CHEST_SIGN': {
+      sendNoticeIfError(ctx, worldRoom.handleSetChestSign(playerId, msg.chestId, msg.itemId));
+      return;
+    }
     case 'RESPAWN': {
       sendNoticeIfError(ctx, worldRoom.handleRespawn(playerId));
       return;
