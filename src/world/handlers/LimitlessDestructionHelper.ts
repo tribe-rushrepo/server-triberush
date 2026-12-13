@@ -378,3 +378,71 @@ export function destroyEnvironmentInLimitlessRadius(params: {
   if (dirtyWorld) ctx.markWorldStateDirty();
   return ops;
 }
+
+/**
+ * Massive cataclysmic terminal explosion for [3] Hollow Technique: PURPLE.
+ * Erases terrain & rival builds within 360px (strictly protecting own & Tribe structures)
+ * and obliterates non-allied enemies/animals inside 380px.
+ */
+export function detonateHollowPurpleCataclysm(params: {
+  ctx: WorldRoomContext;
+  actor: ActiveWorldPlayer;
+  castId: number;
+  cx: number;
+  cy: number;
+  now: number;
+}): void {
+  const { ctx, actor, castId, cx, cy, now } = params;
+  ctx.broadcastProximityEvent(cx, cy, {
+    type: 'LIMITLESS_FX',
+    kind: 'purple_boom',
+    id: castId,
+    casterShortId: actor.shortId,
+    x: Math.round(cx),
+    y: Math.round(cy),
+    radius: 380
+  });
+  destroyEnvironmentInLimitlessRadius({
+    ctx,
+    actor,
+    cx,
+    cy,
+    radius: 360,
+    dmg: 9999,
+    now,
+    maxOps: 56
+  });
+  for (const t of ctx.spatialGrid.queryNearby(cx, cy, 380)) {
+    const d = Math.hypot(t.x - cx, t.y - cy) || 1;
+    if (d <= 380) {
+      applyLimitlessDamageToPlayer({
+        ctx,
+        actor,
+        target: t,
+        damage: 220,
+        kbVx: ((t.x - cx) / d) * 1250,
+        kbVy: ((t.y - cy) / d) * 1250,
+        weaponId: 'limitless_purple',
+        weaponLabel: 'Hollow Technique: Purple',
+        now,
+        ignoreIframes: true
+      });
+    }
+  }
+  for (const a of ctx.animalService.queryNearby(cx, cy, 380)) {
+    const d = Math.hypot(a.x - cx, a.y - cy) || 1;
+    if (d <= 380) {
+      applyLimitlessDamageToAnimal({
+        ctx,
+        actor,
+        animal: a,
+        damage: 999,
+        kbVx: ((a.x - cx) / d) * 1120,
+        kbVy: ((a.y - cy) / d) * 1120,
+        weaponId: 'limitless_purple',
+        now,
+        oneHitKill: true
+      });
+    }
+  }
+}

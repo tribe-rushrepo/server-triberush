@@ -14,6 +14,10 @@ export class TribeRushAuthService {
   private supabase: SupabaseClient | null = null;
   private memoryProfiles: Map<string, PlayerProfileData> = new Map();
   private memoryAdminGrants: Map<string, Set<string>> = new Map();
+  private verifiedGrantCache: Map<
+    string,
+    { allowed: boolean; expiresAt: number; checkedAt: number; refreshing?: boolean }
+  > = new Map();
 
   constructor() {
     const key = CONFIG.SUPABASE_SERVICE_ROLE_KEY || CONFIG.SUPABASE_ANON_KEY;
@@ -334,55 +338,119 @@ export class TribeRushAuthService {
    * Zero-Trust live authoritative verification against the private RLS-locked
    * `public.triberush_admin_grants` table (via service_role only).
    * Requires BOTH `triberush_profiles.is_admin = TRUE` AND an active unexpired grant row.
+   *
+   * Uses a 15-second verified SWR cache (non-blocking background refresh after 7s) for hot-path
+   * skill casts (< 1ms), while explicit toggles and JOIN_WORLD pass `{ forceFresh: true }` and
+   * fetch profile + grant in parallel via `Promise.all`.
    */
   public async verifyAdminGrantAsync(
     playerId: string,
-    grantKey: string
+    grantKey: string,
+    options?: { forceFresh?: boolean }
   ): Promise<{ allowed: boolean; profile: PlayerProfileData | null; reason?: string }> {
     const isLocalDev = CONFIG.NODE_ENV === 'development' && playerId.startsWith('dev-');
-    const profile = await this.getPlayerByIdAsync(playerId, undefined, !isLocalDev);
-    if (!profile || profile.isBanned) {
-      return { allowed: false, profile, reason: 'profile_unavailable' };
-    }
     if (isLocalDev) {
-      profile.hasLimitless = true;
+      const profile = await this.getPlayerByIdAsync(playerId, undefined, false);
+      if (!profile || profile.isBanned) {
+        return { allowed: false, profile, reason: 'profile_unavailable' };
+      }
+      if (grantKey === 'limitless_gojo') profile.hasLimitless = true;
       return { allowed: true, profile };
     }
-    if (!profile.isAdmin) {
-      return { allowed: false, profile, reason: 'not_admin' };
+
+    const cacheKey = `${playerId}:${grantKey}`;
+    const now = Date.now();
+    if (this.supabase && !options?.forceFresh) {
+      const cachedGrant = this.verifiedGrantCache.get(cacheKey);
+      const cachedProfile = this.memoryProfiles.get(playerId) || null;
+      if (
+        cachedGrant &&
+        cachedGrant.allowed &&
+        now - cachedGrant.checkedAt < 15_000 &&
+        cachedGrant.expiresAt > now &&
+        cachedProfile &&
+        !cachedProfile.isBanned &&
+        cachedProfile.isAdmin
+      ) {
+        if (now - cachedGrant.checkedAt >= 7_000 && !cachedGrant.refreshing) {
+          cachedGrant.refreshing = true;
+          void this.verifyAdminGrantAsync(playerId, grantKey, { forceFresh: true }).finally(() => {
+            const latest = this.verifiedGrantCache.get(cacheKey);
+            if (latest) latest.refreshing = false;
+          });
+        }
+        if (grantKey === 'limitless_gojo') cachedProfile.hasLimitless = true;
+        return { allowed: true, profile: cachedProfile };
+      }
     }
 
     if (this.supabase) {
       try {
-        const { data, error } = await this.supabase
-          .from('triberush_admin_grants')
-          .select('grant_key, expires_at')
-          .eq('player_id', playerId)
-          .eq('grant_key', grantKey)
-          .maybeSingle();
-        if (error) {
-          console.warn(`[TRIBERUSH-AUTH] triberush_admin_grants query error (${error.code}): ${error.message}`);
-          return { allowed: false, profile, reason: `db_error:${error.code || 'unknown'}` };
+        const [profile, grantRes] = await Promise.all([
+          this.getPlayerByIdAsync(playerId, undefined, true),
+          this.supabase
+            .from('triberush_admin_grants')
+            .select('grant_key, expires_at')
+            .eq('player_id', playerId)
+            .eq('grant_key', grantKey)
+            .maybeSingle()
+        ]);
+        if (!profile || profile.isBanned) {
+          this.verifiedGrantCache.delete(cacheKey);
+          return { allowed: false, profile, reason: 'profile_unavailable' };
         }
-        if (!data) {
+        if (!profile.isAdmin) {
+          this.verifiedGrantCache.delete(cacheKey);
+          return { allowed: false, profile, reason: 'not_admin' };
+        }
+        if (grantRes.error) {
+          console.warn(
+            `[TRIBERUSH-AUTH] triberush_admin_grants query error (${grantRes.error.code}): ${grantRes.error.message}`
+          );
+          this.verifiedGrantCache.delete(cacheKey);
+          return { allowed: false, profile, reason: `db_error:${grantRes.error.code || 'unknown'}` };
+        }
+        if (!grantRes.data) {
+          this.verifiedGrantCache.delete(cacheKey);
+          if (grantKey === 'limitless_gojo') profile.hasLimitless = false;
           return { allowed: false, profile, reason: 'no_grant_row' };
         }
-        if (data.expires_at) {
-          const expMs = Date.parse(String(data.expires_at));
-          if (Number.isFinite(expMs) && expMs <= Date.now()) {
-            return { allowed: false, profile, reason: 'expired' };
+        let grantExpMs = Number.POSITIVE_INFINITY;
+        if (grantRes.data.expires_at) {
+          const parsedExp = Date.parse(String(grantRes.data.expires_at));
+          if (Number.isFinite(parsedExp)) {
+            grantExpMs = parsedExp;
+            if (parsedExp <= Date.now()) {
+              this.verifiedGrantCache.delete(cacheKey);
+              if (grantKey === 'limitless_gojo') profile.hasLimitless = false;
+              return { allowed: false, profile, reason: 'expired' };
+            }
           }
         }
         if (grantKey === 'limitless_gojo') {
           profile.hasLimitless = true;
         }
+        this.verifiedGrantCache.set(cacheKey, {
+          allowed: true,
+          expiresAt: grantExpMs,
+          checkedAt: Date.now(),
+          refreshing: false
+        });
         return { allowed: true, profile };
       } catch (err: any) {
         console.warn(`[TRIBERUSH-AUTH] triberush_admin_grants exception: ${err?.message || err}`);
-        return { allowed: false, profile, reason: 'db_exception' };
+        this.verifiedGrantCache.delete(cacheKey);
+        return { allowed: false, profile: this.memoryProfiles.get(playerId) || null, reason: 'db_exception' };
       }
     }
 
+    const profile = await this.getPlayerByIdAsync(playerId, undefined, false);
+    if (!profile || profile.isBanned) {
+      return { allowed: false, profile, reason: 'profile_unavailable' };
+    }
+    if (!profile.isAdmin) {
+      return { allowed: false, profile, reason: 'not_admin' };
+    }
     const granted = Boolean(this.memoryAdminGrants.get(playerId)?.has(grantKey));
     if (grantKey === 'limitless_gojo') {
       profile.hasLimitless = granted;
@@ -399,9 +467,18 @@ export class TribeRushAuthService {
     }
     if (granted) set.add(grantKey);
     else set.delete(grantKey);
+    this.verifiedGrantCache.delete(`${playerId}:${grantKey}`);
     const cached = this.memoryProfiles.get(playerId);
     if (cached && grantKey === 'limitless_gojo') {
       cached.hasLimitless = granted;
+    }
+  }
+
+  /** Clears cached admin grants for a player (used on bans or revocations). */
+  public invalidateAdminGrantCache(playerId: string): void {
+    const prefix = `${playerId}:`;
+    for (const key of this.verifiedGrantCache.keys()) {
+      if (key.startsWith(prefix)) this.verifiedGrantCache.delete(key);
     }
   }
 
@@ -435,6 +512,7 @@ export class TribeRushAuthService {
       }
     }
 
+    this.invalidateAdminGrantCache(targetPlayerId);
     const cached = this.memoryProfiles.get(targetPlayerId);
     if (cached) {
       cached.isBanned = true;

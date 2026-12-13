@@ -1,8 +1,10 @@
+import { CONFIG } from '../../config/index.js';
 import type { ActiveWorldPlayer, WorldAnimalEntity } from '../../models/types.js';
 import {
   applyLimitlessDamageToAnimal,
   applyLimitlessDamageToPlayer,
   destroyEnvironmentInLimitlessRadius,
+  detonateHollowPurpleCataclysm,
   isPlayerProtectedByInfinity
 } from './LimitlessDestructionHelper.js';
 import {
@@ -428,14 +430,37 @@ export function stepAdminLimitlessWorldCore(ctx: WorldRoomContext, dt: number, n
       }
       continue;
     }
+    if (p.detonateAt) {
+      for (const t of ctx.spatialGrid.queryNearby(p.orbX, p.orbY, 390)) {
+        if (t.id === owner.id || t.isDead || ctx.tribeManager.areAllies(owner, t) || isPlayerProtectedByInfinity(t)) {
+          continue;
+        }
+        const d = Math.hypot(p.orbX - t.x, p.orbY - t.y) || 1;
+        t.kbVx += ((p.orbX - t.x) / d) * 520 * dt * 4;
+        t.kbVy += ((p.orbY - t.y) / d) * 520 * dt * 4;
+      }
+      if (now >= p.detonateAt) {
+        detonateHollowPurpleCataclysm({
+          ctx,
+          actor: owner,
+          castId: p.id,
+          cx: p.orbX,
+          cy: p.orbY,
+          now
+        });
+        st.purpleCasts.splice(i, 1);
+      }
+      continue;
+    }
+
     const dx = Math.cos(p.angle);
     const dy = Math.sin(p.angle);
-    const stepPx = 440 * dt;
+    const stepPx = 540 * dt;
     p.orbX += dx * stepPx;
     p.orbY += dy * stepPx;
     p.travelDist += stepPx;
 
-    if (now - p.lastDestructAt >= 120) {
+    if (now - p.lastDestructAt >= 110) {
       p.lastDestructAt = now;
       destroyEnvironmentInLimitlessRadius({
         ctx,
@@ -479,7 +504,24 @@ export function stepAdminLimitlessWorldCore(ctx: WorldRoomContext, dt: number, n
         }
       }
     }
-    if (p.travelDist >= p.maxDist) st.purpleCasts.splice(i, 1);
+    const nearEdge =
+      p.orbX < 120 ||
+      p.orbX > CONFIG.WORLD_SIZE - 120 ||
+      p.orbY < 120 ||
+      p.orbY > CONFIG.WORLD_SIZE - 120;
+    if (p.travelDist >= p.maxDist || nearEdge) {
+      p.implodingAt = now;
+      p.detonateAt = now + 160;
+      ctx.broadcastProximityEvent(p.orbX, p.orbY, {
+        type: 'LIMITLESS_FX',
+        kind: 'purple_implode',
+        id: p.id,
+        casterShortId: owner.shortId,
+        x: Math.round(p.orbX),
+        y: Math.round(p.orbY),
+        angle: Number(p.angle.toFixed(4))
+      });
+    }
   }
 
   // 5. [5] Domain Expansion: UNLIMITED VOID
@@ -496,7 +538,7 @@ export function stepAdminLimitlessWorldCore(ctx: WorldRoomContext, dt: number, n
       st.domains.splice(i, 1);
       continue;
     }
-    if (now < dom.bornAt + 3650) continue;
+    if (now < dom.bornAt + 2400) continue;
 
     const nearP = ctx.spatialGrid.queryNearby(dom.originX, dom.originY, DOMAIN_RADIUS);
     for (const p of nearP) {

@@ -64,6 +64,8 @@ export interface ActivePurpleCast {
   travelDist: number;
   maxDist: number;
   lastDestructAt: number;
+  implodingAt?: number;
+  detonateAt?: number;
 }
 
 export interface ActiveUnlimitedNuke {

@@ -89,7 +89,11 @@ export async function dispatchClientMessage(
         return;
       }
       if (profile.isAdmin) {
-        const limitlessGrant = await tribeRushAuthService.verifyAdminGrantAsync(playerId, LIMITLESS_GRANT_KEY);
+        const limitlessGrant = await tribeRushAuthService.verifyAdminGrantAsync(
+          playerId,
+          LIMITLESS_GRANT_KEY,
+          { forceFresh: true }
+        );
         profile.hasLimitless = limitlessGrant.allowed;
       } else {
         profile.hasLimitless = false;

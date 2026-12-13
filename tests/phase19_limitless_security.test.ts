@@ -271,3 +271,54 @@ test('Phase 19 Cutscenes: Domain Expansion Unlimited Void paralysis & Red/Flash 
   }
   assert.equal(animal.isDead, true, 'Red/Flash Black Flash must 1-hit kill targeted Wild Animal');
 });
+
+test('Phase 20 Hollow Purple: Glides to target distance, triggers 160ms vacuum implosion, and detonates cataclysmic purple_boom while protecting own walls', async () => {
+  const { room, auth, proximityEvents, addUser, placeAt } = createLimitlessHarness();
+  const ctx = room.getRoomContext();
+
+  const gojo = addUser({ id: 'lim-p20', username: 'GojoPurple', elo: 1900, isAdmin: true }, true);
+  const victim = addUser({ id: 'lim-p20-v', username: 'TargetDummy', elo: 1200, isAdmin: false });
+  placeAt(gojo, CONFIG.SPAWN_CENTER, CONFIG.SPAWN_CENTER);
+  const boomX = CONFIG.SPAWN_CENTER + 500;
+  const boomY = CONFIG.SPAWN_CENTER;
+  placeAt(victim, boomX + 240, boomY);
+
+  room.placedWalls.set(951, {
+    id: 951, x: boomX, y: boomY - 120, orientation: 'h', length: 64, thickness: 18,
+    hp: 300, maxHp: 300, ownerId: gojo.id, tribeId: null, createdAt: Date.now()
+  });
+  room.placedWalls.set(952, {
+    id: 952, x: boomX, y: boomY + 120, orientation: 'h', length: 64, thickness: 18,
+    hp: 300, maxHp: 300, ownerId: victim.id, tribeId: null, createdAt: Date.now()
+  });
+
+  await handleToggleLimitlessAsync({ ctx, playerId: gojo.id, authService: auth, explicitActive: true });
+  const castP = await handleLimitlessCastAsync({
+    ctx,
+    playerId: gojo.id,
+    authService: auth,
+    ability: 'purple',
+    angle: 0,
+    targetX: boomX,
+    targetY: boomY
+  });
+  assert.equal(castP.ok, true);
+
+  let clock = Date.now() + 3100;
+  for (let k = 0; k < 45; k++) {
+    stepAdminLimitlessWorldCore(ctx, 0.05, clock);
+    clock += 50;
+  }
+
+  assert.ok(
+    proximityEvents.some((e) => e.payload.type === 'LIMITLESS_FX' && e.payload.kind === 'purple_implode'),
+    'Hollow Purple must emit purple_implode before terminal detonation'
+  );
+  assert.ok(
+    proximityEvents.some((e) => e.payload.type === 'LIMITLESS_FX' && e.payload.kind === 'purple_boom'),
+    'Hollow Purple must detonate with purple_boom cataclysm'
+  );
+  assert.equal(room.placedWalls.has(951), true, 'Own wall must survive Hollow Purple terminal explosion');
+  assert.equal(room.placedWalls.has(952), false, 'Rival wall must be vaporized by Hollow Purple terminal explosion');
+  assert.equal(victim.isDead, true, 'Enemy within 380px of Hollow Purple detonation must be obliterated');
+});

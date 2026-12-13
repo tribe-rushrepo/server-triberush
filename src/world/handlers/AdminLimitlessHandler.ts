@@ -101,7 +101,7 @@ export async function handleToggleLimitlessAsync(params: {
   if (!player || player.isDead) return { ok: false };
 
   if (!canPlayerUseLimitlessFast(player)) {
-    const liveCheck = await authService.verifyAdminGrantAsync(playerId, LIMITLESS_GRANT_KEY);
+    const liveCheck = await authService.verifyAdminGrantAsync(playerId, LIMITLESS_GRANT_KEY, { forceFresh: true });
     if (!liveCheck.allowed) {
       console.warn(
         `[TRIBERUSH-SECURITY-ALERT] Unauthorized LIMITLESS_TOGGLE player=${player.id}(${player.username}) reason=${liveCheck.reason || 'denied'}`
@@ -118,7 +118,7 @@ export async function handleToggleLimitlessAsync(params: {
     player.isAdmin = true;
     player.hasLimitless = true;
   } else {
-    const liveCheck = await authService.verifyAdminGrantAsync(playerId, LIMITLESS_GRANT_KEY);
+    const liveCheck = await authService.verifyAdminGrantAsync(playerId, LIMITLESS_GRANT_KEY, { forceFresh: true });
     if (!liveCheck.allowed) {
       stripLimitlessRevoked(ctx, player, 'grant_revoked_live');
       return { ok: false };
@@ -401,19 +401,27 @@ export async function handleLimitlessCastAsync(params: {
 
   if (ability === 'purple') {
     cds.purple = now + ABILITY_COOLDOWNS_MS.purple;
-    player.limitlessCastLockUntil = now + 3450;
+    player.limitlessCastLockUntil = now + 3200;
+    const rawAimDist =
+      typeof params.targetX === 'number' &&
+      Number.isFinite(params.targetX) &&
+      typeof params.targetY === 'number' &&
+      Number.isFinite(params.targetY)
+        ? Math.hypot(params.targetX - player.x, params.targetY - player.y)
+        : 640;
+    const clampedMaxDist = Math.round(Math.max(360, Math.min(780, rawAimDist)));
     const cast: ActivePurpleCast = {
       id,
       ownerId: player.id,
       ownerShortId: player.shortId,
       angle: ang,
       bornAt: now,
-      releaseAt: now + 3300,
+      releaseAt: now + 3050,
       released: false,
       orbX: player.x,
       orbY: player.y,
       travelDist: 0,
-      maxDist: 1650,
+      maxDist: clampedMaxDist,
       lastDestructAt: 0
     };
     st.purpleCasts.push(cast);
@@ -424,14 +432,15 @@ export async function handleLimitlessCastAsync(params: {
       casterShortId: player.shortId,
       x: Math.round(player.x),
       y: Math.round(player.y),
-      angle: Number(ang.toFixed(4))
+      angle: Number(ang.toFixed(4)),
+      maxDist: clampedMaxDist
     });
     return { ok: true };
   }
 
   if (st.domains.some((d) => d.ownerId === player.id)) return { ok: false };
   cds.domain = now + ABILITY_COOLDOWNS_MS.domain;
-  player.limitlessCastLockUntil = now + 5450;
+  player.limitlessCastLockUntil = now + 3400;
   const dom: ActiveDomainExpansion = {
     id,
     ownerId: player.id,
@@ -439,9 +448,9 @@ export async function handleLimitlessCastAsync(params: {
     originX: player.x,
     originY: player.y,
     bornAt: now,
-    activeAt: now + 5650,
-    endAt: now + 15650,
-    lastTickAt: now + 5650
+    activeAt: now + 3350,
+    endAt: now + 13350,
+    lastTickAt: now + 3350
   };
   st.domains.push(dom);
   ctx.broadcastProximityEvent(player.x, player.y, {
