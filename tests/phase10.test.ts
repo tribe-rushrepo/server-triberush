@@ -55,7 +55,16 @@ describe('Phase 10: Harvesting Forgiveness, Jitter-Safe Swings, 20Hz Responsive 
     p.inventory[0] = { itemId: 'wooden_spear', count: 1 };
     p.activeSlot = 0;
     const borderBush =
-      room.world.bushes.find((b) => b.x % 512 < 140 || b.x % 512 > 372) || room.world.bushes[0];
+      room.world.bushes.find((b) => {
+        if (b.kind === 12 || !(b.x % 512 < 140 || b.x % 512 > 372)) return false;
+        const ds = b.x % 512 < 256 ? -1 : 1;
+        const sx = b.x + ds * (spearDef.combat!.reach + b.radius - 6);
+        const sy = b.y;
+        const distTarget = Math.hypot(b.x - sx, b.y - sy);
+        return !room.world.bushes.some(
+          (other) => other.id !== b.id && Math.hypot(other.x - sx, other.y - sy) < distTarget
+        );
+      }) || room.world.bushes[0];
     const dirSign = borderBush.x % 512 < 256 ? -1 : 1;
     p.x = borderBush.x + dirSign * (spearDef.combat!.reach + borderBush.radius - 6);
     p.y = borderBush.y;

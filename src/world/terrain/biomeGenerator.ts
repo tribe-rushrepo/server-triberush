@@ -402,18 +402,53 @@ export function populateOakBiome(target: BiomeGeneratorTarget): void {
   }
 
   // FEATURE 10 (Phase 21): Realistic Wild Grass Bushes (BushKind = 12, 80% drop 2-3 Wheat Seeds)
-  // Uses an independent deterministic seed so zero existing trees/rocks/bushes shift!
+  // Uses an independent deterministic seed + O(1) spatial spacing grid so zero existing
+  // trees/rocks/berry bushes shift, and grass spreads evenly everywhere with zero overlap.
   const grassRng = createSeededRng((target.seed ^ 0x9e3779b9) >>> 0);
   let nextGrassBushId = target.bushes.length > 0 ? target.bushes[target.bushes.length - 1].id + 1 : 1;
-  const targetWildGrass = Math.round(130 * scaleFactor);
-  let placedWildGrass = 0;
-  for (let attempt = 0; attempt < targetWildGrass * 5 && placedWildGrass < targetWildGrass; attempt++) {
+  const occCells = new Map<number, Array<{ x: number; y: number; r: number }>>();
+  const occKey = (cx: number, cy: number) => (cy << 16) ^ cx;
+  const addOcc = (x: number, y: number, r: number) => {
+    const k = occKey(Math.floor(x / 256), Math.floor(y / 256));
+    let bucket = occCells.get(k);
+    if (!bucket) {
+      bucket = [];
+      occCells.set(k, bucket);
+    }
+    bucket.push({ x, y, r });
+  };
+  const overlapsBushOrGrass = (x: number, y: number, r: number, pad: number): boolean => {
+    const cx0 = Math.floor(x / 256);
+    const cy0 = Math.floor(y / 256);
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        const list = occCells.get(occKey(cx0 + dx, cy0 + dy));
+        if (!list) continue;
+        for (let i = 0; i < list.length; i++) {
+          const e = list[i];
+          const minD = r + e.r + pad;
+          if ((x - e.x) * (x - e.x) + (y - e.y) * (y - e.y) < minD * minD) return true;
+        }
+      }
+    }
+    return false;
+  };
+  for (let i = 0; i < target.bushes.length; i++) {
+    const eb = target.bushes[i];
+    addOcc(eb.x, eb.y, eb.radius);
+  }
+
+  const targetMainWildGrass = Math.round(420 * scaleFactor);
+  const mainGrassMaxRatio = mainIsl.greenRatio - 0.015;
+  let placedMainWildGrass = 0;
+  for (let attempt = 0; attempt < targetMainWildGrass * 5 && placedMainWildGrass < targetMainWildGrass; attempt++) {
     const x = Math.round(mainOrigin + margin + grassRng() * (mainSpan - margin * 2));
     const y = Math.round(mainOrigin + margin + grassRng() * (mainSpan - margin * 2));
     const radius = Math.round(24 + grassRng() * 8);
-    if (isArchipelago && getNormalizedIslandRadialRatio(mainIsl, x, y) > 0.89) continue;
+    if (isArchipelago && getNormalizedIslandRadialRatio(mainIsl, x, y) > mainGrassMaxRatio) continue;
     if (target.overlapsWaterOrMud(x, y, radius + 12)) continue;
-    if (target.overlapsAnySolid(x, y, radius + 14)) continue;
+    if (target.overlapsAnySolid(x, y, radius + 12)) continue;
+    if (overlapsBushOrGrass(x, y, radius, 52)) continue;
     const rotation = Number((grassRng() * Math.PI * 2).toFixed(3));
     const node: WorldBushNode = {
       id: nextGrassBushId++,
@@ -432,7 +467,49 @@ export function populateOakBiome(target: BiomeGeneratorTarget): void {
     };
     target.bushes.push(node);
     target.bushesById.set(node.id, node);
-    target.registerBushBucket(node, radius + 220);
-    placedWildGrass++;
+    target.registerBushBucket(node, radius + 180);
+    addOcc(x, y, radius);
+    placedMainWildGrass++;
+  }
+
+  if (isArchipelago) {
+    for (let islIdx = 1; islIdx < ARCHIPELAGO_ISLANDS.length; islIdx++) {
+      const isl = ARCHIPELAGO_ISLANDS[islIdx];
+      const areaScale = (isl.rx * isl.ry) / (9500 * 9500);
+      const targetIslGrass = Math.max(95, Math.round(340 * areaScale));
+      const islMaxRatio = isl.greenRatio - 0.015;
+      let placedIslGrass = 0;
+      for (let attempt = 0; attempt < targetIslGrass * 6 && placedIslGrass < targetIslGrass; attempt++) {
+        const ang = grassRng() * Math.PI * 2;
+        const radFrac = Math.sqrt(grassRng()) * islMaxRatio;
+        const x = Math.round(isl.cx + Math.cos(ang) * isl.rx * radFrac * 1.12);
+        const y = Math.round(isl.cy + Math.sin(ang) * isl.ry * radFrac * 1.12);
+        if (getNormalizedIslandRadialRatio(isl, x, y) > islMaxRatio) continue;
+        const radius = Math.round(24 + grassRng() * 8);
+        if (target.overlapsAnySolid(x, y, radius + 12)) continue;
+        if (overlapsBushOrGrass(x, y, radius, 52)) continue;
+        const rotation = Number((grassRng() * Math.PI * 2).toFixed(3));
+        const node: WorldBushNode = {
+          id: nextGrassBushId++,
+          kind: 12,
+          x,
+          y,
+          radius,
+          rotation,
+          spawnsFruit: false,
+          hasFruit: false,
+          fruitRegrowAt: null,
+          stickDrops: 1,
+          hp: 20,
+          maxHp: 20,
+          destroyedAt: null
+        };
+        target.bushes.push(node);
+        target.bushesById.set(node.id, node);
+        target.registerBushBucket(node, radius + 180);
+        addOcc(x, y, radius);
+        placedIslGrass++;
+      }
+    }
   }
 }
