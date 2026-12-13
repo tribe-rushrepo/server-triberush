@@ -272,12 +272,13 @@ test('Phase 22 Windmill Flour (3 Wheat -> 1 Flour), Cooking Pot Bread (2 Flour -
   assert.equal(fakeCrow.carriedItemId, 'wheat');
   assert.equal(fakeCrow.isAirborne, true);
 
-  // 4. All 4 Mushroom species spawn across Mainland/Islands & ~5% Lion's Mane hiding underneath trees!
+  // 4. All 4 Mushroom species spawn across Mainland/Islands, regrow every 3 in-game days & very rare (~0.6%) Lion's Mane under trees!
+  assert.equal(CONFIG.MUSHROOM_REGROW_MS, CONFIG.DAY_CYCLE_MS * 3);
   const counts = [0, 0, 0, 0];
   for (const m of ctx.world.mushrooms) counts[m.kind]++;
   assert.ok(counts[0] > 100 && counts[1] > 100 && counts[2] > 100, `Expected Red/Brown/Shiitake everywhere: ${counts}`);
   const lionsRatio = counts[3] / Math.max(1, ctx.world.trees.length);
-  assert.ok(lionsRatio > 0.035 && lionsRatio < 0.065, `Expected ~5% Lion's Mane under trees, got ${(lionsRatio * 100).toFixed(2)}%`);
+  assert.ok(counts[3] >= 1 && lionsRatio > 0.001 && lionsRatio < 0.015, `Expected very rare (~0.6%) Lion's Mane under trees, got ${counts[3]} (${(lionsRatio * 100).toFixed(2)}%)`);
 
   // Foraging a mushroom via [F] adds it to inventory!
   const sampleMush = ctx.world.mushrooms[0];

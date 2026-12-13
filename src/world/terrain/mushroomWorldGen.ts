@@ -31,7 +31,7 @@ export interface MushroomGenTarget {
 /**
  * Deterministic Phase 22 Mushroom World Generation (Zero FPS drop, independent seed):
  * - Spawns Red, Brown, and Shiitake mushrooms across the Mainland AND all 9 Outer Islands.
- * - Spawns rare Lion's Mane mushrooms with an exact 5% chance hiding underneath Trees!
+ * - Spawns very rare Lion's Mane mushrooms (0.6% chance) hiding underneath Trees!
  */
 export function populateWorldMushrooms(target: MushroomGenTarget): void {
   const rng = createSeededRng((target.seed ^ 0x517cc1b7) >>> 0);
@@ -88,10 +88,10 @@ export function populateWorldMushrooms(target: MushroomGenTarget): void {
     addPoint(x, y);
   };
 
-  // 1. Exact 5% Lion's Mane Mushroom hiding underneath Trees (Mainland + all 9 Outer Islands!)
+  // 1. Very rare (0.6%) Lion's Mane Mushroom hiding underneath Trees (Mainland + all 9 Outer Islands)
   for (let i = 0; i < target.trees.length; i++) {
     const tree = target.trees[i];
-    if (rng() >= 0.05) continue;
+    if (rng() >= 0.006) continue;
     const hideAng = rng() * Math.PI * 2;
     const hideDist = tree.trunkRadius + 16 + rng() * 18;
     const mx = Math.round(tree.x + Math.cos(hideAng) * hideDist);

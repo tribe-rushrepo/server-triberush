@@ -171,7 +171,7 @@ export const CONFIG = {
   HAYBALE_WHEAT_COST: 16,
 
   MUSHROOM_PICKUP_RADIUS: 98,
-  MUSHROOM_REGROW_MS: 90_000,
+  MUSHROOM_REGROW_MS: 3_600_000, // 3 full in-game days (3 x 1,200,000 ms)
   SHOVEL_CLAY_DIG_COOLDOWN_MS: 2200,
 
   // Phase 22 Farming System: Day-Cycle Strict Water-Only Growth & Nerfed 64-Tile Cap
