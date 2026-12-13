@@ -14,6 +14,7 @@ import type {
   WorldPlacedChest
 } from '../../models/types.js';
 import { getWatchtowerLadderPoints } from '../terrain/islandArchipelago.js';
+import { MUSHROOM_KIND_TO_ITEM } from '../terrain/mushroomWorldGen.js';
 import { BUSH_FRUIT_ITEMS, type WorldRoomContext } from './roomContext.js';
 
 export function addItemToSlotsCore(
@@ -215,6 +216,37 @@ export function handlePickupOrHarvestCore(
       maxHp: nearestBush.maxHp,
       hasFruit: false,
       destroyed: false
+    });
+  }
+
+  // Forage nearest wild Mushroom (Red, Brown, Shiitake, or hidden Lion's Mane under trees!)
+  const localMushrooms = ctx.world.queryNearbyMushrooms(player.x, player.y);
+  let nearestMushroom = null as (typeof localMushrooms)[number] | null;
+  let bestMushDist = CONFIG.MUSHROOM_PICKUP_RADIUS;
+  for (let i = 0; i < localMushrooms.length; i++) {
+    const m = localMushrooms[i];
+    if (m.pickedAt !== null) continue;
+    const d = Math.hypot(m.x - player.x, m.y - player.y);
+    if (d <= bestMushDist) {
+      bestMushDist = d;
+      nearestMushroom = m;
+    }
+  }
+  if (nearestMushroom) {
+    const mushItemId = MUSHROOM_KIND_TO_ITEM[nearestMushroom.kind] || 'mushroom_red';
+    const remM = ctx.addItemToSlots(player.inventory, player.unlockedSlots, mushItemId, 1);
+    nearestMushroom.pickedAt = now;
+    ctx.pendingMushroomRespawns.add(nearestMushroom);
+    ctx.world.alteredMushroomIds.add(nearestMushroom.id);
+    if (remM > 0) ctx.spawnGroundDrop(mushItemId, remM, nearestMushroom.x, nearestMushroom.y);
+    else pickedCount += 1;
+    const mDef = getItemDef(mushItemId);
+    ctx.emitRosterEvent({ type: 'MUSHROOM_PICKED', id: nearestMushroom.id, picked: true });
+    ctx.emitPlayerEvent(player.id, {
+      type: 'ACTION_NOTICE',
+      message: `Foraged +1 ${mDef ? mDef.name : mushItemId}`,
+      x: nearestMushroom.x,
+      y: nearestMushroom.y
     });
   }
 

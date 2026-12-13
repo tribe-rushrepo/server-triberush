@@ -2,6 +2,7 @@ import { CONFIG } from '../../config/index.js';
 import type {
   ActiveWorldPlayer,
   BrokenTotemCollapseZone,
+  WorldFarmlandTile,
   WorldPirateBoat,
   WorldPlacedChest,
   WorldPlacedStructure,
@@ -277,6 +278,13 @@ export function syncStandingBaseAutosaveCore(
     torches.push(t);
   }
 
+  const farmland: WorldFarmlandTile[] = [];
+  for (const f of ctx.farmingService.tiles.values()) {
+    if (!matchOwnerOrTribe(f.ownerId, f.tribeId)) continue;
+    if (!ctx.totemService.isPointInsideTotem(totem, f.gx, f.gy, -4)) continue;
+    farmland.push(f);
+  }
+
   ctx.blueprintService.saveSlot({
     ownerId: vaultKey,
     totem,
@@ -284,6 +292,7 @@ export function syncStandingBaseAutosaveCore(
     structures,
     chests,
     torches,
+    farmland,
     now
   });
 

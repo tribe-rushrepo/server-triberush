@@ -38,11 +38,15 @@ export function registerStructureCollidersCore(
   ctx: WorldRoomContext,
   s: WorldPlacedStructure
 ): void {
-  if (s.kind === 'hut' || s.kind === 'hut_box') {
-    ctx.world.registerHutColliders(s.id, s.x, s.y, s.kind === 'hut_box' ? s.rotationQuarter : 0);
-  } else if (s.kind === 'windmill') {
+  if (s.kind === 'hut') {
+    ctx.world.registerHutColliders(s.id, s.x, s.y, 0);
+  } else if (s.kind === 'hut_box') {
+    ctx.world.registerBoxHutColliders(s.id, s.x, s.y, s.rotationQuarter);
+  } else if (s.kind === 'windmill' || s.kind === 'water_wheel') {
     ctx.world.addSolidCollider({ kind: 'structure', id: s.id, x: s.x, y: s.y, radius: 74 });
-  } else if (s.kind === 'composter') {
+  } else if (s.kind === 'well_water') {
+    ctx.world.addSolidCollider({ kind: 'structure', id: s.id, x: s.x, y: s.y, radius: 44 });
+  } else if (s.kind === 'composter' || s.kind === 'haybale') {
     ctx.world.addSolidCollider({ kind: 'structure', id: s.id, x: s.x, y: s.y, radius: 26 });
   } else if (s.kind === 'wall_gate') {
     ctx.world.removeBoxCollider('structure', s.id, s.x, s.y, 70, 70);
@@ -75,14 +79,21 @@ export function removeStructureEntityCore(
   s: WorldPlacedStructure
 ): void {
   ctx.placedStructures.delete(s.id);
-  if (s.kind === 'hut' || s.kind === 'hut_box') {
+  if (s.kind === 'hut') {
     ctx.world.removeHutColliders(s.id, s.x, s.y);
     for (const p of ctx.playersById.values()) {
       if (p.homeHutId === s.id) p.homeHutId = null;
     }
-  } else if (s.kind === 'windmill') {
+  } else if (s.kind === 'hut_box') {
+    ctx.world.removeBoxHutColliders(s.id, s.x, s.y);
+    for (const p of ctx.playersById.values()) {
+      if (p.homeHutId === s.id) p.homeHutId = null;
+    }
+  } else if (s.kind === 'windmill' || s.kind === 'water_wheel') {
     ctx.world.removeSolidCollider('structure', s.id, s.x, s.y, 74);
-  } else if (s.kind === 'composter') {
+  } else if (s.kind === 'well_water') {
+    ctx.world.removeSolidCollider('structure', s.id, s.x, s.y, 44);
+  } else if (s.kind === 'composter' || s.kind === 'haybale') {
     ctx.world.removeSolidCollider('structure', s.id, s.x, s.y, 26);
   } else if (s.kind === 'wall_gate') {
     ctx.world.removeBoxCollider('structure', s.id, s.x, s.y, 70, 70);

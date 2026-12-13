@@ -412,8 +412,11 @@ export function handleSwingCore(
   }
 
   if (!hitStructureEntity) {
+    const isAxeHeld = itemDef.id === 'wooden_axe' || itemDef.id === 'stone_axe';
     for (const s of ctx.placedStructures.values()) {
-      if (s.ownerId === player.id || (player.tribeId && s.tribeId === player.tribeId)) {
+      const isFriendlyStruct = s.ownerId === player.id || Boolean(player.tribeId && s.tribeId === player.tribeId);
+      const isFriendlyHaybaleChop = s.kind === 'haybale' && isAxeHeld && isFriendlyStruct;
+      if (isFriendlyStruct && !isFriendlyHaybaleChop) {
         continue;
       }
       const halfSpan = (Math.max(s.tilesW, s.tilesH) * CONFIG.BUILD_GRID_SIZE) / 2;
@@ -426,12 +429,34 @@ export function handleSwingCore(
       const dot = dist > 0.001 ? (dx / dist) * dirX + (dy / dist) * dirY : 1;
       if (dot < 0.25) continue;
 
-      s.hp = Math.max(0, s.hp - siegeDmg);
+      const appliedDmg = s.kind === 'haybale' && isAxeHeld ? 60 : siegeDmg;
+      s.hp = Math.max(0, s.hp - appliedDmg);
       s.lastDamagedAt = now;
       const destroyed = s.hp <= 0;
       if (destroyed) {
         ctx.removeStructureEntity(s);
-        if (s.kind === 'dock_hut') {
+        if (s.kind === 'haybale') {
+          if (isAxeHeld) {
+            const rem = ctx.addItemToSlots(player.inventory, player.unlockedSlots, 'wheat', CONFIG.HAYBALE_WHEAT_COST);
+            if (rem > 0) ctx.spawnGroundDrop('wheat', rem, s.x, s.y);
+            ctx.syncPlayerInventory(player);
+            ctx.emitPlayerEvent(player.id, {
+              type: 'ACTION_NOTICE',
+              message: `Chopped Haybale -> +${CONFIG.HAYBALE_WHEAT_COST} Harvested Wheat`,
+              x: s.x,
+              y: s.y
+            });
+          } else {
+            ctx.spawnGroundDrop('wheat', 8, s.x, s.y);
+          }
+        } else if (s.kind === 'water_wheel') {
+          ctx.spawnGroundDrop('clay', 30, s.x, s.y);
+          ctx.spawnGroundDrop('stone', 30, s.x, s.y);
+          ctx.spawnGroundDrop('wood', 15, s.x, s.y);
+        } else if (s.kind === 'well_water') {
+          ctx.spawnGroundDrop('stone', 18, s.x, s.y);
+          ctx.spawnGroundDrop('wood', 8, s.x, s.y);
+        } else if (s.kind === 'dock_hut') {
           ctx.spawnGroundDrop('wood', 20, s.x, s.y);
           ctx.spawnGroundDrop('stone', 10, s.x, s.y);
         } else if (s.kind === 'hut' || s.kind === 'hut_box') {

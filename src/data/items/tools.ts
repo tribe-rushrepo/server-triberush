@@ -182,5 +182,58 @@ export const TOOL_ITEMS: readonly Omit<ItemDefinition, 'netId'>[] = [
     iconKey: 'water-bucket',
     handStyle: 'held_item',
     toolTier: 1
+  },
+  {
+    id: 'wooden_shovel',
+    name: 'Wooden Shovel',
+    category: 'Tools',
+    maxStack: 1,
+    iconKey: 'wooden-shovel',
+    handStyle: 'heavy_swing',
+    trailTheme: 'wood',
+    toolTier: 1,
+    combat: {
+      cooldownMs: 480,
+      durationMs: 340,
+      reach: 108,
+      treeDmg: 0,
+      bushDmg: 20,
+      rockDmg: 0,
+      combatDmg: 8,
+      knockback: 260
+    },
+    recipe: {
+      costs: [{ itemId: 'wood', count: 10 }],
+      outputCount: 1,
+      station: 'hand'
+    }
+  },
+  {
+    id: 'stone_shovel',
+    name: 'Stone Shovel',
+    category: 'Tools',
+    maxStack: 1,
+    iconKey: 'stone-shovel',
+    handStyle: 'heavy_swing',
+    trailTheme: 'stone',
+    toolTier: 2,
+    combat: {
+      cooldownMs: 420,
+      durationMs: 310,
+      reach: 112,
+      treeDmg: 0,
+      bushDmg: 28,
+      rockDmg: 0,
+      combatDmg: 11,
+      knockback: 290
+    },
+    recipe: {
+      costs: [
+        { itemId: 'wood', count: 10 },
+        { itemId: 'stone', count: 7 }
+      ],
+      outputCount: 1,
+      station: 'hand'
+    }
   }
 ];

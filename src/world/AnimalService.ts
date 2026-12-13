@@ -5,6 +5,7 @@ import type {
   AnimalKind,
   DayPhaseName,
   WorldAnimalEntity,
+  WorldFarmlandTile,
   WorldGroundDrop
 } from '../models/types.js';
 import type { SeededWorld } from './SeededWorld.js';
@@ -309,6 +310,7 @@ export class AnimalService {
       dayPhase?: DayPhaseName;
       playersById?: ReadonlyMap<string, ActiveWorldPlayer>;
       groundDrops?: ReadonlyMap<number, WorldGroundDrop>;
+      farmlandTiles?: ReadonlyMap<string, WorldFarmlandTile>;
       callbacks?: AnimalStepCallbacks;
     }
   ): void {
@@ -316,10 +318,12 @@ export class AnimalService {
     const kbDecay = Math.exp(-CONFIG.KNOCKBACK_DAMPING * dt);
     const dayPhase: DayPhaseName = stepCtx?.dayPhase ?? 'DAYTIME';
     const claimedDropIds = new Set<number>();
+    const claimedFarmKeys = new Set<string>();
     for (let i = 0; i < this.animals.length; i++) {
       const ca = this.animals[i];
-      if (!ca.isDead && ca.kind === 'crow' && typeof ca.targetDropId === 'number') {
-        claimedDropIds.add(ca.targetDropId);
+      if (!ca.isDead && ca.kind === 'crow') {
+        if (typeof ca.targetDropId === 'number') claimedDropIds.add(ca.targetDropId);
+        if (typeof ca.targetFarmKey === 'string') claimedFarmKeys.add(ca.targetFarmKey);
       }
     }
     let anyMoved = false;
@@ -403,7 +407,8 @@ export class AnimalService {
       if (isPhase13Species) {
         const moved = stepPredatorOrBirdEntity({
           world: this.world, animal: a, dt, now, dayPhase, activePlayers,
-          playersById: stepCtx?.playersById, groundDrops: stepCtx?.groundDrops, claimedDropIds, callbacks: stepCtx?.callbacks
+          playersById: stepCtx?.playersById, groundDrops: stepCtx?.groundDrops, claimedDropIds,
+          farmlandTiles: stepCtx?.farmlandTiles, claimedFarmKeys, callbacks: stepCtx?.callbacks
         });
         if (moved) {
           applyLimitlessInfinityToAnimalStep(a, prevAx, prevAy, activePlayers);

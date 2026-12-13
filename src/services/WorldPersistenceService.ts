@@ -357,6 +357,8 @@ export function hydrateWorldRoomFromRow(
         ...(kind === 'windmill' ? {
           millHopperWheat: Math.max(0, Math.floor(Number(raw.millHopperWheat) || 0)),
           millOutputRice: Math.max(0, Math.floor(Number(raw.millOutputRice) || 0)),
+          millOutputFlour: Math.max(0, Math.floor(Number(raw.millOutputFlour) || 0)),
+          millMode: raw.millMode === 'flour' ? 'flour' as const : 'rice' as const,
           millNextBatchAt: typeof raw.millNextBatchAt === 'number' ? raw.millNextBatchAt : 0
         } : {}),
         ...(kind === 'wall_gate' ? { gateOpen: Boolean(raw.gateOpen) } : {})
@@ -397,6 +399,7 @@ export function hydrateWorldRoomFromRow(
         id: Math.floor(raw.id),
         x: tPos.x,
         y: tPos.y,
+        orientation: raw.orientation === 'v' ? 'v' : 'h',
         ownerId: String(raw.ownerId || ''),
         ownerTribeId: raw.ownerTribeId ? String(raw.ownerTribeId) : null,
         createdAt: Number(raw.createdAt) || bootNow

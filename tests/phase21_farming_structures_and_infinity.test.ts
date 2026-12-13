@@ -152,8 +152,9 @@ test('Phase 21 Farming: Reach limits, bidirectional no-soil-on-structures, Picka
   assert.equal(p.waterBucketCharges, 5);
   assert.ok(tile.wateredUntil > Date.now());
 
-  // Dry growth constant is strictly 100s per stage (3 stages = 300s = 5 minutes!)
-  assert.equal(CONFIG.CROP_GROWTH_STAGE_MS, 100_000);
+  // Phase 22: Wheat & Corn grow in 1 full day cycle (3 stages x 400s = 1200s, strictly while hydrated!)
+  assert.equal(CONFIG.CROP_GROWTH_STAGE_MS, 400_000);
+  assert.equal(CONFIG.MAX_FARMLAND_PER_TRIBE, 64);
   tile.stage = 3;
   p.lastHoeAt = 0;
   p.activeSlot = 0; // Wooden Hoe

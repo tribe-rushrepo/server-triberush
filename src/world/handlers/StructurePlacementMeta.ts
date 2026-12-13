@@ -19,6 +19,9 @@ export const MULTI_TILE_STRUCTURE_KINDS: ReadonlySet<string> = new Set<Structure
   'windmill',
   'composter',
   'wall_gate',
+  'water_wheel',
+  'well_water',
+  'haybale',
   'watchtower',
   'campfire',
   'cooking_pot',
@@ -91,6 +94,36 @@ export function getStructurePlacementSpec(kind: StructureKind): StructurePlaceme
         worldCap: CONFIG.MAX_WORLD_WALL_GATES,
         maxHp: CONFIG.WALL_GATE_MAX_HP,
         score: 25
+      };
+    case 'water_wheel':
+      return {
+        tilesW: 3,
+        tilesH: 3,
+        rotatable: true,
+        perPlayerCap: CONFIG.MAX_WATER_WHEELS_PER_PLAYER,
+        worldCap: CONFIG.MAX_WORLD_WATER_WHEELS,
+        maxHp: CONFIG.WATER_WHEEL_MAX_HP,
+        score: 90
+      };
+    case 'well_water':
+      return {
+        tilesW: 2,
+        tilesH: 2,
+        rotatable: false,
+        perPlayerCap: CONFIG.MAX_WELLS_PER_PLAYER,
+        worldCap: CONFIG.MAX_WORLD_WELLS,
+        maxHp: CONFIG.WELL_WATER_MAX_HP,
+        score: 55
+      };
+    case 'haybale':
+      return {
+        tilesW: 1,
+        tilesH: 1,
+        rotatable: false,
+        perPlayerCap: CONFIG.MAX_HAYBALES_PER_PLAYER,
+        worldCap: CONFIG.MAX_WORLD_HAYBALES,
+        maxHp: CONFIG.HAYBALE_MAX_HP,
+        score: 12
       };
     case 'watchtower':
       return {

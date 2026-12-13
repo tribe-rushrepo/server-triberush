@@ -2,7 +2,7 @@ import { CONFIG } from '../config/index.js';
 import type {
   ActiveWorldPlayer, BlueprintTargetKind, BrokenTotemCollapseZone, DayCycleSnapshot, DayPhaseName, InventorySlotItem,
   ItemId, LeaderboardEntry, PlayerProfileData, RotationQuarter, TribeRole, TribeSummary, WallOrientation,
-  WorldBushNode, WorldGroundDrop, WorldPirateBoat, WorldPlacedChest, WorldPlacedStructure, WorldPlacedTorch,
+  WorldBushNode, WorldGroundDrop, WorldMushroomNode, WorldPirateBoat, WorldPlacedChest, WorldPlacedStructure, WorldPlacedTorch,
   WorldPlacedTotem, WorldPlacedWall, WorldRockNode, WorldTreeNode
 } from '../models/types.js';
 import type { CompactInventorySave, SavedPlayerWorldState } from '../services/PlayerSaveService.js';
@@ -100,6 +100,7 @@ export class WorldRoom {
   private readonly pendingTreeRespawns: Set<WorldTreeNode> = new Set();
   private readonly pendingRockRespawns: Set<WorldRockNode> = new Set();
   private readonly pendingBushRespawns: Set<WorldBushNode> = new Set();
+  private readonly pendingMushroomRespawns: Set<WorldMushroomNode> = new Set();
   private readonly offlineSoloOwners: Map<string, number> = new Map();
 
   private nextShortId = 1;
@@ -177,6 +178,7 @@ export class WorldRoom {
       pendingTreeRespawns: this.pendingTreeRespawns,
       pendingRockRespawns: this.pendingRockRespawns,
       pendingBushRespawns: this.pendingBushRespawns,
+      pendingMushroomRespawns: this.pendingMushroomRespawns,
       nextDropId: () => this.dropIdSeq++,
       nextChestId: () => this.chestIdSeq++,
       nextTorchId: () => this.torchIdSeq++,
@@ -418,6 +420,7 @@ export class WorldRoom {
     this.pendingTreeRespawns.clear();
     this.pendingRockRespawns.clear();
     this.pendingBushRespawns.clear();
+    this.pendingMushroomRespawns.clear();
     this.offlineSoloOwners.clear();
     if (typeof explicitSeed === 'number') {
       this.tribeManager.clear();
@@ -505,9 +508,9 @@ export class WorldRoom {
   public handleCookMeat(playerId: string, structureId: number, rawItemId: ItemId, cookAll = false) { return handleCookMeatCore(this.ctx, playerId, structureId, rawItemId, cookAll); }
   public handleFarmHarvest(playerId: string, x: number, y: number) {
     const p = this.playersById.get(playerId);
-    return p && !p.isDead ? this.farmingService.handleHarvestTile(this.ctx, p, x, y) : { ok: false };
+    return p && !p.isDead ? this.dirtyIfOk(this.farmingService.handleHarvestTile(this.ctx, p, x, y)) : { ok: false };
   }
-  public handleWindmillAction(playerId: string, structureId: number, action: 'load_2' | 'load_all' | 'collect') { return this.farmingService.handleWindmillAction(this.ctx, playerId, structureId, action); }
+  public handleWindmillAction(playerId: string, structureId: number, action: 'load_2' | 'load_3' | 'load_all' | 'collect' | 'collect_flour' | 'set_mode_rice' | 'set_mode_flour') { return this.farmingService.handleWindmillAction(this.ctx, playerId, structureId, action); }
   public handleComposterConvert(playerId: string, structureId: number, targetSeed: 'corn_seed' | 'potato_seed', convertAll = false) { return this.farmingService.handleComposterConvert(this.ctx, playerId, structureId, targetSeed, convertAll); }
   public handleToggleWallGate(playerId: string, structureId: number) { return this.dirtyIfOk(this.farmingService.handleToggleWallGate(this.ctx, playerId, structureId)); }
   public handlePickupOrHarvest(playerId: string) { return handlePickupOrHarvestCore(this.ctx, playerId); }
@@ -530,7 +533,7 @@ export class WorldRoom {
   public handleBlueprintRetrieveBoat(playerId: string) {
     return this.dirtyIfOk(handleBlueprintRetrieveBoatCore(this.ctx, playerId));
   }
-  public handleBlueprintRotateEntity(playerId: string, targetKind: 'wall' | 'structure', targetId: number) {
+  public handleBlueprintRotateEntity(playerId: string, targetKind: 'wall' | 'structure' | 'torch', targetId: number) {
     return this.dirtyIfOk(handleBlueprintRotateEntityCore(this.ctx, playerId, targetKind, targetId));
   }
   public handleBlueprintMoveEntity(playerId: string, targetKind: BlueprintTargetKind, targetId: number, targetX: number, targetY: number, orientation?: WallOrientation, rotationQuarter?: RotationQuarter) {
@@ -633,7 +636,7 @@ export class WorldRoom {
         (this.dayNumber > 1 || this.tickAccumulator > 0 || this.placedTotems.size > 0 ||
           this.brokenTotemZones.size > 0 || this.placedWalls.size > 0 ||
           this.placedStructures.size > 0 || this.placedChests.size > 0 ||
-          this.placedTorches.size > 0 || this.groundDrops.size > 0)
+          this.placedTorches.size > 0 || this.groundDrops.size > 0 || this.farmingService.tiles.size > 0)
       ) {
         this.resetWorldToDayOne();
       }

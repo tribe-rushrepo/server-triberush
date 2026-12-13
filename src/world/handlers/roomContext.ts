@@ -10,6 +10,7 @@ import type {
   TribeSummary,
   WorldBushNode,
   WorldGroundDrop,
+  WorldMushroomNode,
   WorldPirateBoat,
   WorldPlacedChest,
   WorldPlacedStructure,
@@ -80,6 +81,7 @@ export interface WorldRoomContext {
   readonly pendingTreeRespawns: Set<WorldTreeNode>;
   readonly pendingRockRespawns: Set<WorldRockNode>;
   readonly pendingBushRespawns: Set<WorldBushNode>;
+  readonly pendingMushroomRespawns: Set<WorldMushroomNode>;
 
   nextDropId(): number;
   nextChestId(): number;

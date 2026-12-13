@@ -601,6 +601,7 @@ export function stepPlayersAndWorldCore(
     dayPhase: ctx.getDayCycleSnapshot().phase,
     playersById: ctx.playersById,
     groundDrops: ctx.groundDrops,
+    farmlandTiles: ctx.farmingService.tiles,
     callbacks: {
       onPredatorAttackPlayer: (predator, victim, damage, causeText) => {
         if (victim.limitlessActive && victim.infinityActive && !victim.isDead) {
@@ -636,6 +637,23 @@ export function stepPlayersAndWorldCore(
           return true;
         }
         return false;
+      },
+      onCrowStealCrop: (_crow, tile, stolenItemId) => {
+        if (!tile.cropType || tile.stage === null) return false;
+        tile.cropType = null;
+        tile.stage = null;
+        tile.stageProgressMs = 0;
+        ctx.syncStandingBaseAutosave(tile.tribeId || tile.ownerId, now);
+        ctx.markWorldStateDirty();
+        ctx.emitRosterEvent({ type: 'FARMLAND_UPDATED', tile });
+        const stolenDef = getItemDef(stolenItemId);
+        ctx.broadcastProximityEvent(tile.gx, tile.gy, {
+          type: 'ACTION_NOTICE',
+          message: `A Crow snatched ${stolenDef ? stolenDef.name : stolenItemId} from your farm!`,
+          x: tile.gx,
+          y: tile.gy
+        });
+        return true;
       },
       onCrowDropStolenItem: (_bird, itemId, count, x, y) => {
         ctx.spawnGroundDrop(itemId, count, x, y, x, y, false);

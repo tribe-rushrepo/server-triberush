@@ -6,6 +6,7 @@ import type {
   BlueprintStoredBuilds,
   ItemId,
   SavedBaseBlueprintSlot,
+  WorldFarmlandTile,
   WorldPlacedChest,
   WorldPlacedStructure,
   WorldPlacedTorch,
@@ -48,6 +49,7 @@ const ALLOWED_STORED_BUILD_IDS = new Set<string>([
   'tribe_totem',
   'pole_banner',
   'wooden_wall',
+  'wooden_wall_1x1',
   'wall_gate',
   'campfire',
   'cooking_pot',
@@ -57,6 +59,9 @@ const ALLOWED_STORED_BUILD_IDS = new Set<string>([
   'hut_box',
   'windmill',
   'composter',
+  'water_wheel',
+  'well_water',
+  'haybale',
   'watchtower',
   'dock_hut',
   'pirate_boat'
@@ -599,9 +604,10 @@ export class BlueprintService {
     structures: WorldPlacedStructure[];
     chests: WorldPlacedChest[];
     torches: WorldPlacedTorch[];
+    farmland?: WorldFarmlandTile[];
     now: number;
   }): SavedBaseBlueprintSlot {
-    const { ownerId, totem, walls, structures, chests, torches, now } = params;
+    const { ownerId, totem, walls, structures, chests, torches, farmland, now } = params;
     const anchorX = typeof totem.claimX === 'number' ? totem.claimX : totem.x;
     const anchorY = typeof totem.claimY === 'number' ? totem.claimY : totem.y;
     const slot: SavedBaseBlueprintSlot = {
@@ -615,7 +621,8 @@ export class BlueprintService {
       walls: walls.map((w) => ({
         dx: w.x - anchorX,
         dy: w.y - anchorY,
-        orientation: w.orientation
+        orientation: w.orientation,
+        ...(w.length !== CONFIG.WALL_LENGTH ? { length: w.length } : {})
       })),
       structures: structures.map((s) => ({
         kind: s.kind,
@@ -637,8 +644,21 @@ export class BlueprintService {
       }),
       torches: torches.map((t) => ({
         dx: t.x - anchorX,
-        dy: t.y - anchorY
+        dy: t.y - anchorY,
+        ...(t.orientation ? { orientation: t.orientation } : {})
       })),
+      ...(farmland && farmland.length > 0
+        ? {
+            farmland: farmland.map((f) => ({
+              dx: f.gx - anchorX,
+              dy: f.gy - anchorY,
+              cropType: f.cropType,
+              stage: f.stage,
+              stageProgressMs: Math.max(0, Math.round(f.stageProgressMs || 0)),
+              wateredRemainingMs: Math.max(0, Math.round((f.wateredUntil || 0) - now))
+            }))
+          }
+        : {}),
       savedAt: now
     };
     this.slotsByOwnerId.set(ownerId, slot);

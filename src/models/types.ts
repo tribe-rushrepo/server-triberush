@@ -22,7 +22,18 @@ export const MARBLE_PALETTE_ORDER: readonly MarblePaletteId[] = [
 export type RockSizeTier = 'S' | 'M' | 'L' | 'XL';
 export type TreeKind = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9;
 export type BushKind = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12;
+export type MushroomKind = 0 | 1 | 2 | 3; // 0: red, 1: brown, 2: shiitake, 3: lions_mane
 export type CropKind = 'wheat' | 'corn' | 'potato';
+
+export interface WorldMushroomNode {
+  id: number;
+  kind: MushroomKind;
+  x: number;
+  y: number;
+  scale: number;
+  rotation: number;
+  pickedAt: number | null;
+}
 
 export interface WorldFarmlandTile {
   key: string;
@@ -109,6 +120,8 @@ export interface WorldAnimalEntity {
   nextAttackAt?: number;
   attackAnimUntil?: number;
   targetDropId?: number | null;
+  targetFarmKey?: string | null;
+  cropPeckUntil?: number;
   carriedItemId?: ItemId | null;
   carriedItemCount?: number;
   dropOffX?: number;
@@ -265,6 +278,7 @@ export interface WorldPlacedTorch {
   id: number;
   x: number;
   y: number;
+  orientation?: WallOrientation;
   ownerId: string;
   ownerTribeId?: string | null;
   createdAt: number;
@@ -277,6 +291,9 @@ export type StructureKind =
   | 'windmill'
   | 'composter'
   | 'wall_gate'
+  | 'water_wheel'
+  | 'well_water'
+  | 'haybale'
   | 'watchtower'
   | 'campfire'
   | 'cooking_pot'
@@ -318,6 +335,8 @@ export interface WorldPlacedWall {
   lastCookAt?: number;
   millHopperWheat?: number;
   millOutputRice?: number;
+  millOutputFlour?: number;
+  millMode?: 'rice' | 'flour';
   millNextBatchAt?: number;
   gateOpen?: boolean;
 }
@@ -340,6 +359,8 @@ export interface WorldPlacedStructure {
   lastCookAt?: number;
   millHopperWheat?: number;
   millOutputRice?: number;
+  millOutputFlour?: number;
+  millMode?: 'rice' | 'flour';
   millNextBatchAt?: number;
   gateOpen?: boolean;
 }
@@ -407,6 +428,7 @@ export interface SavedBlueprintWallItem {
   dx: number;
   dy: number;
   orientation: WallOrientation;
+  length?: number;
 }
 
 export interface SavedBlueprintStructureItem {
@@ -419,6 +441,7 @@ export interface SavedBlueprintStructureItem {
 export interface SavedBlueprintPointItem {
   dx: number;
   dy: number;
+  orientation?: WallOrientation;
 }
 
 export interface SavedBlueprintChestItem {
@@ -435,6 +458,8 @@ export interface SavedBlueprintFarmlandItem {
   dy: number;
   cropType?: CropKind | null;
   stage?: 0 | 1 | 2 | 3 | null;
+  stageProgressMs?: number;
+  wateredRemainingMs?: number;
 }
 
 export interface SavedBaseBlueprintSlot {
@@ -606,4 +631,5 @@ export interface ActiveWorldPlayer {
   lastUrchinPrickAt?: number;
   waterBucketCharges?: number;
   lastHoeAt?: number;
+  lastShovelDigAt?: number;
 }

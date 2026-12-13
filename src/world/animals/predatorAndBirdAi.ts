@@ -3,11 +3,13 @@ import type {
   ActiveWorldPlayer,
   DayPhaseName,
   WorldAnimalEntity,
+  WorldFarmlandTile,
   WorldGroundDrop
 } from '../../models/types.js';
 import type { SeededWorld } from '../SeededWorld.js';
 import { isStrictLandGrassPoint } from '../terrain/islandArchipelago.js';
 import type { AnimalStepCallbacks } from './animalConfig.js';
+import { tryStepCrowCropRaiding } from './crowCropTheftAi.js';
 
 export const PREDATOR_CHASE_SPEED = 242; // Faster than human walk (215), slower than sprint (335)
 const WOLF_AGGRO_RADIUS = 430;
@@ -166,6 +168,8 @@ export function stepPredatorOrBirdEntity(params: {
   playersById?: ReadonlyMap<string, ActiveWorldPlayer>;
   groundDrops?: ReadonlyMap<number, WorldGroundDrop>;
   claimedDropIds?: Set<number>;
+  farmlandTiles?: ReadonlyMap<string, WorldFarmlandTile>;
+  claimedFarmKeys?: Set<string>;
   callbacks?: AnimalStepCallbacks;
 }): boolean {
   const {
@@ -178,6 +182,8 @@ export function stepPredatorOrBirdEntity(params: {
     playersById,
     groundDrops,
     claimedDropIds,
+    farmlandTiles,
+    claimedFarmKeys,
     callbacks
   } = params;
 
@@ -472,6 +478,21 @@ export function stepPredatorOrBirdEntity(params: {
           dt
         );
       }
+    }
+
+    // 4b2. No ground drop nearby -> scan for planted farmland crops/seeds to swoop down, roam/peck & steal!
+    if (
+      tryStepCrowCropRaiding({
+        world,
+        animal: a,
+        dt,
+        now,
+        farmlandTiles,
+        claimedFarmKeys,
+        callbacks
+      })
+    ) {
+      return true;
     }
   }
 

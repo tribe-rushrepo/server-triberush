@@ -146,11 +146,18 @@ export function buildDynamicWorldStateSnapshot(ctx: WorldRoomContext) {
     });
   }
 
+  const alteredMushrooms: Array<{ id: number; picked: boolean }> = [];
+  for (const id of ctx.world.alteredMushroomIds) {
+    const m = ctx.world.mushroomsById.get(id);
+    if (m && m.pickedAt !== null) alteredMushrooms.push({ id: m.id, picked: true });
+  }
+
   return {
     dayCycle: ctx.getDayCycleSnapshot(),
     trees: damagedOrDestroyedTrees,
     rocks: damagedOrDestroyedRocks,
     bushes: alteredBushes,
+    mushrooms: alteredMushrooms,
     drops: Array.from(ctx.groundDrops.values()),
     chests: Array.from(ctx.placedChests.values()).map((c) => ({
       id: c.id,
@@ -440,6 +447,15 @@ export function stepResourceRegrowthAndDrops(ctx: WorldRoomContext, now: number)
         hasFruit: true,
         destroyed: false
       });
+    }
+  }
+
+  for (const m of ctx.pendingMushroomRespawns) {
+    if (m.pickedAt !== null && now - m.pickedAt >= CONFIG.MUSHROOM_REGROW_MS) {
+      m.pickedAt = null;
+      ctx.pendingMushroomRespawns.delete(m);
+      ctx.world.alteredMushroomIds.delete(m.id);
+      ctx.emitRosterEvent({ type: 'MUSHROOM_PICKED', id: m.id, picked: false });
     }
   }
 

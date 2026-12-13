@@ -12,6 +12,7 @@ import type {
   WorldPlacedWall
 } from '../../models/types.js';
 import { placeBuildableEntityCore } from './BuildingHandler.js';
+import { canStructureCoexistInsideBoxHut } from './BoxHutInteriorHelper.js';
 import { removePoleBannerCore } from './PoleBannerHandler.js';
 import {
   countPlayersAboardBoat,
@@ -185,10 +186,10 @@ export function handleBlueprintRemoveEntityCore(
       maxHp: wall.maxHp,
       destroyed: true
     });
-    mappedItemId = 'wooden_wall';
+    mappedItemId = wall.length <= CONFIG.WALL_1X1_LENGTH + 4 ? 'wooden_wall_1x1' : 'wooden_wall';
     entityX = wall.x;
     entityY = wall.y;
-    label = 'Wooden Wall';
+    label = wall.length <= CONFIG.WALL_1X1_LENGTH + 4 ? 'Wooden Wall (1x1)' : 'Wooden Wall';
   } else if (targetKind === 'structure') {
     const s = ctx.placedStructures.get(targetId);
     if (!s) return { ok: false, error: 'Structure not found.' };
@@ -216,6 +217,9 @@ export function handleBlueprintRemoveEntityCore(
         : s.kind === 'windmill' ? 'Grain Windmill'
         : s.kind === 'composter' ? 'Oak Composter'
         : s.kind === 'wall_gate' ? 'Wooden Wall Gate'
+        : s.kind === 'water_wheel' ? 'Water Wheel'
+        : s.kind === 'well_water' ? 'Well Water'
+        : s.kind === 'haybale' ? 'Haybale'
         : s.kind === 'watchtower' ? 'Wooden Watchtower'
         : s.kind === 'cooking_pot' ? 'Cooking Pot' : 'Campfire';
   } else if (targetKind === 'chest') {
@@ -329,89 +333,7 @@ export function handleBlueprintRemoveEntityCore(
   return { ok: true, storedItemId: mappedItemId, storedCount: nextCount };
 }
 
-export function handleBlueprintRotateEntityCore(
-  ctx: WorldRoomContext,
-  playerId: string,
-  targetKind: 'wall' | 'structure',
-  targetId: number
-): { ok: boolean; error?: string } {
-  const player = ctx.playersById.get(playerId);
-  if (!player || player.isDead) return { ok: false, error: 'Player not available.' };
-  if (ctx.countPlayerItem(player, 'blueprint') < 1) {
-    return { ok: false, error: 'Hold a Base Blueprint to rotate structures.' };
-  }
-
-  if (targetKind === 'structure') {
-    const s = ctx.placedStructures.get(targetId);
-    if (!s) return { ok: false, error: 'Structure not found.' };
-    if (!ctx.canTribeManageEntity(player, s.ownerId, s.tribeId)) {
-      return {
-        ok: false,
-        error: 'Only the Tribe Host or members with Build Permission can rotate this structure.'
-      };
-    }
-    if (s.kind !== 'watchtower' && s.kind !== 'dock_hut' && s.kind !== 'wall_gate' && s.kind !== 'hut_box' && s.kind !== 'windmill') {
-      return { ok: false, error: 'This structure cannot be rotated.' };
-    }
-    if (s.kind === 'wall_gate') {
-      ctx.world.removeBoxCollider('structure', s.id, s.x, s.y, 70, 70);
-      ctx.world.removeSolidCollider('structure', s.id, s.x, s.y, 72);
-    }
-    s.rotationQuarter = ((s.rotationQuarter + 1) & 3) as RotationQuarter;
-    ctx.registerStructureColliders(s);
-    ctx.emitRosterEvent({ type: 'STRUCTURE_PLACED', structure: s });
-    const sTotem = ctx.totemService.findTotemForTribe(s.tribeId ?? player.tribeId, ctx.placedTotems.values());
-    ctx.syncStandingBaseAutosave(sTotem?.tribeId || sTotem?.ownerId || s.ownerId);
-    return { ok: true };
-  }
-
-  const wall = ctx.placedWalls.get(targetId);
-  if (!wall) return { ok: false, error: 'Wall not found.' };
-  if (!ctx.canTribeManageEntity(player, wall.ownerId, wall.tribeId)) {
-    return {
-      ok: false,
-      error: 'Only the Tribe Host or members with Build Permission can rotate this wall.'
-    };
-  }
-  const wallClaims = ctx.totemService.findClaimsForTribe(
-    wall.tribeId ?? player.tribeId,
-    ctx.placedTotems.values()
-  );
-  const nextOri: WallOrientation = wall.orientation === 'h' ? 'v' : 'h';
-  const wallClaim = ctx.totemService.findCoveringTribeClaim(
-    wall.tribeId ?? player.tribeId,
-    wall.x,
-    wall.y,
-    nextOri === 'h' ? wall.length / 2 - 2 : 0,
-    nextOri === 'v' ? wall.length / 2 - 2 : 0,
-    wallClaims
-  );
-  if (wallClaims.length > 0 && !wallClaim) {
-    return { ok: false, error: 'Rotated wall would extend outside Tribe territory.' };
-  }
-  const oldHalfW = wall.orientation === 'h' ? wall.length / 2 : wall.thickness / 2;
-  const oldHalfH = wall.orientation === 'h' ? wall.thickness / 2 : wall.length / 2;
-  ctx.world.removeBoxCollider('wall', wall.id, wall.x, wall.y, oldHalfW, oldHalfH);
-
-  wall.orientation = nextOri;
-  const newHalfW = wall.orientation === 'h' ? wall.length / 2 : wall.thickness / 2;
-  const newHalfH = wall.orientation === 'h' ? wall.thickness / 2 : wall.length / 2;
-  ctx.world.addBoxCollider({
-    kind: 'wall',
-    id: wall.id,
-    x: wall.x,
-    y: wall.y,
-    halfW: newHalfW,
-    halfH: newHalfH
-  });
-  ctx.emitRosterEvent({ type: 'WALL_PLACED', wall });
-  if (wallClaim && wallClaim.kind !== 'banner') {
-    ctx.syncStandingBaseAutosave(wallClaim.tribeId || wallClaim.ownerId || wall.ownerId);
-  } else {
-    ctx.markWorldStateDirty();
-  }
-  return { ok: true };
-}
+export { handleBlueprintRotateEntityCore } from './BlueprintRotateHandler.js';
 
 export function handleBlueprintMoveEntityCore(
   ctx: WorldRoomContext,
@@ -459,8 +381,9 @@ export function handleBlueprintMoveEntityCore(
     }
     const nextOri: WallOrientation =
       orientation === 'h' || orientation === 'v' ? orientation : wall.orientation;
-    const placeX = snapGridLine(targetX);
-    const placeY = snapGridLine(targetY);
+    const is1x1Wall = wall.length <= CONFIG.WALL_1X1_LENGTH + 4;
+    const placeX = is1x1Wall && nextOri === 'h' ? snapTileCenter(targetX) : snapGridLine(targetX);
+    const placeY = is1x1Wall && nextOri === 'v' ? snapTileCenter(targetY) : snapGridLine(targetY);
     if (Math.hypot(placeX - player.x, placeY - player.y) > 235) {
       return { ok: false, error: 'Move closer to place the wall.' };
     }
@@ -478,10 +401,11 @@ export function handleBlueprintMoveEntityCore(
     for (const w of ctx.placedWalls.values()) {
       if (w.id === wall.id) continue;
       if (w.orientation === nextOri) {
-        if (nextOri === 'h' && w.y === placeY && Math.abs(w.x - placeX) < wall.length - 2) {
+        const minGap = (w.length + wall.length) / 2 - 2;
+        if (nextOri === 'h' && w.y === placeY && Math.abs(w.x - placeX) < minGap) {
           return { ok: false, error: 'A wall already spans this grid line.' };
         }
-        if (nextOri === 'v' && w.x === placeX && Math.abs(w.y - placeY) < wall.length - 2) {
+        if (nextOri === 'v' && w.x === placeX && Math.abs(w.y - placeY) < minGap) {
           return { ok: false, error: 'A wall already spans this grid line.' };
         }
       }
@@ -556,14 +480,17 @@ export function handleBlueprintMoveEntityCore(
         Math.abs(placeX - other.x) < halfW + oHalfW - 4 &&
         Math.abs(placeY - other.y) < halfH + oHalfH - 4
       ) {
+        if (canStructureCoexistInsideBoxHut(s.kind, placeX, placeY, halfW, halfH, other)) continue;
         return { ok: false, error: 'Overlaps another structure.' };
       }
     }
     const prevX = s.x;
     const prevY = s.y;
-    if (s.kind === 'hut' || s.kind === 'hut_box') ctx.world.removeHutColliders(s.id, prevX, prevY);
-    else if (s.kind === 'windmill') ctx.world.removeSolidCollider('structure', s.id, prevX, prevY, 74);
-    else if (s.kind === 'composter') ctx.world.removeSolidCollider('structure', s.id, prevX, prevY, 26);
+    if (s.kind === 'hut') ctx.world.removeHutColliders(s.id, prevX, prevY);
+    else if (s.kind === 'hut_box') ctx.world.removeBoxHutColliders(s.id, prevX, prevY);
+    else if (s.kind === 'windmill' || s.kind === 'water_wheel') ctx.world.removeSolidCollider('structure', s.id, prevX, prevY, 74);
+    else if (s.kind === 'well_water') ctx.world.removeSolidCollider('structure', s.id, prevX, prevY, 44);
+    else if (s.kind === 'composter' || s.kind === 'haybale') ctx.world.removeSolidCollider('structure', s.id, prevX, prevY, 26);
     else if (s.kind === 'wall_gate') { ctx.world.removeBoxCollider('structure', s.id, prevX, prevY, 70, 70); ctx.world.removeSolidCollider('structure', s.id, prevX, prevY, 72); }
     else if (s.kind === 'dock_hut') ctx.world.removeDockHutColliders(s.id, prevX, prevY);
     else if (s.kind === 'watchtower') ctx.world.removeWatchtowerColliders(s.id, prevX, prevY);
@@ -581,7 +508,7 @@ export function handleBlueprintMoveEntityCore(
     }
     s.x = placeX;
     s.y = placeY;
-    if ((s.kind === 'watchtower' || s.kind === 'dock_hut' || s.kind === 'hut_box' || s.kind === 'windmill' || s.kind === 'wall_gate') && typeof rotationQuarter === 'number') {
+    if ((s.kind === 'watchtower' || s.kind === 'dock_hut' || s.kind === 'hut_box' || s.kind === 'windmill' || s.kind === 'wall_gate' || s.kind === 'water_wheel') && typeof rotationQuarter === 'number') {
       s.rotationQuarter = (Math.floor(rotationQuarter) & 3) as RotationQuarter;
     }
     ctx.registerStructureColliders(s);
@@ -618,7 +545,7 @@ export function handleBlueprintMoveEntityCore(
     ctx.world.removeSolidCollider('chest', chest.id, chest.x, chest.y, chest.radius);
     if (
       ctx.world.overlapsWaterOrMud(placeX, placeY, chest.radius) ||
-      ctx.world.overlapsAnySolid(placeX, placeY, chest.radius + 4)
+      ctx.world.overlapsAnySolid(placeX, placeY, 21)
     ) {
       ctx.world.addSolidCollider({
         kind: 'chest',
@@ -662,10 +589,12 @@ export function handleBlueprintMoveEntityCore(
         error: 'Only the Tribe Host or members with Build Permission can move this torch.'
       };
     }
-    const placeX = snapTileCenter(targetX);
-    const placeY = snapTileCenter(targetY);
-    if (Math.hypot(placeX - player.x, placeY - player.y) > 210) {
-      return { ok: false, error: 'Move closer to place the torch.' };
+    const nextTorchOri: WallOrientation =
+      orientation === 'h' || orientation === 'v' ? orientation : (torch.orientation || 'h');
+    const placeX = snapGridLine(targetX);
+    const placeY = snapGridLine(targetY);
+    if (Math.hypot(placeX - player.x, placeY - player.y) > 235) {
+      return { ok: false, error: 'Move closer to place the Long Torch.' };
     }
     const moveTorchClaim = ctx.totemService.findCoveringTribeClaimPoint(
       player.tribeId,
@@ -675,10 +604,11 @@ export function handleBlueprintMoveEntityCore(
       tribeClaims
     );
     if (!moveTorchClaim) {
-      return { ok: false, error: 'Torch must stay inside Tribe Totem or Pole Banner territory.' };
+      return { ok: false, error: 'Long Torch must stay inside Tribe Totem or Pole Banner territory.' };
     }
     torch.x = placeX;
     torch.y = placeY;
+    torch.orientation = nextTorchOri;
     ctx.emitRosterEvent({ type: 'TORCH_PLACED', torch });
     syncAfterMove(moveTorchClaim);
     return { ok: true };

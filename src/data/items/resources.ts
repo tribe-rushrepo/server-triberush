@@ -139,6 +139,14 @@ export const RESOURCE_ITEMS: readonly Omit<ItemDefinition, 'netId'>[] = [
     iconKey: 'wheat',
     handStyle: 'held_item'
   },
+  {
+    id: 'flour',
+    name: 'Wheat Flour',
+    category: 'Resources',
+    maxStack: 32,
+    iconKey: 'flour',
+    handStyle: 'held_item'
+  },
   // 5 Collectible Beach Artifact Seashells (Pickable via [F], pure keepsake artifacts)
   {
     id: 'shell_conch',

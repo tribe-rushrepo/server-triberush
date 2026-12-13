@@ -2,7 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert';
 import { CONFIG } from '../src/config/index.js';
 import type { PlayerProfileData } from '../src/models/types.js';
-import { getItemDef, getItemNetId, RAW_TO_COOKED_MEAT } from '../src/data/items/index.js';
+import { COOK_INPUT_COST_MAP, getItemDef, getItemNetId, RAW_TO_COOKED_MEAT } from '../src/data/items/index.js';
 import { encodeBinaryAnimalSnapshotBuffer } from '../src/world/animals/animalConfig.js';
 import { WorldRoom } from '../src/world/WorldRoom.js';
 
@@ -350,7 +350,7 @@ describe('Phase 13: Predators (Wolf & Lion), Birds (Sparrow & Crow), Campfire Fu
       const cookRes = room.handleCookMeat(host.id, pot.id, rawId, true);
       assert.strictEqual(cookRes.ok, true, cookRes.error);
       assert.strictEqual(cookRes.cookedItemId, RAW_TO_COOKED_MEAT[rawId]);
-      assert.strictEqual(cookRes.cookedCount, 3);
+      assert.strictEqual(cookRes.cookedCount, Math.floor(3 / (COOK_INPUT_COST_MAP[rawId] ?? 1)));
     }
   });
 

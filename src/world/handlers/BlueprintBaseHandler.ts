@@ -13,7 +13,8 @@ import {
   findActiveCollapseZoneForPlayer,
   findTerritoryObstructionCore
 } from './TotemLifecycleHandler.js';
-import { snapGridLine, type WorldRoomContext } from './roomContext.js';
+import { farmlandKey } from '../FarmingService.js';
+import { snapGridLine, snapTileCenter, type WorldRoomContext } from './roomContext.js';
 
 export function handleSaveBlueprintBuildCore(
   _ctx: WorldRoomContext,
@@ -174,17 +175,19 @@ export function handleLoadBlueprintBuildCore(
   const deployedTorches: WorldPlacedTorch[] = [];
 
   for (const w of consumed.walls) {
-    const halfW = w.orientation === 'h' ? CONFIG.WALL_LENGTH / 2 : CONFIG.WALL_THICKNESS / 2;
-    const halfH = w.orientation === 'h' ? CONFIG.WALL_THICKNESS / 2 : CONFIG.WALL_LENGTH / 2;
+    const wLen = typeof w.length === 'number' && w.length > 0 ? w.length : CONFIG.WALL_LENGTH;
+    const wMaxHp = wLen <= CONFIG.WALL_1X1_LENGTH + 4 ? CONFIG.WALL_1X1_MAX_HP : CONFIG.WALL_MAX_HP;
+    const halfW = w.orientation === 'h' ? wLen / 2 : CONFIG.WALL_THICKNESS / 2;
+    const halfH = w.orientation === 'h' ? CONFIG.WALL_THICKNESS / 2 : wLen / 2;
     const wall: WorldPlacedWall = {
       id: ctx.nextWallId(),
       x: cx + w.dx,
       y: cy + w.dy,
       orientation: w.orientation,
-      length: CONFIG.WALL_LENGTH,
+      length: wLen,
       thickness: CONFIG.WALL_THICKNESS,
-      hp: CONFIG.WALL_MAX_HP,
-      maxHp: CONFIG.WALL_MAX_HP,
+      hp: wMaxHp,
+      maxHp: wMaxHp,
       ownerId: tribe.leaderId,
       tribeId: tribe.id,
       createdAt: now,
@@ -219,7 +222,7 @@ export function handleLoadBlueprintBuildCore(
       createdAt: now,
       lastDamagedAt: 0,
       ...(spec.isFuelBurner ? { litUntil: 0 } : {}),
-      ...(spec.isWindmill ? { millHopperWheat: 0, millOutputRice: 0, millNextBatchAt: 0 } : {})
+      ...(spec.isWindmill ? { millHopperWheat: 0, millOutputRice: 0, millOutputFlour: 0, millMode: 'rice', millNextBatchAt: 0 } : {})
     };
     ctx.placedStructures.set(structure.id, structure);
     ctx.registerStructureColliders(structure);
@@ -283,12 +286,37 @@ export function handleLoadBlueprintBuildCore(
       id: ctx.nextTorchId(),
       x: cx + t.dx,
       y: cy + t.dy,
+      orientation: t.orientation === 'v' ? 'v' : 'h',
       ownerId: tribe.leaderId,
       ownerTribeId: tribe.id,
       createdAt: now
     };
     ctx.placedTorches.set(torch.id, torch);
     deployedTorches.push(torch);
+  }
+
+  if (Array.isArray(consumed.farmland) && consumed.farmland.length > 0) {
+    for (const f of consumed.farmland) {
+      const gx = snapTileCenter(cx + f.dx);
+      const gy = snapTileCenter(cy + f.dy);
+      const key = farmlandKey(gx, gy);
+      const cropType = f.cropType === 'wheat' || f.cropType === 'corn' || f.cropType === 'potato' ? f.cropType : null;
+      const stage = cropType && typeof f.stage === 'number' && f.stage >= 0 && f.stage <= 3 ? (Math.floor(f.stage) as 0 | 1 | 2 | 3) : null;
+      const wateredRem = typeof f.wateredRemainingMs === 'number' && f.wateredRemainingMs > 0 ? f.wateredRemainingMs : 0;
+      ctx.farmingService.tiles.set(key, {
+        key,
+        gx,
+        gy,
+        ownerId: tribe.leaderId,
+        tribeId: tribe.id,
+        cropType: stage !== null ? cropType : null,
+        stage,
+        stageProgressMs: typeof f.stageProgressMs === 'number' && f.stageProgressMs > 0 ? f.stageProgressMs : 0,
+        wateredUntil: wateredRem > 0 ? now + wateredRem : 0,
+        createdAt: now
+      });
+    }
+    ctx.emitRosterEvent({ type: 'FARMLAND_SYNC', farmland: ctx.farmingService.serializeAll() });
   }
 
   ctx.emitRosterEvent({

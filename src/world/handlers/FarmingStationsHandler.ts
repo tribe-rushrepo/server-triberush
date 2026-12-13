@@ -2,11 +2,20 @@ import { CONFIG } from '../../config/index.js';
 import type { InventorySlotItem, WorldPlacedStructure } from '../../models/types.js';
 import type { WorldRoomContext } from './roomContext.js';
 
+export type WindmillActionType =
+  | 'load_2'
+  | 'load_3'
+  | 'load_all'
+  | 'collect'
+  | 'collect_flour'
+  | 'set_mode_rice'
+  | 'set_mode_flour';
+
 export function handleWindmillActionCore(
   ctx: WorldRoomContext,
   playerId: string,
   structureId: number,
-  action: 'load_2' | 'load_all' | 'collect'
+  action: WindmillActionType
 ): { ok: boolean; structure?: WorldPlacedStructure; error?: string } {
   const player = ctx.playersById.get(playerId);
   if (!player || player.isDead) return { ok: false, error: 'Player not available.' };
@@ -25,37 +34,90 @@ export function handleWindmillActionCore(
   }
 
   const now = Date.now();
-  if (action === 'collect') {
-    const avail = s.millOutputRice || 0;
-    if (avail <= 0) return { ok: false, error: 'No Grain Rice ready to collect.' };
-    const leftover = ctx.addItemToSlots(player.inventory, player.unlockedSlots, 'grain_rice', avail);
+  if (action === 'set_mode_rice' || action === 'set_mode_flour') {
+    s.millMode = action === 'set_mode_flour' ? 'flour' : 'rice';
+    const minReq = s.millMode === 'flour' ? 3 : 2;
+    s.millNextBatchAt = (s.millHopperWheat || 0) >= minReq ? now + CONFIG.WINDMILL_BATCH_MS : 0;
+    ctx.markWorldStateDirty();
+    ctx.emitRosterEvent({ type: 'STRUCTURE_UPDATED', structure: s });
+    return { ok: true, structure: s };
+  }
+
+  if (action === 'collect_flour') {
+    const avail = s.millOutputFlour || 0;
+    if (avail <= 0) return { ok: false, error: 'No Wheat Flour ready to collect.' };
+    const leftover = ctx.addItemToSlots(player.inventory, player.unlockedSlots, 'flour', avail);
     const taken = avail - leftover;
     if (taken <= 0) {
-      return { ok: false, error: 'Inventory is full. Free a slot to collect Grain Rice.' };
+      return { ok: false, error: 'Inventory is full. Free a slot to collect Wheat Flour.' };
     }
-    s.millOutputRice = avail - taken;
+    s.millOutputFlour = avail - taken;
     ctx.syncPlayerInventory(player);
     ctx.markWorldStateDirty();
     ctx.emitRosterEvent({ type: 'STRUCTURE_UPDATED', structure: s });
     ctx.emitPlayerEvent(player.id, {
       type: 'ACTION_NOTICE',
-      message: `Collected +${taken} Grain Rice`,
+      message: `Collected +${taken} Wheat Flour`,
       x: s.x,
       y: s.y
     });
     return { ok: true, structure: s };
   }
 
+  if (action === 'collect') {
+    const availRice = s.millOutputRice || 0;
+    const availFlour = s.millOutputFlour || 0;
+    if (availRice <= 0 && availFlour <= 0) {
+      return { ok: false, error: 'No milled Grain Rice or Flour ready to collect.' };
+    }
+    let takenRice = 0;
+    let takenFlour = 0;
+    if (availRice > 0) {
+      const remR = ctx.addItemToSlots(player.inventory, player.unlockedSlots, 'grain_rice', availRice);
+      takenRice = availRice - remR;
+      s.millOutputRice = availRice - takenRice;
+    }
+    if (availFlour > 0) {
+      const remF = ctx.addItemToSlots(player.inventory, player.unlockedSlots, 'flour', availFlour);
+      takenFlour = availFlour - remF;
+      s.millOutputFlour = availFlour - takenFlour;
+    }
+    if (takenRice <= 0 && takenFlour <= 0) {
+      return { ok: false, error: 'Inventory is full. Free a slot to collect milled goods.' };
+    }
+    ctx.syncPlayerInventory(player);
+    ctx.markWorldStateDirty();
+    ctx.emitRosterEvent({ type: 'STRUCTURE_UPDATED', structure: s });
+    const parts: string[] = [];
+    if (takenRice > 0) parts.push(`+${takenRice} Grain Rice`);
+    if (takenFlour > 0) parts.push(`+${takenFlour} Wheat Flour`);
+    ctx.emitPlayerEvent(player.id, {
+      type: 'ACTION_NOTICE',
+      message: `Collected ${parts.join(' & ')}`,
+      x: s.x,
+      y: s.y
+    });
+    return { ok: true, structure: s };
+  }
+
+  const mode = s.millMode === 'flour' || action === 'load_3' ? 'flour' : 'rice';
+  if (action === 'load_3') s.millMode = 'flour';
+  const batchUnit = mode === 'flour' ? 3 : 2;
   const ownedWheat = ctx.countPlayerItem(player, 'wheat');
-  if (ownedWheat < 2) {
-    return { ok: false, error: 'Need at least 2 Harvested Wheat to mill Grain Rice.' };
+  if (ownedWheat < batchUnit) {
+    return {
+      ok: false,
+      error: mode === 'flour'
+        ? 'Need at least 3 Harvested Wheat to mill 1 Wheat Flour.'
+        : 'Need at least 2 Harvested Wheat to mill Grain Rice.'
+    };
   }
   const curHopper = s.millHopperWheat || 0;
   const room = Math.max(0, CONFIG.WINDMILL_MAX_HOPPER - curHopper);
-  const maxPairs = Math.floor(Math.min(ownedWheat, room) / 2);
-  if (maxPairs <= 0) return { ok: false, error: 'Windmill hopper is full.' };
+  const maxBatches = Math.floor(Math.min(ownedWheat, room) / batchUnit);
+  if (maxBatches <= 0) return { ok: false, error: 'Windmill hopper is full.' };
 
-  const take = action === 'load_all' ? maxPairs * 2 : 2;
+  const take = action === 'load_all' ? maxBatches * batchUnit : batchUnit;
   ctx.deductPlayerItem(player, 'wheat', take);
   s.millHopperWheat = curHopper + take;
   if (!s.millNextBatchAt || s.millNextBatchAt <= now) {

@@ -216,6 +216,51 @@ export const FOOD_ITEMS: readonly Omit<ItemDefinition, 'netId'>[] = [
     iconKey: 'baked_potato',
     handStyle: 'held_item',
     food: { healAmount: 18, hungerAmount: 30 }
+  },
+  {
+    id: 'bread',
+    name: 'Artisan Bread',
+    category: 'Food',
+    maxStack: 32,
+    iconKey: 'bread',
+    handStyle: 'held_item',
+    food: { healAmount: 24, hungerAmount: 42 }
+  },
+  {
+    id: 'mushroom_red',
+    name: 'Red Mushroom',
+    category: 'Food',
+    maxStack: 32,
+    iconKey: 'mushroom_red',
+    handStyle: 'held_item',
+    food: { healAmount: 3, hungerAmount: 6 }
+  },
+  {
+    id: 'mushroom_brown',
+    name: 'Brown Mushroom',
+    category: 'Food',
+    maxStack: 32,
+    iconKey: 'mushroom_brown',
+    handStyle: 'held_item',
+    food: { healAmount: 5, hungerAmount: 9 }
+  },
+  {
+    id: 'mushroom_shiitake',
+    name: 'Shiitake Mushroom',
+    category: 'Food',
+    maxStack: 32,
+    iconKey: 'mushroom_shiitake',
+    handStyle: 'held_item',
+    food: { healAmount: 7, hungerAmount: 13 }
+  },
+  {
+    id: 'mushroom_lions_mane',
+    name: "Lion's Mane Mushroom",
+    category: 'Food',
+    maxStack: 32,
+    iconKey: 'mushroom_lions_mane',
+    handStyle: 'held_item',
+    food: { healAmount: 14, hungerAmount: 22 }
   }
 ];
 
@@ -228,5 +273,10 @@ export const RAW_TO_COOKED_MEAT: Readonly<Record<string, string>> = {
   raw_crab: 'cooked_crab',
   grain_rice: 'steamed_rice_bowl',
   corn: 'roasted_corn',
-  potato: 'baked_potato'
+  potato: 'baked_potato',
+  flour: 'bread'
+};
+
+export const COOK_INPUT_COST_MAP: Readonly<Record<string, number>> = {
+  flour: 2
 };

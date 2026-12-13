@@ -105,6 +105,7 @@ export const BlueprintPlaceBuildSchema = z.object({
     'tribe_totem',
     'pole_banner',
     'wooden_wall',
+    'wooden_wall_1x1',
     'wall_gate',
     'campfire',
     'cooking_pot',
@@ -114,6 +115,9 @@ export const BlueprintPlaceBuildSchema = z.object({
     'hut_box',
     'windmill',
     'composter',
+    'water_wheel',
+    'well_water',
+    'haybale',
     'watchtower',
     'dock_hut',
     'pirate_boat'
@@ -147,7 +151,8 @@ export const CookMeatSchema = z.object({
     'raw_crab',
     'grain_rice',
     'corn',
-    'potato'
+    'potato',
+    'flour'
   ]),
   cookAll: z.boolean().optional()
 });
@@ -164,7 +169,7 @@ export const BlueprintRetrieveBoatSchema = z.object({
 
 export const BlueprintRotateEntitySchema = z.object({
   type: z.literal('BLUEPRINT_ROTATE_ENTITY'),
-  targetKind: z.enum(['wall', 'structure']),
+  targetKind: z.enum(['wall', 'structure', 'torch']),
   targetId: z.number().int().positive()
 });
 
@@ -312,7 +317,7 @@ export const FarmHarvestSchema = z.object({
 export const WindmillActionSchema = z.object({
   type: z.literal('WINDMILL_ACTION'),
   structureId: z.number().int().positive(),
-  action: z.enum(['load_2', 'load_all', 'collect'])
+  action: z.enum(['load_2', 'load_3', 'load_all', 'collect', 'collect_flour', 'set_mode_rice', 'set_mode_flour'])
 });
 
 export const ComposterConvertSchema = z.object({

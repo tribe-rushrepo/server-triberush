@@ -25,19 +25,20 @@ export const BUILDABLE_ITEMS: readonly Omit<ItemDefinition, 'netId'>[] = [
   },
   {
     id: 'torch',
-    name: 'Torch',
+    name: 'Long Torch',
     category: 'Build',
     maxStack: 32,
     iconKey: 'torch',
     handStyle: 'held_item',
-    lightRadius: 390,
+    lightRadius: 420,
     placeable: {
       kind: 'torch',
-      maxDistance: 145,
-      tilesW: 1,
-      tilesH: 1,
+      maxDistance: 165,
+      length: 64,
+      thickness: 14,
+      rotatable: true,
       requiresTotem: true,
-      lightRadius: 360
+      lightRadius: 410
     },
     recipe: {
       costs: [
@@ -60,11 +61,34 @@ export const BUILDABLE_ITEMS: readonly Omit<ItemDefinition, 'netId'>[] = [
       maxDistance: 175,
       length: 128,
       thickness: 16,
+      rotatable: true,
       maxHp: 2500,
       requiresTotem: true
     },
     recipe: {
       costs: [{ itemId: 'wood', count: 10 }],
+      outputCount: 1,
+      station: 'hand'
+    }
+  },
+  {
+    id: 'wooden_wall_1x1',
+    name: 'Wooden Wall (1x1)',
+    category: 'Build',
+    maxStack: 32,
+    iconKey: 'wooden_wall_1x1',
+    handStyle: 'held_item',
+    placeable: {
+      kind: 'wall',
+      maxDistance: 175,
+      length: 64,
+      thickness: 16,
+      rotatable: true,
+      maxHp: 1400,
+      requiresTotem: true
+    },
+    recipe: {
+      costs: [{ itemId: 'wood', count: 5 }],
       outputCount: 1,
       station: 'hand'
     }
@@ -242,6 +266,81 @@ export const BUILDABLE_ITEMS: readonly Omit<ItemDefinition, 'netId'>[] = [
         { itemId: 'stone', count: 8 },
         { itemId: 'rope', count: 4 }
       ],
+      outputCount: 1,
+      station: 'hand'
+    }
+  },
+  {
+    id: 'water_wheel',
+    name: 'Water Wheel',
+    category: 'Build',
+    maxStack: 1,
+    iconKey: 'water_wheel',
+    handStyle: 'held_item',
+    placeable: {
+      kind: 'water_wheel',
+      maxDistance: 220,
+      tilesW: 3,
+      tilesH: 3,
+      rotatable: true,
+      maxHp: 650,
+      requiresTotem: true
+    },
+    recipe: {
+      costs: [
+        { itemId: 'clay', count: 100 },
+        { itemId: 'stone', count: 100 },
+        { itemId: 'wood', count: 50 },
+        { itemId: 'rope', count: 20 }
+      ],
+      outputCount: 1,
+      station: 'hand'
+    }
+  },
+  {
+    id: 'well_water',
+    name: 'Well Water',
+    category: 'Build',
+    maxStack: 2,
+    iconKey: 'well_water',
+    handStyle: 'held_item',
+    placeable: {
+      kind: 'well_water',
+      maxDistance: 190,
+      tilesW: 2,
+      tilesH: 2,
+      rotatable: false,
+      maxHp: 480,
+      requiresTotem: true
+    },
+    recipe: {
+      costs: [
+        { itemId: 'stone', count: 50 },
+        { itemId: 'water_bucket', count: 3 },
+        { itemId: 'wood', count: 20 }
+      ],
+      outputCount: 1,
+      station: 'hand'
+    }
+  },
+  {
+    id: 'haybale',
+    name: 'Haybale',
+    category: 'Build',
+    maxStack: 16,
+    iconKey: 'haybale',
+    handStyle: 'held_item',
+    placeable: {
+      kind: 'haybale',
+      maxDistance: 165,
+      tilesW: 1,
+      tilesH: 1,
+      rotatable: false,
+      maxHp: 120,
+      requiresTotem: true
+    },
+    recipe: {
+      costs: [{ itemId: 'wheat', count: 16 }],
       outputCount: 1,
       station: 'hand'
     }

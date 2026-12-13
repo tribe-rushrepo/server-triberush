@@ -5,6 +5,7 @@ import {
   type AnimalKind,
   type ItemId,
   type WorldAnimalEntity,
+  type WorldFarmlandTile,
   type WorldGroundDrop
 } from '../../models/types.js';
 
@@ -228,6 +229,7 @@ export interface AnimalStepCallbacks {
     isSneakAttack: boolean
   ) => void;
   onCrowStealDrop: (crow: WorldAnimalEntity, drop: WorldGroundDrop) => boolean;
+  onCrowStealCrop?: (crow: WorldAnimalEntity, tile: WorldFarmlandTile, stolenItemId: ItemId) => boolean;
   onCrowDropStolenItem: (
     crow: WorldAnimalEntity,
     itemId: ItemId,

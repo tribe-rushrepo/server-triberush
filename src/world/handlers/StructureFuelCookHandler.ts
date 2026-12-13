@@ -1,5 +1,5 @@
 import { CONFIG } from '../../config/index.js';
-import { RAW_TO_COOKED_MEAT } from '../../data/items/food.js';
+import { COOK_INPUT_COST_MAP, RAW_TO_COOKED_MEAT } from '../../data/items/food.js';
 import { getItemDef } from '../../data/items/index.js';
 import type { InventorySlotItem, ItemId, WorldPlacedStructure } from '../../models/types.js';
 import type { WorldRoomContext } from './roomContext.js';
@@ -132,19 +132,26 @@ export function handleCookMeatCore(
     return { ok: false, error: 'Cooked meat definition missing.' };
   }
 
+  const costPerCraft = COOK_INPUT_COST_MAP[rawItemId] ?? 1;
   const availableRaw = ctx.countPlayerItem(player, rawItemId);
-  if (availableRaw < 1) {
-    return { ok: false, error: 'You do not have any of that raw meat in your inventory.' };
+  const maxCraftable = Math.floor(availableRaw / costPerCraft);
+  if (maxCraftable < 1) {
+    const rawDef = getItemDef(rawItemId);
+    return {
+      ok: false,
+      error: `Need at least ${costPerCraft} ${rawDef ? rawDef.name : rawItemId} to cook ${cookedDef.name}.`
+    };
   }
 
-  const targetCookCount = cookAll ? availableRaw : 1;
+  const targetCookCount = cookAll ? maxCraftable : 1;
+  const totalInputCost = targetCookCount * costPerCraft;
 
   // Simulate slot deduction + addition so full inventories never lose items
   const simSlots: Array<InventorySlotItem | null> = player.inventory
     .slice(0, player.unlockedSlots)
     .map((slot) => (slot ? { ...slot } : null));
 
-  let remDeduct = targetCookCount;
+  let remDeduct = totalInputCost;
   for (let i = simSlots.length - 1; i >= 0 && remDeduct > 0; i--) {
     const sl = simSlots[i];
     if (sl && sl.itemId === rawItemId) {
@@ -157,10 +164,10 @@ export function handleCookMeatCore(
 
   const leftover = ctx.addItemToSlots(simSlots, player.unlockedSlots, cookedItemId, targetCookCount);
   if (leftover > 0) {
-    return { ok: false, error: 'Not enough free inventory space for cooked meat.' };
+    return { ok: false, error: 'Not enough free inventory space for cooked food.' };
   }
 
-  ctx.deductPlayerItem(player, rawItemId, targetCookCount);
+  ctx.deductPlayerItem(player, rawItemId, totalInputCost);
   ctx.addItemToSlots(player.inventory, player.unlockedSlots, cookedItemId, targetCookCount);
   s.lastCookAt = now;
 

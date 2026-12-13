@@ -8,8 +8,9 @@ import { classifyArchipelagoPoint } from '../terrain/islandArchipelago.js';
 import { displacePlayersOverlappingBoat } from '../pirateBoatCollision.js';
 import { snapGridLine, snapTileCenter, type WorldRoomContext } from './roomContext.js';
 import { placePoleBannerCore } from './PoleBannerHandler.js';
-import { isBucketItem, isHoeItem, isPickaxeItem } from '../FarmingService.js';
+import { isBucketItem, isHoeItem, isPickaxeItem, isShovelItem } from '../FarmingService.js';
 import { getStructurePlacementSpec, isMultiTileStructureKind } from './StructurePlacementMeta.js';
+import { canStructureCoexistInsideBoxHut } from './BoxHutInteriorHelper.js';
 import {
   findActiveCollapseZoneForPlayer,
   getVaultBoatStatus,
@@ -77,6 +78,7 @@ export function handleUseOrPlaceItemCore(
     if (isHoeItem(slotItem.itemId)) return ctx.farmingService.handleTillWithHoe(ctx, player, rx, ry) as PlaceBuildableResult;
     if (isPickaxeItem(slotItem.itemId)) return ctx.farmingService.handleBreakSoilWithPickaxe(ctx, player, rx, ry) as PlaceBuildableResult;
     if (isBucketItem(slotItem.itemId)) return ctx.farmingService.handleUseBucket(ctx, player, rx, ry) as PlaceBuildableResult;
+    if (isShovelItem(slotItem.itemId)) return ctx.farmingService.handleDigWithShovel(ctx, player, rx, ry) as PlaceBuildableResult;
     if (slotItem.itemId === 'wheat_seeds' || slotItem.itemId === 'corn_seed' || slotItem.itemId === 'potato_seed') {
       return ctx.farmingService.handlePlantSeed(ctx, player, rx, ry) as PlaceBuildableResult;
     }
@@ -375,7 +377,7 @@ export function placeBuildableEntityCore(
     if (ctx.farmingService.hasFarmlandInRect(placeX, placeY, chestRadius, chestRadius)) {
       return { ok: false, error: 'Break Farmland Soil with a Pickaxe before building here.' };
     }
-    if (ctx.world.overlapsAnySolid(placeX, placeY, chestRadius + 4)) {
+    if (ctx.world.overlapsAnySolid(placeX, placeY, 21)) {
       return { ok: false, error: 'Blocked by obstacle.' };
     }
 
@@ -417,12 +419,13 @@ export function placeBuildableEntityCore(
     return { ok: true, action: 'chest_placed', chest };
   }
 
-  // 3. Placing a World Torch
+  // 3. Placing a Bird's-Eye Line-Placed Long Torch (snaps onto grid lines like a wall!)
   if (placeCfg.kind === 'torch') {
-    const placeX = snapTileCenter(rawX);
-    const placeY = snapTileCenter(rawY);
-    if (Math.hypot(placeX - player.x, placeY - player.y) > placeCfg.maxDistance + 36) {
-      return { ok: false, error: 'Place torch closer to your marble.' };
+    const torchOri: WallOrientation = orientation === 'v' ? 'v' : 'h';
+    const placeX = snapGridLine(rawX);
+    const placeY = snapGridLine(rawY);
+    if (Math.hypot(placeX - player.x, placeY - player.y) > placeCfg.maxDistance + 48) {
+      return { ok: false, error: 'Place Long Torch closer to your marble.' };
     }
     const torchClaim = ctx.totemService.findCoveringTribeClaimPoint(player.tribeId, placeX, placeY, 12, tribeClaims);
     if (!torchClaim) {
@@ -432,11 +435,14 @@ export function placeBuildableEntityCore(
     let ownedTorches = 0;
     for (const t of ctx.placedTorches.values()) {
       if (t.ownerId === player.id) ownedTorches += 1;
+      if ((t.orientation || 'h') === torchOri && t.x === placeX && t.y === placeY) {
+        return { ok: false, error: 'A Long Torch is already placed on this grid line.' };
+      }
     }
     if (ownedTorches >= CONFIG.MAX_TORCHES_PER_PLAYER) {
       return {
         ok: false,
-        error: `Maximum ${CONFIG.MAX_TORCHES_PER_PLAYER} active torches per survivor.`
+        error: `Maximum ${CONFIG.MAX_TORCHES_PER_PLAYER} active Long Torches per survivor.`
       };
     }
     if (ctx.placedTorches.size >= CONFIG.MAX_WORLD_TORCHES) {
@@ -450,6 +456,7 @@ export function placeBuildableEntityCore(
       id: ctx.nextTorchId(),
       x: placeX,
       y: placeY,
+      orientation: torchOri,
       ownerId: player.id,
       ownerTribeId: player.tribeId,
       createdAt: now
@@ -463,17 +470,13 @@ export function placeBuildableEntityCore(
     return { ok: true, action: 'torch_placed', torch };
   }
 
-  // 4. Placing a Wall
+  // 4. Placing a Wall (2-tile Wooden Wall or 1x1 Wooden Wall)
   if (placeCfg.kind === 'wall') {
-    const wallOri: WallOrientation =
-      orientation === 'h' || orientation === 'v'
-        ? orientation
-        : Math.abs(rawX - snapGridLine(rawX)) < Math.abs(rawY - snapGridLine(rawY))
-          ? 'v'
-          : 'h';
-    const placeX = snapGridLine(rawX);
-    const placeY = snapGridLine(rawY);
+    const wallOri: WallOrientation = orientation === 'v' ? 'v' : 'h';
     const length = placeCfg.length ?? CONFIG.WALL_LENGTH;
+    const is1x1Wall = length <= CONFIG.WALL_1X1_LENGTH + 4;
+    const placeX = is1x1Wall && wallOri === 'h' ? snapTileCenter(rawX) : snapGridLine(rawX);
+    const placeY = is1x1Wall && wallOri === 'v' ? snapTileCenter(rawY) : snapGridLine(rawY);
     const thickness = placeCfg.thickness ?? CONFIG.WALL_THICKNESS;
     const halfW = wallOri === 'h' ? length / 2 : thickness / 2;
     const halfH = wallOri === 'h' ? thickness / 2 : length / 2;
@@ -497,10 +500,11 @@ export function placeBuildableEntityCore(
     for (const w of ctx.placedWalls.values()) {
       if (w.ownerId === player.id) ownedWalls += 1;
       if (w.orientation === wallOri) {
-        if (wallOri === 'h' && w.y === placeY && Math.abs(w.x - placeX) < length - 2) {
+        const minGap = (w.length + length) / 2 - 2;
+        if (wallOri === 'h' && w.y === placeY && Math.abs(w.x - placeX) < minGap) {
           return { ok: false, error: 'A wall already spans this grid line.' };
         }
-        if (wallOri === 'v' && w.x === placeX && Math.abs(w.y - placeY) < length - 2) {
+        if (wallOri === 'v' && w.x === placeX && Math.abs(w.y - placeY) < minGap) {
           return { ok: false, error: 'A wall already spans this grid line.' };
         }
       }
@@ -593,6 +597,7 @@ export function placeBuildableEntityCore(
       const sHalfW = (s.tilesW * CONFIG.BUILD_GRID_SIZE) / 2;
       const sHalfH = (s.tilesH * CONFIG.BUILD_GRID_SIZE) / 2;
       if (Math.abs(placeX - s.x) < halfW + sHalfW - 4 && Math.abs(placeY - s.y) < halfH + sHalfH - 4) {
+        if (canStructureCoexistInsideBoxHut(sKind, placeX, placeY, halfW, halfH, s)) continue;
         return { ok: false, error: 'Overlaps another structure.' };
       }
     }
@@ -650,7 +655,7 @@ export function placeBuildableEntityCore(
       createdAt: now,
       lastDamagedAt: 0,
       ...(spec.isFuelBurner ? { litUntil: 0 } : {}),
-      ...(spec.isWindmill ? { millHopperWheat: 0, millOutputRice: 0, millNextBatchAt: 0 } : {}),
+      ...(spec.isWindmill ? { millHopperWheat: 0, millOutputRice: 0, millOutputFlour: 0, millMode: 'rice' as const, millNextBatchAt: 0 } : {}),
       ...(sKind === 'wall_gate' ? { gateOpen: false } : {})
     };
     ctx.placedStructures.set(structure.id, structure);
