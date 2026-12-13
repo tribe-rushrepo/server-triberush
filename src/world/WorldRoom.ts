@@ -650,7 +650,7 @@ export class WorldRoom {
     while (this.tickAccumulator >= CONFIG.DAY_CYCLE_TICKS) {
       this.tickAccumulator -= CONFIG.DAY_CYCLE_TICKS;
       this.dayNumber += 1;
-      this.spawnDailySeashells();
+      this.spawnDailySeashells(); this.farmingService.onNewDayDawn(this.ctx, this.dayNumber - 1, this.dayNumber, now);
     }
     const currCycle = this.getDayCycleSnapshot();
     if (currCycle.phase !== prevPhase || currCycle.dayNumber !== prevDay || now - this.lastDaySyncBroadcastAt >= 10000) {

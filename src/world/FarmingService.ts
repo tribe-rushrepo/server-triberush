@@ -11,8 +11,28 @@ import {
   handleToggleWallGateCore,
   handleWindmillActionCore
 } from './handlers/FarmingStationsHandler.js';
+import {
+  computeCropStageFromDays,
+  getCropGrowthDays,
+  getCropStageDurationMs,
+  getMsRemainingInCurrentDay,
+  isNearIrrigationBuilding,
+  isNearNaturalWater,
+  isWaterSourceAtPoint,
+  runStardewDawnRollover
+} from './handlers/FarmingGrowthHelper.js';
 import { snapTileCenter, type WorldRoomContext } from './handlers/roomContext.js';
 import { isStrictLandGrassPoint } from './terrain/islandArchipelago.js';
+
+export {
+  computeCropStageFromDays,
+  getCropGrowthDays,
+  getCropStageDurationMs,
+  getMsRemainingInCurrentDay,
+  isNearIrrigationBuilding,
+  isNearNaturalWater,
+  isWaterSourceAtPoint
+};
 
 export const WILD_GRASS_BUSH_KIND = 12 as const;
 
@@ -48,41 +68,6 @@ export function isShovelItem(itemId: string | null | undefined): boolean {
   return itemId === 'wooden_shovel' || itemId === 'stone_shovel';
 }
 
-export function getCropStageDurationMs(cropType: CropKind): number {
-  if (cropType === 'potato') return Math.round(CONFIG.POTATO_GROWTH_MS / 3);
-  if (cropType === 'corn') return Math.round(CONFIG.CORN_GROWTH_MS / 3);
-  return Math.round(CONFIG.WHEAT_GROWTH_MS / 3);
-}
-
-export function isNearIrrigationBuilding(ctx: WorldRoomContext, x: number, y: number): boolean {
-  for (const s of ctx.placedStructures.values()) {
-    if (s.kind === 'water_wheel' && Math.hypot(x - s.x, y - s.y) <= CONFIG.WATER_WHEEL_IRRIGATE_RADIUS) return true;
-    if (s.kind === 'well_water' && Math.hypot(x - s.x, y - s.y) <= CONFIG.WELL_IRRIGATE_RADIUS) return true;
-  }
-  return false;
-}
-
-export function isWaterSourceAtPoint(ctx: WorldRoomContext, x: number, y: number, pad = 28): boolean {
-  if (!isStrictLandGrassPoint(x, y, ctx.world.size, -0.02)) return true;
-  for (let i = 0; i < ctx.world.ponds.length; i++) {
-    const p = ctx.world.ponds[i];
-    if (Math.hypot(x - p.x, y - p.y) <= p.radius + pad) return true;
-  }
-  for (let i = 0; i < ctx.world.lakes.length; i++) {
-    const l = ctx.world.lakes[i];
-    if (Math.hypot(x - l.x, y - l.y) <= l.outerRadius + pad) return true;
-  }
-  for (const s of ctx.placedStructures.values()) {
-    if (s.kind === 'well_water' && Math.hypot(x - s.x, y - s.y) <= 64 + pad) return true;
-    if (s.kind === 'water_wheel' && Math.hypot(x - s.x, y - s.y) <= 86 + pad) return true;
-  }
-  return false;
-}
-
-export function isNearNaturalWater(ctx: WorldRoomContext, x: number, y: number): boolean {
-  return isWaterSourceAtPoint(ctx, x, y, CONFIG.SOIL_PASSIVE_WATER_RADIUS);
-}
-
 export class FarmingService {
   public readonly tiles: Map<string, WorldFarmlandTile> = new Map();
   private readonly randomSeedCooldownByKey: Map<string, number> = new Map();
@@ -116,6 +101,15 @@ export class FarmingService {
         cropType && typeof r.stage === 'number' && r.stage >= 0 && r.stage <= 3
           ? (Math.floor(r.stage) as 0 | 1 | 2 | 3)
           : null;
+      const reqDays = cropType ? getCropGrowthDays(cropType) : 1;
+      const fallbackDays =
+        stage === 3 ? reqDays : stage && stage > 0 ? Math.max(1, Math.floor((stage / 3) * reqDays)) : 0;
+      const daysGrown =
+        stage !== null
+          ? typeof r.daysGrown === 'number' && Number.isFinite(r.daysGrown)
+            ? Math.max(0, Math.floor(r.daysGrown))
+            : fallbackDays
+          : 0;
       this.tiles.set(key, {
         key,
         gx,
@@ -127,6 +121,8 @@ export class FarmingService {
         stageProgressMs: typeof r.stageProgressMs === 'number' && Number.isFinite(r.stageProgressMs)
           ? Math.max(0, r.stageProgressMs)
           : 0,
+        daysGrown,
+        wateredDay: typeof r.wateredDay === 'number' && Number.isFinite(r.wateredDay) ? Math.max(0, Math.floor(r.wateredDay)) : 0,
         wateredUntil: typeof r.wateredUntil === 'number' && Number.isFinite(r.wateredUntil)
           ? r.wateredUntil
           : 0,
@@ -310,6 +306,8 @@ export class FarmingService {
       cropType: null,
       stage: null,
       stageProgressMs: 0,
+      daysGrown: 0,
+      wateredDay: 0,
       wateredUntil: 0,
       createdAt: now
     };
@@ -441,8 +439,14 @@ export class FarmingService {
       return { ok: false, error: 'Wooden Bucket is empty. Scoop water at a pond, lake, or shoreline.' };
     }
     const now = Date.now();
-    if (now < tile.wateredUntil || isNearNaturalWater(ctx, gx, gy) || isNearIrrigationBuilding(ctx, gx, gy)) {
-      return { ok: false, error: 'This Farmland Soil is already hydrated.' };
+    const currentDay = ctx.getDayCycleSnapshot().dayNumber;
+    if (
+      tile.wateredDay === currentDay ||
+      now < tile.wateredUntil ||
+      isNearNaturalWater(ctx, gx, gy) ||
+      isNearIrrigationBuilding(ctx, gx, gy)
+    ) {
+      return { ok: false, error: 'This Farmland Soil is already hydrated for today.' };
     }
 
     const currentCharges = Math.max(
@@ -454,7 +458,8 @@ export class FarmingService {
     if (remaining <= 0) {
       held.itemId = 'wooden_bucket';
     }
-    tile.wateredUntil = now + CONFIG.SOIL_HYDRATION_DURATION_MS;
+    tile.wateredDay = currentDay;
+    tile.wateredUntil = now + getMsRemainingInCurrentDay(ctx);
 
     ctx.syncPlayerInventory(player);
     ctx.syncStandingBaseAutosave(tile.tribeId || player.id, now);
@@ -502,6 +507,7 @@ export class FarmingService {
 
     tile.cropType = cropKind;
     tile.stage = 0;
+    tile.daysGrown = 0;
     tile.stageProgressMs = 0;
 
     ctx.syncPlayerInventory(player);
@@ -563,6 +569,7 @@ export class FarmingService {
 
     tile.cropType = null;
     tile.stage = null;
+    tile.daysGrown = 0;
     tile.stageProgressMs = 0;
 
     this.grantItemOrDrop(ctx, player, info.cropItem, cropGain, gx, gy);
@@ -609,20 +616,23 @@ export class FarmingService {
     return handleToggleWallGateCore(ctx, playerId, structureId);
   }
 
+  public onNewDayDawn(
+    ctx: WorldRoomContext,
+    completedDay: number,
+    _newDay: number,
+    now = Date.now()
+  ): void {
+    runStardewDawnRollover(this.tiles, () => this.serializeAll(), ctx, completedDay, now);
+  }
+
   public step(ctx: WorldRoomContext, now: number): void {
-    const windmills: WorldPlacedStructure[] = [];
-    const waterWheels: WorldPlacedStructure[] = [];
-    const wells: WorldPlacedStructure[] = [];
     for (const s of ctx.placedStructures.values()) {
-      if (s.kind === 'water_wheel') { waterWheels.push(s); continue; }
-      if (s.kind === 'well_water') { wells.push(s); continue; }
       if (s.kind !== 'windmill') continue;
-      windmills.push(s);
       const hopper = s.millHopperWheat || 0;
       const mode = s.millMode === 'flour' ? 'flour' : 'rice';
       const costWheat = mode === 'flour' ? 3 : 2;
       const curOut = mode === 'flour' ? (s.millOutputFlour || 0) : (s.millOutputRice || 0);
-      const gainOut = mode === 'flour' ? 1 : 3;
+      const gainOut = 1; // 2 Wheat -> 1 Grain Rice, 3 Wheat -> 1 Wheat Flour
       if (hopper >= costWheat && curOut + gainOut <= CONFIG.WINDMILL_MAX_OUTPUT) {
         if (!s.millNextBatchAt) {
           s.millNextBatchAt = now + CONFIG.WINDMILL_BATCH_MS;
@@ -642,49 +652,6 @@ export class FarmingService {
         s.millNextBatchAt = 0;
       }
     }
-
-    if (this.lastGrowthTickAt === 0) { this.lastGrowthTickAt = now; return; }
-    const elapsedMs = now - this.lastGrowthTickAt;
-    if (elapsedMs < 1000) return;
     this.lastGrowthTickAt = now;
-
-    const dirtyKeys = new Set<string>();
-    for (const tile of this.tiles.values()) {
-      if (tile.stage === null || tile.stage >= 3 || !tile.cropType) continue;
-      let hydrated = now < tile.wateredUntil || isNearNaturalWater(ctx, tile.gx, tile.gy);
-      if (!hydrated) {
-        for (let i = 0; i < waterWheels.length; i++) {
-          if (Math.hypot(tile.gx - waterWheels[i].x, tile.gy - waterWheels[i].y) <= CONFIG.WATER_WHEEL_IRRIGATE_RADIUS) {
-            hydrated = true; break;
-          }
-        }
-      }
-      if (!hydrated) {
-        for (let i = 0; i < wells.length; i++) {
-          if (Math.hypot(tile.gx - wells[i].x, tile.gy - wells[i].y) <= CONFIG.WELL_IRRIGATE_RADIUS) {
-            hydrated = true; break;
-          }
-        }
-      }
-      if (!hydrated) continue; // Strict water requirement: dry soil NEVER grows!
-
-      let millMul = 1.0;
-      for (let i = 0; i < windmills.length; i++) {
-        if (Math.hypot(tile.gx - windmills[i].x, tile.gy - windmills[i].y) <= CONFIG.WINDMILL_AURA_RADIUS) {
-          millMul = 1.25; break;
-        }
-      }
-      tile.stageProgressMs += elapsedMs * millMul;
-      if (tile.stageProgressMs >= getCropStageDurationMs(tile.cropType)) {
-        tile.stageProgressMs = 0;
-        tile.stage = Math.min(3, tile.stage + 1) as 0 | 1 | 2 | 3;
-        dirtyKeys.add(tile.tribeId || tile.ownerId);
-        ctx.emitRosterEvent({ type: 'FARMLAND_UPDATED', tile });
-      }
-    }
-    if (dirtyKeys.size > 0) {
-      for (const k of dirtyKeys) ctx.syncStandingBaseAutosave(k, now);
-      ctx.markWorldStateDirty();
-    }
   }
 }

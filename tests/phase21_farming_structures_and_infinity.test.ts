@@ -171,7 +171,7 @@ test('Phase 21 Farming: Reach limits, bidirectional no-soil-on-structures, Picka
   assert.equal(ctx.farmingService.tiles.has(key), false);
 });
 
-test('Phase 21 Structures: Box Hut Home, Windmill (2 Wheat -> 3 Rice + Reach), Composter (Random -> Corn/Potato) & Cooking', () => {
+test('Phase 21 Structures: Box Hut Home, Windmill (2 Wheat -> 1 Rice + Reach), Composter (Random -> Corn/Potato) & Cooking', () => {
   const { room, ctx, join, clearX, clearY } = createFarmingHarness();
   const p = join({ id: 'builder-1', username: 'Miller', elo: 1200, isAdmin: false });
   p.x = clearX;
@@ -205,16 +205,16 @@ test('Phase 21 Structures: Box Hut Home, Windmill (2 Wheat -> 3 Rice + Reach), C
   p.y = mill.y + 320;
   assert.equal(room.handleWindmillAction(p.id, mill.id, 'load_2').ok, false);
 
-  // Within 185px reach -> load 2 wheat, step past batch duration, collect 3 Grain Rice!
+  // Within 185px reach -> load 2 wheat, step past batch duration, collect 1 Grain Rice!
   p.x = mill.x;
   p.y = mill.y + 120;
   assert.equal(room.handleWindmillAction(p.id, mill.id, 'load_2').ok, true);
   assert.equal(mill.millHopperWheat, 2);
   ctx.farmingService.step(ctx, (mill.millNextBatchAt || Date.now()) + 100);
   assert.equal(mill.millHopperWheat, 0);
-  assert.equal(mill.millOutputRice, 3);
+  assert.equal(mill.millOutputRice, 1);
   assert.equal(room.handleWindmillAction(p.id, mill.id, 'collect').ok, true);
-  assert.equal(ctx.countPlayerItem(p, 'grain_rice'), 3);
+  assert.equal(ctx.countPlayerItem(p, 'grain_rice'), 1);
 
   // Place 1x1 Oak Composter & verify 155px reach + Random Seed -> Corn Seed & Potato Seed!
   p.x = clearX;

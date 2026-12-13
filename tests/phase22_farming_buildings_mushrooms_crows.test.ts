@@ -78,14 +78,15 @@ test('Phase 22 Farming: 64-tile cap, strict water-only 1d/3d growth, Water Wheel
   const wTile = ctx.farmingService.tiles.get(farmlandKey(t1x, t1y))!;
   const pTile = ctx.farmingService.tiles.get(farmlandKey(t2x, t2y))!;
 
-  // DRY tiles MUST NOT grow at all!
+  // DRY tiles MUST NOT grow at all — neither during step ticks nor across a Dawn rollover!
   const baseNow = Date.now();
   ctx.farmingService.step(ctx, baseNow);
   ctx.farmingService.step(ctx, baseNow + 600_000);
+  ctx.farmingService.onNewDayDawn(ctx, 1, 2, baseNow + 1_200_000);
   assert.equal(wTile.stage, 0);
-  assert.equal(wTile.stageProgressMs, 0);
+  assert.equal(wTile.daysGrown || 0, 0);
   assert.equal(pTile.stage, 0);
-  assert.equal(pTile.stageProgressMs, 0);
+  assert.equal(pTile.daysGrown || 0, 0);
 
   // Water Wheel recipe check (100 clay, 100 stone, 50 wood, 20 rope) + Well Water (50 stone, 3 water_bucket, 20 wood)
   const wwDef = getItemDef('water_wheel')!;
@@ -102,13 +103,17 @@ test('Phase 22 Farming: 64-tile cap, strict water-only 1d/3d growth, Water Wheel
     { itemId: 'wood', count: 20 }
   ]);
 
-  // Place Well Water nearby -> hydrates both tiles AND refills empty Wooden Bucket!
+  // Place Well Water nearby -> hydrates both tiles, refills empty Wooden Bucket, AND supports 4-way rotation!
   chief.x = clearX;
   chief.y = clearY - 128;
   chief.inventory[3] = { itemId: 'well_water', count: 1 };
   chief.activeSlot = 3;
-  const wellRes = room.handleUseOrPlaceItem(chief.id, snapGridLine(clearX + 64), snapGridLine(clearY - 192));
+  const wellRes = room.handleUseOrPlaceItem(chief.id, snapGridLine(clearX + 64), snapGridLine(clearY - 192), undefined, 1);
   assert.equal(wellRes.ok, true, wellRes.error);
+  assert.equal(wellRes.structure?.rotationQuarter, 1);
+  chief.inventory[5] = { itemId: 'blueprint', count: 1 };
+  assert.equal(room.handleBlueprintRotateEntity(chief.id, 'structure', wellRes.structure!.id).ok, true);
+  assert.equal(wellRes.structure?.rotationQuarter, 2);
 
   chief.inventory[4] = { itemId: 'wooden_bucket', count: 1 };
   chief.activeSlot = 4;
@@ -116,24 +121,35 @@ test('Phase 22 Farming: 64-tile cap, strict water-only 1d/3d growth, Water Wheel
   assert.equal(refillRes.ok, true);
   assert.equal(chief.inventory[4]?.itemId, 'water_bucket');
 
-  // Hydrated: after 400s (1/3 day), Wheat advances to stage 1, Potato still stage 0 (needs 1,200s/stage!)
-  ctx.farmingService.step(ctx, baseNow + 600_000 + 405_000);
-  assert.equal(wTile.stage, 1);
-  assert.equal(pTile.stage, 0);
-  assert.ok(pTile.stageProgressMs >= 400_000);
+  // Stardew-style Synchronized Dawn Growth:
+  // Day 2 -> Day 3 (1 watered day): Wheat (n=1d) reaches Stage 3 Ripe; Potato (n=3d) reaches Stage 1 (1/3 days)!
+  ctx.farmingService.onNewDayDawn(ctx, 2, 3, baseNow + 2_400_000);
+  assert.equal(wTile.stage, 3);
+  assert.equal(wTile.daysGrown, 1);
+  assert.equal(pTile.stage, 1);
+  assert.equal(pTile.daysGrown, 1);
+
+  // Day 3 -> Day 4 (2nd watered day): Potato reaches Stage 2; Day 4 -> Day 5 (3rd watered day): Potato Stage 3 Ripe!
+  ctx.farmingService.onNewDayDawn(ctx, 3, 4, baseNow + 3_600_000);
+  assert.equal(pTile.stage, 2);
+  assert.equal(pTile.daysGrown, 2);
+  ctx.farmingService.onNewDayDawn(ctx, 4, 5, baseNow + 4_800_000);
+  assert.equal(pTile.stage, 3);
+  assert.equal(pTile.daysGrown, 3);
 
   // Blueprint autosave MUST store farmland + crops!
   const savedSlot = room.blueprintService.getSlot(chief.tribeId!);
   assert.ok(savedSlot && Array.isArray(savedSlot.farmland) && savedSlot.farmland.length === 2);
 
-  // Full cold-restart persistence round-trip MUST preserve hoed soil + planted crops!
+  // Full cold-restart persistence round-trip MUST preserve hoed soil + planted crops + daysGrown!
   const row = serializeWorldRoom(room, 'asia', Date.now());
   const room2 = new WorldRoom(20261214, null);
   hydrateWorldRoomFromRow(room2, row, Date.now());
   assert.equal(room2.farmingService.tiles.size, 2);
   assert.equal(room2.farmingService.tiles.get(farmlandKey(t1x, t1y))?.cropType, 'wheat');
-  assert.equal(room2.farmingService.tiles.get(farmlandKey(t1x, t1y))?.stage, 1);
+  assert.equal(room2.farmingService.tiles.get(farmlandKey(t1x, t1y))?.stage, 3);
   assert.equal(room2.farmingService.tiles.get(farmlandKey(t2x, t2y))?.cropType, 'potato');
+  assert.equal(room2.farmingService.tiles.get(farmlandKey(t2x, t2y))?.daysGrown, 3);
 });
 
 test('Phase 22 Buildings: 3x3 Box Hut interior Chest/Composter/Haybale, Haybale Axe -> 16 Wheat, 1x1 Wall & Line Long Torch', () => {
@@ -158,8 +174,12 @@ test('Phase 22 Buildings: 3x3 Box Hut interior Chest/Composter/Haybale, Haybale 
   assert.equal(compInHut.ok, true, `Composter inside Box Hut failed: ${compInHut.error}`);
 
   chief.inventory[0] = { itemId: 'haybale', count: 1 };
-  const hayInHut = room.handleUseOrPlaceItem(chief.id, hut.x, hut.y);
+  const hayInHut = room.handleUseOrPlaceItem(chief.id, hut.x, hut.y, undefined, 1);
   assert.equal(hayInHut.ok, true, `Haybale inside Box Hut failed: ${hayInHut.error}`);
+  assert.equal(hayInHut.structure?.rotationQuarter, 1);
+  chief.inventory[1] = { itemId: 'blueprint', count: 1 };
+  assert.equal(room.handleBlueprintRotateEntity(chief.id, 'structure', hayInHut.structure!.id).ok, true);
+  assert.equal(hayInHut.structure?.rotationQuarter, 2);
 
   // 3. Large outdoor building (Windmill) MUST remain blocked inside Box Hut!
   chief.inventory[0] = { itemId: 'windmill', count: 1 };
@@ -371,4 +391,63 @@ test('Haybale removed from Blueprint, craftable in Inventory (16 Wheat <-> 1 Hay
   assert.equal(uncraftWheat.ok, true, uncraftWheat.error);
   assert.equal(ctx.countPlayerItem(chief, 'haybale'), 0);
   assert.equal(ctx.countPlayerItem(chief, 'wheat'), 16);
+});
+
+test('Stardew-style manual bucket watering: synchronized dawn growth, drying together, and dry-day pause', () => {
+  const { room, ctx, chief, clearX, clearY } = createHarness();
+  const aX = snapTileCenter(clearX + 64);
+  const aY = snapTileCenter(clearY);
+  const bX = snapTileCenter(clearX + 128);
+  const bY = snapTileCenter(clearY);
+
+  chief.inventory[0] = { itemId: 'stone_hoe', count: 1 };
+  chief.activeSlot = 0;
+  chief.x = aX;
+  chief.y = aY;
+  assert.equal(room.handleUseOrPlaceItem(chief.id, aX, aY).ok, true);
+  chief.lastHoeAt = 0;
+  assert.equal(room.handleUseOrPlaceItem(chief.id, bX, bY).ok, true);
+
+  chief.inventory[1] = { itemId: 'wheat_seeds', count: 1 };
+  chief.activeSlot = 1;
+  assert.equal(room.handleUseOrPlaceItem(chief.id, aX, aY).ok, true);
+  chief.inventory[2] = { itemId: 'potato_seed', count: 1 };
+  chief.activeSlot = 2;
+  assert.equal(room.handleUseOrPlaceItem(chief.id, bX, bY).ok, true);
+
+  // Manually water BOTH tiles on Day 1 with Water Bucket
+  chief.inventory[3] = { itemId: 'water_bucket', count: 1 };
+  chief.waterBucketCharges = 6;
+  chief.activeSlot = 3;
+  assert.equal(room.handleUseOrPlaceItem(chief.id, aX, aY).ok, true);
+  assert.equal(room.handleUseOrPlaceItem(chief.id, bX, bY).ok, true);
+
+  const tA = ctx.farmingService.tiles.get(farmlandKey(aX, aY))!;
+  const tB = ctx.farmingService.tiles.get(farmlandKey(bX, bY))!;
+  assert.equal(tA.wateredDay, 1);
+  assert.equal(tB.wateredDay, 1);
+
+  // Day 1 -> Day 2 Dawn: BOTH grow together (Wheat n=1d -> Stage 3 Ripe; Potato n=3d -> Stage 1) AND both dry together!
+  ctx.farmingService.onNewDayDawn(ctx, 1, 2);
+  assert.equal(tA.stage, 3);
+  assert.equal(tB.stage, 1);
+  assert.equal(tB.daysGrown, 1);
+  assert.equal(tA.wateredDay, 0);
+  assert.equal(tB.wateredDay, 0);
+  assert.equal(tB.wateredUntil, 0);
+
+  // Day 2 -> Day 3 Dawn WITHOUT watering Potato: Potato stays paused at Stage 1 (daysGrown = 1)
+  ctx.farmingService.onNewDayDawn(ctx, 2, 3);
+  assert.equal(tB.stage, 1);
+  assert.equal(tB.daysGrown, 1);
+
+  // Water Potato on Day 3 & Day 4 -> guaranteed Stage 2 then Stage 3 Ripe!
+  tB.wateredDay = 3;
+  ctx.farmingService.onNewDayDawn(ctx, 3, 4);
+  assert.equal(tB.stage, 2);
+  assert.equal(tB.daysGrown, 2);
+  tB.wateredDay = 4;
+  ctx.farmingService.onNewDayDawn(ctx, 4, 5);
+  assert.equal(tB.stage, 3);
+  assert.equal(tB.daysGrown, 3);
 });

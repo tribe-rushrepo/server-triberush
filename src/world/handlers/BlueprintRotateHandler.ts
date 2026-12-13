@@ -45,7 +45,9 @@ export function handleBlueprintRotateEntityCore(
       s.kind !== 'wall_gate' &&
       s.kind !== 'hut_box' &&
       s.kind !== 'windmill' &&
-      s.kind !== 'water_wheel'
+      s.kind !== 'water_wheel' &&
+      s.kind !== 'well_water' &&
+      s.kind !== 'haybale'
     ) {
       return { ok: false, error: 'This structure cannot be rotated.' };
     }

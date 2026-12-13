@@ -109,7 +109,7 @@ export function getStructurePlacementSpec(kind: StructureKind): StructurePlaceme
       return {
         tilesW: 2,
         tilesH: 2,
-        rotatable: false,
+        rotatable: true,
         perPlayerCap: CONFIG.MAX_WELLS_PER_PLAYER,
         worldCap: CONFIG.MAX_WORLD_WELLS,
         maxHp: CONFIG.WELL_WATER_MAX_HP,
@@ -119,7 +119,7 @@ export function getStructurePlacementSpec(kind: StructureKind): StructurePlaceme
       return {
         tilesW: 1,
         tilesH: 1,
-        rotatable: false,
+        rotatable: true,
         perPlayerCap: CONFIG.MAX_HAYBALES_PER_PLAYER,
         worldCap: CONFIG.MAX_WORLD_HAYBALES,
         maxHp: CONFIG.HAYBALE_MAX_HP,

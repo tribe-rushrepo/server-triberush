@@ -309,7 +309,7 @@ export const BUILDABLE_ITEMS: readonly Omit<ItemDefinition, 'netId'>[] = [
       maxDistance: 190,
       tilesW: 2,
       tilesH: 2,
-      rotatable: false,
+      rotatable: true,
       maxHp: 480,
       requiresTotem: true
     },
@@ -335,7 +335,7 @@ export const BUILDABLE_ITEMS: readonly Omit<ItemDefinition, 'netId'>[] = [
       maxDistance: 165,
       tilesW: 1,
       tilesH: 1,
-      rotatable: false,
+      rotatable: true,
       maxHp: 120,
       requiresTotem: true
     },

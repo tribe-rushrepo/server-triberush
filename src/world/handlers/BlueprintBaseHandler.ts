@@ -315,6 +315,8 @@ export function handleLoadBlueprintBuildCore(
         cropType: stage !== null ? cropType : null,
         stage,
         stageProgressMs: typeof f.stageProgressMs === 'number' && f.stageProgressMs > 0 ? f.stageProgressMs : 0,
+        daysGrown: typeof f.daysGrown === 'number' && f.daysGrown > 0 ? Math.floor(f.daysGrown) : 0,
+        wateredDay: wateredRem > 0 ? ctx.getDayCycleSnapshot().dayNumber : 0,
         wateredUntil: wateredRem > 0 ? now + wateredRem : 0,
         createdAt: now
       });

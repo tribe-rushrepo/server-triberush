@@ -657,6 +657,7 @@ export class BlueprintService {
               cropType: f.cropType,
               stage: f.stage,
               stageProgressMs: Math.max(0, Math.round(f.stageProgressMs || 0)),
+              ...(typeof f.daysGrown === 'number' && f.daysGrown > 0 ? { daysGrown: Math.floor(f.daysGrown) } : {}),
               wateredRemainingMs: Math.max(0, Math.round((f.wateredUntil || 0) - now))
             }))
           }

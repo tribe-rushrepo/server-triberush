@@ -44,6 +44,8 @@ export interface WorldFarmlandTile {
   cropType: CropKind | null;
   stage: 0 | 1 | 2 | 3 | null;
   stageProgressMs: number;
+  daysGrown?: number;
+  wateredDay?: number;
   wateredUntil: number;
   createdAt: number;
 }
@@ -461,6 +463,7 @@ export interface SavedBlueprintFarmlandItem {
   cropType?: CropKind | null;
   stage?: 0 | 1 | 2 | 3 | null;
   stageProgressMs?: number;
+  daysGrown?: number;
   wateredRemainingMs?: number;
 }
 
