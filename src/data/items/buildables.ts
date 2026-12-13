@@ -326,7 +326,7 @@ export const BUILDABLE_ITEMS: readonly Omit<ItemDefinition, 'netId'>[] = [
   {
     id: 'haybale',
     name: 'Haybale',
-    category: 'Build',
+    category: 'Resources',
     maxStack: 16,
     iconKey: 'haybale',
     handStyle: 'held_item',

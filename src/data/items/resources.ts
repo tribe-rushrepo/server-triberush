@@ -137,7 +137,12 @@ export const RESOURCE_ITEMS: readonly Omit<ItemDefinition, 'netId'>[] = [
     category: 'Resources',
     maxStack: 32,
     iconKey: 'wheat',
-    handStyle: 'held_item'
+    handStyle: 'held_item',
+    recipe: {
+      costs: [{ itemId: 'haybale', count: 1 }],
+      outputCount: 16,
+      station: 'hand'
+    }
   },
   {
     id: 'flour',

@@ -1,6 +1,6 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { CONFIG } from '../config/index.js';
-import { getItemDef } from '../data/items/index.js';
+import { getItemDef, isBlueprintOnlyPlaceable } from '../data/items/index.js';
 import type {
   BlueprintStoredBuilds,
   InventorySlotItem,
@@ -163,7 +163,7 @@ export function encodeCompactInventory(
     if (!slot || slot.count <= 0) continue;
     if (slot.itemId === 'tribe_totem') continue;
     const def = getItemDef(slot.itemId);
-    if (!def || def.placeable) continue;
+    if (!def || isBlueprintOnlyPlaceable(def)) continue;
     const clampedCount = Math.min(def.maxStack, Math.floor(slot.count));
     if (clampedCount <= 0) continue;
     tuples.push([i, def.id, clampedCount]);

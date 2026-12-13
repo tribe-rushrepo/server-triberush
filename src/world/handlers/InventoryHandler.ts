@@ -3,6 +3,7 @@ import {
   RECIPE_BY_ID,
   getItemDef,
   getMaxStack,
+  isBlueprintOnlyPlaceable,
   isNonStackableItem
 } from '../../data/items/index.js';
 import type {
@@ -255,7 +256,7 @@ export function handlePickupOrHarvestCore(
     if (dist > CONFIG.PICKUP_RADIUS) continue;
 
     const dropDef = getItemDef(drop.itemId);
-    if (dropDef?.placeable) {
+    if (isBlueprintOnlyPlaceable(dropDef)) {
       ctx.groundDrops.delete(drop.id);
       if (dropDef.id !== 'tribe_totem') {
         ctx.blueprintService.addStoredBuild(player.tribeId || player.id, dropDef.id, drop.count);
@@ -386,7 +387,7 @@ export function handleDropHeldItemCore(
 
   const slotItem = slotArr[targetSlot];
   if (!slotItem) return { ok: false };
-  if (getItemDef(slotItem.itemId)?.placeable) {
+  if (isBlueprintOnlyPlaceable(getItemDef(slotItem.itemId))) {
     slotArr[targetSlot] = null;
     if (slotItem.itemId !== 'tribe_totem') {
       ctx.blueprintService.addStoredBuild(player.tribeId || player.id, slotItem.itemId, slotItem.count);
@@ -485,7 +486,7 @@ export function handleMoveSlotCore(
   const dstArr = toSource === 'inventory' ? player.inventory : chest!.slots;
   const srcItem = srcArr[fromSlot];
   if (!srcItem) return { ok: false, error: 'Source slot is empty.' };
-  if (getItemDef(srcItem.itemId)?.placeable) {
+  if (isBlueprintOnlyPlaceable(getItemDef(srcItem.itemId))) {
     srcArr[fromSlot] = null;
     if (srcItem.itemId !== 'tribe_totem') {
       ctx.blueprintService.addStoredBuild(player.tribeId || player.id, srcItem.itemId, srcItem.count);
@@ -542,7 +543,7 @@ export function handleCraftItemCore(
 
   const itemDef = RECIPE_BY_ID.get(recipeItemId);
   if (!itemDef || !itemDef.recipe) return { ok: false, error: 'Unknown crafting recipe.' };
-  if (itemDef.placeable) {
+  if (isBlueprintOnlyPlaceable(itemDef)) {
     return { ok: false, error: 'Craft a Base Blueprint and hold it to build structures.' };
   }
   const recipe = itemDef.recipe;

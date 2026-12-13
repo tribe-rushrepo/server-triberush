@@ -1,5 +1,5 @@
 import { CONFIG } from '../../config/index.js';
-import { getItemDef } from '../../data/items/index.js';
+import { getItemDef, isBlueprintOnlyPlaceable } from '../../data/items/index.js';
 import type {
   BlueprintTargetKind,
   ItemId,
@@ -46,7 +46,7 @@ export function handleBlueprintPlaceBuildCore(
     return { ok: false, error: 'Hold a Base Blueprint to build structures.' };
   }
   const itemDef = getItemDef(itemId);
-  if (!itemDef || !itemDef.placeable) {
+  if (!itemDef || !isBlueprintOnlyPlaceable(itemDef)) {
     return { ok: false, error: 'Invalid buildable item.' };
   }
 
@@ -317,6 +317,19 @@ export function handleBlueprintRemoveEntityCore(
   if (!mappedItemId) return { ok: false, error: 'Unsupported build type.' };
 
   const vaultKey = player.tribeId || player.id;
+  if (mappedItemId === 'haybale') {
+    const rem = ctx.addItemToSlots(player.inventory, player.unlockedSlots, 'haybale', 1);
+    if (rem > 0) ctx.spawnGroundDrop('haybale', rem, entityX, entityY);
+    ctx.syncStandingBaseAutosave(vaultKey);
+    ctx.syncPlayerInventory(player);
+    ctx.emitPlayerEvent(player.id, {
+      type: 'ACTION_NOTICE',
+      message: 'Picked up Haybale',
+      x: Math.round(entityX),
+      y: Math.round(entityY)
+    });
+    return { ok: true, storedItemId: mappedItemId, storedCount: 1 };
+  }
   const nextCount = ctx.blueprintService.addStoredBuild(vaultKey, mappedItemId, 1);
   ctx.syncStandingBaseAutosave(vaultKey);
   if (player.tribeId) {

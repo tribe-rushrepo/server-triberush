@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { CONFIG } from '../src/config/index.js';
 import { getItemDef } from '../src/data/items/index.js';
+import { encodeCompactInventory } from '../src/services/PlayerSaveService.js';
 import { hydrateWorldRoomFromRow, serializeWorldRoom } from '../src/services/WorldPersistenceService.js';
 import { WorldRoom } from '../src/world/WorldRoom.js';
 import { farmlandKey } from '../src/world/FarmingService.js';
@@ -342,4 +343,31 @@ test('Chest display sign: tribe member sets/clears sign, outsider blocked, persi
   const clearRes = room.handleSetChestSign(chief.id, chest.id, null);
   assert.equal(clearRes.ok, true, clearRes.error);
   assert.equal(chest.signItemId, null);
+});
+
+test('Haybale removed from Blueprint, craftable in Inventory (16 Wheat <-> 1 Haybale) & persisted in player saves', () => {
+  const { room, ctx, chief, clearX, clearY } = createHarness();
+  chief.inventory = Array(32).fill(null);
+  chief.inventory[0] = { itemId: 'wheat', count: 16 };
+  chief.inventory[1] = { itemId: 'blueprint', count: 1 };
+
+  // Blueprint placement of haybale is blocked now that Haybale lives in Inventory
+  const bpTry = room.handleBlueprintPlaceBuild(chief.id, 'haybale', clearX, clearY);
+  assert.equal(bpTry.ok, false);
+
+  // Craft 16 Wheat -> 1 Haybale in Inventory
+  const craftBale = room.handleCraftItem(chief.id, 'haybale');
+  assert.equal(craftBale.ok, true, craftBale.error);
+  assert.equal(ctx.countPlayerItem(chief, 'wheat'), 0);
+  assert.equal(ctx.countPlayerItem(chief, 'haybale'), 1);
+
+  // Compact player inventory save preserves Haybale
+  const savedInv = encodeCompactInventory(chief.inventory, chief.unlockedSlots, chief.hasBackpack);
+  assert.ok(savedInv?.s.some(([, id, cnt]) => id === 'haybale' && cnt === 1));
+
+  // Uncraft 1 Haybale -> 16 Wheat back in Inventory
+  const uncraftWheat = room.handleCraftItem(chief.id, 'wheat');
+  assert.equal(uncraftWheat.ok, true, uncraftWheat.error);
+  assert.equal(ctx.countPlayerItem(chief, 'haybale'), 0);
+  assert.equal(ctx.countPlayerItem(chief, 'wheat'), 16);
 });

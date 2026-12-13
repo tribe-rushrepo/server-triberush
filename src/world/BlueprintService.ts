@@ -61,7 +61,6 @@ const ALLOWED_STORED_BUILD_IDS = new Set<string>([
   'composter',
   'water_wheel',
   'well_water',
-  'haybale',
   'watchtower',
   'dock_hut',
   'pirate_boat'

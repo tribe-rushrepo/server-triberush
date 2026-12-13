@@ -83,6 +83,13 @@ export function isNonStackableItem(itemId: string): boolean {
   return getMaxStack(itemId) <= 1;
 }
 
+/** True for structures that live strictly inside the Base Blueprint (Haybale is Inventory-craftable & holdable). */
+export function isBlueprintOnlyPlaceable(
+  def: ItemDefinition | undefined
+): def is ItemDefinition & { placeable: NonNullable<ItemDefinition['placeable']> } {
+  return Boolean(def?.placeable && def.id !== 'haybale');
+}
+
 let cachedClientCatalog: readonly ClientCatalogItem[] | null = null;
 
 export function getClientCatalogPayload(): readonly ClientCatalogItem[] {

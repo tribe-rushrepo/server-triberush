@@ -1,5 +1,5 @@
 import { CONFIG } from '../../config/index.js';
-import { getItemDef } from '../../data/items/index.js';
+import { getItemDef, isBlueprintOnlyPlaceable } from '../../data/items/index.js';
 import {
   MARBLE_PALETTE_ORDER,
   type ActiveWorldPlayer,
@@ -253,7 +253,7 @@ export function joinPlayerCore(
     const sl = player.inventory[idx];
     if (!sl) continue;
     const def = getItemDef(sl.itemId);
-    if (def?.placeable) {
+    if (isBlueprintOnlyPlaceable(def)) {
       if (def.id !== 'tribe_totem' && sl.count > 0) {
         ctx.blueprintService.addStoredBuild(vaultKeyOnJoin, def.id, sl.count);
       }
