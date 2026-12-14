@@ -297,4 +297,24 @@ test('Phase 21 Wall Gate: 2x2 placement flush between walls, Tribe-only open/clo
   assert.equal(gate.gateOpen, false);
   const reBlocked = ctx.world.resolvePlayerPosition(gx, gy + 4, CONFIG.PLAYER_RADIUS);
   assert.ok(Math.abs(reBlocked.y - gy) >= 25);
+
+  // Standing DEAD-CENTER in the open gate and closing MUST cleanly eject player outside collider + emit PLAYER_TELEPORTED!
+  const playerEvents: Array<{ pid: string; payload: Record<string, unknown> }> = [];
+  room.onSendPlayerEvent = (pid, payload) => {
+    playerEvents.push({ pid, payload });
+  };
+  assert.equal(room.handleToggleWallGate(chief.id, gate.id).ok, true);
+  assert.equal(gate.gateOpen, true);
+  chief.x = gx;
+  chief.y = gy;
+  chief.angle = Math.PI / 2;
+  const closeOnMid = room.handleToggleWallGate(chief.id, gate.id);
+  assert.equal(closeOnMid.ok, true);
+  assert.equal(gate.gateOpen, false);
+  assert.ok(
+    Math.abs(chief.y - gy) >= 11 + CONFIG.PLAYER_RADIUS + 4,
+    `Expected chief ejected clear of closed gate, got y=${chief.y} vs gy=${gy}`
+  );
+  const tpEvt = playerEvents.find((e) => e.pid === chief.id && e.payload.type === 'PLAYER_TELEPORTED');
+  assert.ok(tpEvt, 'Expected PLAYER_TELEPORTED snap emitted to ejected player');
 });

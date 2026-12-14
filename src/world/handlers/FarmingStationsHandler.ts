@@ -193,6 +193,65 @@ export function handleComposterConvertCore(
   return { ok: true, converted: want };
 }
 
+function isCircleOverlappingClosedGate(
+  x: number,
+  y: number,
+  radius: number,
+  gx: number,
+  gy: number,
+  halfW: number,
+  halfH: number
+): boolean {
+  const cx = Math.max(gx - halfW, Math.min(x, gx + halfW));
+  const cy = Math.max(gy - halfH, Math.min(y, gy + halfH));
+  const dx = x - cx;
+  const dy = y - cy;
+  const minR = radius + 1.5;
+  return dx * dx + dy * dy < minR * minR;
+}
+
+function findGateCloseEjectionPos(
+  ctx: WorldRoomContext,
+  s: WorldPlacedStructure,
+  px: number,
+  py: number,
+  facingAngle: number,
+  radius: number,
+  isV: boolean,
+  halfW: number,
+  halfH: number
+): { x: number; y: number } | null {
+  const perpDelta = isV ? px - s.x : py - s.y;
+  const facingComp = isV ? Math.cos(facingAngle) : Math.sin(facingAngle);
+  const firstSign =
+    Math.abs(perpDelta) > 2
+      ? perpDelta >= 0
+        ? 1
+        : -1
+      : Math.abs(facingComp) > 0.1
+        ? facingComp >= 0
+          ? 1
+          : -1
+        : 1;
+  const safeDist = 11 + radius + 8;
+  const lateralOffsets = [0, 18, -18, 36, -36];
+  for (const sign of [firstSign, -firstSign]) {
+    for (let i = 0; i < lateralOffsets.length; i++) {
+      const lat = lateralOffsets[i];
+      const candX = isV ? s.x + sign * safeDist : px + lat;
+      const candY = isV ? py + lat : s.y + sign * safeDist;
+      const res = ctx.world.resolvePlayerPosition(candX, candY, radius);
+      if (
+        !isCircleOverlappingClosedGate(res.x, res.y, radius, s.x, s.y, halfW, halfH) &&
+        Math.hypot(res.x - candX, res.y - candY) < 28
+      ) {
+        return res;
+      }
+    }
+  }
+  return null;
+}
+
 export function handleToggleWallGateCore(
   ctx: WorldRoomContext,
   playerId: string,
@@ -214,9 +273,62 @@ export function handleToggleWallGateCore(
     return { ok: false, error: 'This Wall Gate belongs to another survivor.' };
   }
 
-  s.gateOpen = !s.gateOpen;
+  const nextOpen = !s.gateOpen;
+  s.gateOpen = nextOpen;
   ctx.registerStructureColliders(s);
+
+  const ejectedPlayers: Array<{ id: string; x: number; y: number }> = [];
+  if (!nextOpen) {
+    const isV = ((s.rotationQuarter ?? 0) & 1) === 1;
+    const halfW = isV ? 11 : 64;
+    const halfH = isV ? 64 : 11;
+    const planned: Array<{ p: (typeof player); nx: number; ny: number }> = [];
+
+    for (const p of ctx.playersById.values()) {
+      if (p.isDead || p.aboardBoatId) continue;
+      if (!isCircleOverlappingClosedGate(p.x, p.y, CONFIG.PLAYER_RADIUS, s.x, s.y, halfW, halfH)) {
+        continue;
+      }
+      const exitPos = findGateCloseEjectionPos(
+        ctx, s, p.x, p.y, p.angle, CONFIG.PLAYER_RADIUS, isV, halfW, halfH
+      );
+      if (!exitPos) {
+        s.gateOpen = true;
+        ctx.registerStructureColliders(s);
+        return { ok: false, error: 'Step clear of the doorway to close this Wall Gate.' };
+      }
+      planned.push({ p, nx: exitPos.x, ny: exitPos.y });
+    }
+
+    for (let i = 0; i < planned.length; i++) {
+      const { p, nx, ny } = planned[i];
+      p.x = nx;
+      p.y = ny;
+      p.vx = 0;
+      p.vy = 0;
+      p.kbVx = 0;
+      p.kbVy = 0;
+      ejectedPlayers.push({ id: p.id, x: Math.round(nx), y: Math.round(ny) });
+    }
+
+    for (const npc of ctx.npcTribeService.npcsById.values()) {
+      if (npc.isDead) continue;
+      if (!isCircleOverlappingClosedGate(npc.x, npc.y, npc.radius, s.x, s.y, halfW, halfH)) continue;
+      const exitPos = findGateCloseEjectionPos(
+        ctx, s, npc.x, npc.y, npc.angle, npc.radius, isV, halfW, halfH
+      );
+      if (exitPos) {
+        npc.x = exitPos.x;
+        npc.y = exitPos.y;
+      }
+    }
+  }
+
   ctx.markWorldStateDirty();
   ctx.emitRosterEvent({ type: 'STRUCTURE_UPDATED', structure: s });
+  for (let i = 0; i < ejectedPlayers.length; i++) {
+    const ej = ejectedPlayers[i];
+    ctx.emitPlayerEvent(ej.id, { type: 'PLAYER_TELEPORTED', x: ej.x, y: ej.y });
+  }
   return { ok: true, gateOpen: s.gateOpen };
 }
