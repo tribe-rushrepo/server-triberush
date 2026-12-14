@@ -492,8 +492,8 @@ export const BUILDABLE_ITEMS: readonly Omit<ItemDefinition, 'netId'>[] = [
     handStyle: 'held_item',
     placeable: {
       kind: 'townhall',
-      maxDistance: 320,
-      tilesW: 6,
+      maxDistance: 340,
+      tilesW: 7,
       tilesH: 6,
       rotatable: true,
       maxHp: 3200,
@@ -501,10 +501,9 @@ export const BUILDABLE_ITEMS: readonly Omit<ItemDefinition, 'netId'>[] = [
     },
     recipe: {
       costs: [
-        { itemId: 'wood', count: 100 },
+        { itemId: 'wood', count: 150 },
         { itemId: 'stone', count: 100 },
-        { itemId: 'rope', count: 50 },
-        { itemId: 'coal', count: 20 }
+        { itemId: 'rope', count: 50 }
       ],
       outputCount: 1,
       station: 'hand'

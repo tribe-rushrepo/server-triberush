@@ -1,7 +1,7 @@
 import { CONFIG } from '../../config/index.js';
 import type { RotationQuarter, WallOrientation } from '../../models/types.js';
 import { getEffectiveStructureTiles, releaseSeatedPlayersOnBench } from './BenchAndFloorHandler.js';
-import type { WorldRoomContext } from './roomContext.js';
+import { snapGridLine, snapTileCenter, type WorldRoomContext } from './roomContext.js';
 
 export function handleBlueprintRotateEntityCore(
   ctx: WorldRoomContext,
@@ -54,22 +54,60 @@ export function handleBlueprintRotateEntityCore(
     ) {
       return { ok: false, error: 'This structure cannot be rotated.' };
     }
-    if (s.kind === 'wall_gate') {
-      ctx.world.removeBoxCollider('structure', s.id, s.x, s.y, 70, 70);
-      ctx.world.removeSolidCollider('structure', s.id, s.x, s.y, 72);
-    } else if (s.kind === 'hut_box') {
-      ctx.world.removeBoxHutColliders(s.id, s.x, s.y);
-    } else if (s.kind === 'townhall') {
-      ctx.world.removeBoxCollider('structure', s.id, s.x, s.y, 198, 198);
-    } else if (s.kind === 'bench_chair') {
-      ctx.world.removeBoxCollider('structure', s.id, s.x, s.y, 68, 68);
-      releaseSeatedPlayersOnBench(ctx, s.id);
-    }
-    s.rotationQuarter = ((s.rotationQuarter + 1) & 3) as RotationQuarter;
-    if (s.kind === 'bench_chair') {
-      const eff = getEffectiveStructureTiles(2, 1, s.rotationQuarter);
+    const nextRot = ((s.rotationQuarter + 1) & 3) as RotationQuarter;
+    if (s.kind === 'townhall') {
+      const eff = getEffectiveStructureTiles(7, 6, nextRot);
+      const nextX = eff.tilesW % 2 === 1 ? snapTileCenter(s.x) : snapGridLine(s.x);
+      const nextY = eff.tilesH % 2 === 1 ? snapTileCenter(s.y) : snapGridLine(s.y);
+      const halfW = (eff.tilesW * CONFIG.BUILD_GRID_SIZE) / 2;
+      const halfH = (eff.tilesH * CONFIG.BUILD_GRID_SIZE) / 2;
+      const thClaims = ctx.totemService.findClaimsForTribe(
+        s.tribeId ?? player.tribeId,
+        ctx.placedTotems.values()
+      );
+      if (
+        thClaims.length > 0 &&
+        !ctx.totemService.findCoveringTribeClaim(
+          s.tribeId ?? player.tribeId,
+          nextX,
+          nextY,
+          halfW - 2,
+          halfH - 2,
+          thClaims
+        )
+      ) {
+        return { ok: false, error: 'Rotated Townhall would extend outside Tribe territory.' };
+      }
+      ctx.world.removeBoxCollider('structure', s.id, s.x, s.y, 232, 232);
+      const blockedRot =
+        ctx.farmingService.hasFarmlandInRect(nextX, nextY, halfW - 4, halfH - 4) ||
+        ctx.world.overlapsWaterOrMud(nextX, nextY, Math.min(halfW, halfH) - 10) ||
+        ctx.world.overlapsAnySolid(nextX, nextY, Math.min(halfW, halfH) - 10);
+      if (blockedRot) {
+        ctx.registerStructureColliders(s);
+        return { ok: false, error: 'Not enough clear space to rotate Townhall here.' };
+      }
+      s.x = nextX;
+      s.y = nextY;
       s.tilesW = eff.tilesW;
       s.tilesH = eff.tilesH;
+      s.rotationQuarter = nextRot;
+    } else {
+      if (s.kind === 'wall_gate') {
+        ctx.world.removeBoxCollider('structure', s.id, s.x, s.y, 70, 70);
+        ctx.world.removeSolidCollider('structure', s.id, s.x, s.y, 72);
+      } else if (s.kind === 'hut_box') {
+        ctx.world.removeBoxHutColliders(s.id, s.x, s.y);
+      } else if (s.kind === 'bench_chair') {
+        ctx.world.removeBoxCollider('structure', s.id, s.x, s.y, 68, 68);
+        releaseSeatedPlayersOnBench(ctx, s.id);
+      }
+      s.rotationQuarter = nextRot;
+      if (s.kind === 'bench_chair') {
+        const eff = getEffectiveStructureTiles(2, 1, s.rotationQuarter);
+        s.tilesW = eff.tilesW;
+        s.tilesH = eff.tilesH;
+      }
     }
     ctx.registerStructureColliders(s);
     ctx.emitRosterEvent({ type: 'STRUCTURE_PLACED', structure: s });

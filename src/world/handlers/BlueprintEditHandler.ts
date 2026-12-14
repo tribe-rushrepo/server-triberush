@@ -487,8 +487,8 @@ export function handleBlueprintMoveEntityCore(
       (s.kind === 'watchtower' || s.kind === 'dock_hut' || s.kind === 'hut_box' || s.kind === 'townhall' || s.kind === 'bench_chair' || s.kind === 'windmill' || s.kind === 'wall_gate' || s.kind === 'water_wheel') && typeof rotationQuarter === 'number'
         ? ((Math.floor(rotationQuarter) & 3) as RotationQuarter)
         : s.rotationQuarter;
-    const baseTilesW = s.kind === 'bench_chair' ? 2 : s.tilesW;
-    const baseTilesH = s.kind === 'bench_chair' ? 1 : s.tilesH;
+    const baseTilesW = s.kind === 'bench_chair' ? 2 : s.kind === 'townhall' ? 7 : s.tilesW;
+    const baseTilesH = s.kind === 'bench_chair' ? 1 : s.kind === 'townhall' ? 6 : s.tilesH;
     const eff = getEffectiveStructureTiles(baseTilesW, baseTilesH, nextRot);
     const placeX = eff.tilesW % 2 === 1 ? snapTileCenter(targetX) : snapGridLine(targetX);
     const placeY = eff.tilesH % 2 === 1 ? snapTileCenter(targetY) : snapGridLine(targetY);
@@ -524,7 +524,7 @@ export function handleBlueprintMoveEntityCore(
     const prevY = s.y;
     if (s.kind === 'hut') ctx.world.removeHutColliders(s.id, prevX, prevY);
     else if (s.kind === 'hut_box') ctx.world.removeBoxHutColliders(s.id, prevX, prevY);
-    else if (s.kind === 'townhall') ctx.world.removeBoxCollider('structure', s.id, prevX, prevY, 198, 198);
+    else if (s.kind === 'townhall') ctx.world.removeBoxCollider('structure', s.id, prevX, prevY, 232, 232);
     else if (s.kind === 'bench_chair') { ctx.world.removeBoxCollider('structure', s.id, prevX, prevY, 68, 68); releaseSeatedPlayersOnBench(ctx, s.id); }
     else if (s.kind === 'windmill' || s.kind === 'water_wheel') ctx.world.removeSolidCollider('structure', s.id, prevX, prevY, 74);
     else if (s.kind === 'well_water') ctx.world.removeSolidCollider('structure', s.id, prevX, prevY, 44);

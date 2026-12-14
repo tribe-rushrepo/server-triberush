@@ -19,21 +19,29 @@ export function isIndoorAllowedInBoxHut(kind: StructureKind): boolean {
 }
 
 /**
- * Checks whether a small item/furniture box fits cleanly inside the playable square room of a
- * 3x3 Timber Box Hut (`hut_box`) OR 6x6 Grand Townhall (`townhall`).
+ * Checks whether a small item/furniture box fits cleanly inside the playable room of a
+ * 3x3 Timber Box Hut (`hut_box`) OR 7x6 Grand Townhall (`townhall`).
  */
 export function isRectInsideBoxHutInterior(
-  hut: Pick<WorldPlacedStructure, 'kind' | 'x' | 'y'>,
+  hut: Pick<WorldPlacedStructure, 'kind' | 'x' | 'y'> & { rotationQuarter?: RotationQuarter },
   px: number,
   py: number,
   halfW: number,
   halfH: number
 ): boolean {
   if (hut.kind !== 'hut_box' && hut.kind !== 'townhall') return false;
-  const innerLimit = hut.kind === 'townhall' ? 182 : 96;
+  if (hut.kind === 'townhall') {
+    const isV = ((hut.rotationQuarter ?? 0) & 1) === 1;
+    const limitX = isV ? 174 : 206;
+    const limitY = isV ? 206 : 174;
+    return (
+      Math.abs(px - hut.x) + halfW <= limitX &&
+      Math.abs(py - hut.y) + halfH <= limitY
+    );
+  }
   return (
-    Math.abs(px - hut.x) + halfW <= innerLimit &&
-    Math.abs(py - hut.y) + halfH <= innerLimit
+    Math.abs(px - hut.x) + halfW <= 96 &&
+    Math.abs(py - hut.y) + halfH <= 96
   );
 }
 
@@ -114,8 +122,9 @@ export function buildBoxHutWallColliders(
 }
 
 /**
- * Builds crisp 6x6 hollow perimeter wall BoxColliders for the Grand Townhall (384x384 outer,
- * open 352x352 grand hall interior with a wide 96px arched entrance on the rotated front side).
+ * Builds crisp 7x6 hollow perimeter wall BoxColliders for the Classic Grand Box Townhall
+ * (448x384 outer, open 408x344 grand hall interior with a 2-tile 120px double entrance
+ * centered across rows 3 & 4 on the +X gable end at rotation 0, rotating cleanly for 0..3).
  */
 export function buildTownhallWallColliders(
   structureId: number,
@@ -123,16 +132,14 @@ export function buildTownhallWallColliders(
   y: number,
   rotationQuarter: RotationQuarter = 0
 ): BoxCollider[] {
-  const wallCenter = 186;
-  const thickHalf = 6;
-  const fullHalf = 190;
-  // Local entrance side is +Y (South) at rotation 0, leaving 96px doorway (-48..+48)
+  const thickHalf = 8;
+  // Local entrance side is +X (East gable) at rotation 0, leaving 120px gap (-60..+60) across tiles 3 & 4
   const localBoxes: Array<{ lx: number; ly: number; hw: number; hh: number }> = [
-    { lx: 0, ly: -wallCenter, hw: fullHalf, hh: thickHalf },
-    { lx: -wallCenter, ly: 0, hw: thickHalf, hh: fullHalf },
-    { lx: wallCenter, ly: 0, hw: thickHalf, hh: fullHalf },
-    { lx: -119, ly: wallCenter, hw: 71, hh: thickHalf },
-    { lx: 119, ly: wallCenter, hw: 71, hh: thickHalf }
+    { lx: -212, ly: 0, hw: thickHalf, hh: 188 },
+    { lx: 0, ly: -180, hw: 220, hh: thickHalf },
+    { lx: 0, ly: 180, hw: 220, hh: thickHalf },
+    { lx: 212, ly: -124, hw: thickHalf, hh: 64 },
+    { lx: 212, ly: 124, hw: thickHalf, hh: 64 }
   ];
   const rot = (rotationQuarter & 3) as RotationQuarter;
   const out: BoxCollider[] = [];

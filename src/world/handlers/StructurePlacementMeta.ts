@@ -68,7 +68,7 @@ export function getStructurePlacementSpec(kind: StructureKind): StructurePlaceme
       };
     case 'townhall':
       return {
-        tilesW: 6,
+        tilesW: 7,
         tilesH: 6,
         rotatable: true,
         perPlayerCap: CONFIG.MAX_TOWNHALLS_PER_PLAYER,

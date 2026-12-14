@@ -354,8 +354,18 @@ export function placeBuildableEntityCore(
     return res.ok ? { ok: true, action: 'floor_tile_placed' } : { ok: false, error: res.error };
   }
 
-  // 2. Placing a Chest or Storage Barrel
+  // 2. Placing a Chest or Storage Barrel (capped at 20 per survivor)
   if (placeCfg.kind === 'chest') {
+    let ownedChests = 0;
+    for (const existingChest of ctx.placedChests.values()) {
+      if (existingChest.ownerId === player.id) ownedChests += 1;
+    }
+    if (ownedChests >= CONFIG.MAX_CHESTS_PER_PLAYER) {
+      return {
+        ok: false,
+        error: `Maximum ${CONFIG.MAX_CHESTS_PER_PLAYER} placed chests or barrels per survivor.`
+      };
+    }
     const placeX = snapTileCenter(rawX);
     const placeY = snapTileCenter(rawY);
     if (Math.hypot(placeX - player.x, placeY - player.y) > placeCfg.maxDistance + 36) {

@@ -114,37 +114,65 @@ test('Phase 23: Boosted bird feather drop rates & Mallard Duck now drops feather
   assert.ok(featherDrop && featherDrop.count >= 2 && featherDrop.count <= 4, `Duck must drop 2-4 feathers, got ${JSON.stringify(drops)}`);
 });
 
-test('Phase 23: 6x6 Townhall recipe, hollow walkable interior, indoor Storage Barrel (+30 slots & Sign) + Bench Chair sitting', () => {
+test('Phase 23: 7x6 Townhall recipe, hollow walkable interior with 3&4 doorway, rotation 7x6<->6x7, indoor Storage Barrel (+30 slots & Sign) + Bench Chair sitting', () => {
   const { room, ctx, chief, clearX, clearY } = createHarness();
 
-  // 1. Verify exact Townhall recipe (100 wood, 100 stone, 50 rope, 20 coal) & 6x6 footprint
+  // 1. Verify exact Townhall recipe (150 wood, 100 stone, 50 rope) & 7x6 footprint
   const thDef = getItemDef('townhall')!;
-  assert.equal(thDef.placeable?.tilesW, 6);
+  assert.equal(thDef.name, 'Townhall');
+  assert.equal(thDef.placeable?.tilesW, 7);
   assert.equal(thDef.placeable?.tilesH, 6);
   assert.deepEqual(thDef.recipe?.costs, [
-    { itemId: 'wood', count: 100 },
+    { itemId: 'wood', count: 150 },
     { itemId: 'stone', count: 100 },
-    { itemId: 'rope', count: 50 },
-    { itemId: 'coal', count: 20 }
+    { itemId: 'rope', count: 50 }
   ]);
 
-  // 2. Place 6x6 Townhall via Blueprint (using vault stock or direct materials)
+  // 2. Place 7x6 Townhall via Blueprint (7 odd -> tile center X, 6 even -> grid line Y)
   chief.inventory[0] = { itemId: 'blueprint', count: 1 };
   chief.inventory[1] = { itemId: 'wood', count: 64 };
   chief.inventory[2] = { itemId: 'wood', count: 64 };
-  chief.inventory[3] = { itemId: 'stone', count: 64 };
+  chief.inventory[3] = { itemId: 'wood', count: 32 };
   chief.inventory[4] = { itemId: 'stone', count: 64 };
-  chief.inventory[5] = { itemId: 'rope', count: 50 };
-  chief.inventory[6] = { itemId: 'coal', count: 20 };
+  chief.inventory[5] = { itemId: 'stone', count: 64 };
+  chief.inventory[6] = { itemId: 'rope', count: 50 };
   chief.activeSlot = 0;
 
-  const thX = snapGridLine(clearX);
+  const thX = snapTileCenter(clearX);
   const thY = snapGridLine(clearY);
   const thRes = room.handleBlueprintPlaceBuild(chief.id, 'townhall', thX, thY, undefined, 0);
   assert.equal(thRes.ok, true, thRes.error);
   const townhall = thRes.structure!;
   assert.equal(townhall.kind, 'townhall');
+  assert.equal(townhall.tilesW, 7);
+  assert.equal(townhall.tilesH, 6);
+
+  // Verify +X (East) entrance spans rows 3 & 4 (y = -60..+60) cleanly while outer East wings + West/North/South walls block
+  const isBlocked = (px: number, py: number) => {
+    const r = ctx.world.resolvePlayerPosition(px, py, 18);
+    return Math.hypot(r.x - px, r.y - py) > 1;
+  };
+  assert.equal(isBlocked(townhall.x + 212, townhall.y), false, 'East doorway center (rows 3 & 4) must be walkable');
+  assert.equal(isBlocked(townhall.x + 212, townhall.y - 32), false, 'East doorway row 3 must be walkable');
+  assert.equal(isBlocked(townhall.x + 212, townhall.y + 32), false, 'East doorway row 4 must be walkable');
+  assert.equal(isBlocked(townhall.x + 212, townhall.y - 120), true, 'East upper wall (rows 1 & 2) must block');
+  assert.equal(isBlocked(townhall.x + 212, townhall.y + 120), true, 'East lower wall (rows 5 & 6) must block');
+  assert.equal(isBlocked(townhall.x - 212, townhall.y), true, 'West rear wall must block');
+  assert.equal(isBlocked(townhall.x, townhall.y - 180), true, 'North wall must block');
+  assert.equal(isBlocked(townhall.x, townhall.y + 180), true, 'South wall must block');
+
+  // Verify Blueprint rotation flips 7x6 -> 6x7 (entrance now on South +Y across cols 3 & 4) and rotates back cleanly
+  chief.x = townhall.x;
+  chief.y = townhall.y;
+  const rotTh1 = room.handleBlueprintRotateEntity(chief.id, 'structure', townhall.id);
+  assert.equal(rotTh1.ok, true, rotTh1.error);
   assert.equal(townhall.tilesW, 6);
+  assert.equal(townhall.tilesH, 7);
+  assert.equal(isBlocked(townhall.x, townhall.y + 212), false, 'Rotated South doorway (cols 3 & 4) must be walkable');
+  assert.equal(isBlocked(townhall.x + 180, townhall.y), true, 'Rotated East side wall must block');
+  const rotThBack = room.handleBlueprintRotateEntity(chief.id, 'structure', townhall.id);
+  assert.equal(rotThBack.ok, true, rotThBack.error);
+  assert.equal(townhall.tilesW, 7);
   assert.equal(townhall.tilesH, 6);
 
   // Set Respawn Home inside Townhall
@@ -284,9 +312,10 @@ test('Phase 23: Connected Wooden Tile (2 wood) & Stone Tile (2 stone) uncapped p
   assert.equal(rmFloor.storedItemId, 'stone_tile');
   assert.equal(ctx.placedFloorTiles.size, 39);
 
-  // Verify ALL structures (chests/barrels, multi-tile stations) have NO placement cap!
-  for (let c = 0; c < 10; c++) {
-    const cx = snapTileCenter(clearX - 192 + (c % 5) * 64);
+  // Verify Chest & Storage Barrel combined limit is 20 per survivor (1 already placed on floor + 19 more = 20 allowed; 21st rejected)
+  assert.equal(CONFIG.MAX_CHESTS_PER_PLAYER, 20);
+  for (let c = 0; c < 19; c++) {
+    const cx = snapTileCenter(clearX - 256 + (c % 5) * 64);
     const cy = snapTileCenter(clearY + 64 + Math.floor(c / 5) * 64);
     chief.x = cx;
     chief.y = cy + 48;
@@ -294,13 +323,24 @@ test('Phase 23: Connected Wooden Tile (2 wood) & Stone Tile (2 stone) uncapped p
     chief.inventory[2] = { itemId: 'stone', count: 32 };
     chief.inventory[3] = { itemId: 'rope', count: 32 };
     const r = room.handleBlueprintPlaceBuild(chief.id, c % 2 === 0 ? 'wooden_chest' : 'storage_barrel', cx, cy);
-    assert.equal(r.ok, true, `Uncapped chest/barrel #${c} failed: ${r.error}`);
+    assert.equal(r.ok, true, `Chest/barrel #${c + 2} (within 20 cap) failed: ${r.error}`);
   }
-  assert.ok(ctx.placedChests.size >= 11, 'Expected > 6 chests/barrels placed with no cap');
+  assert.equal(ctx.placedChests.size, 20, 'Expected 20 chests/barrels placed');
+
+  // 21st chest/barrel must be cleanly rejected with Maximum 20 error
+  const cx21 = snapTileCenter(clearX + 128);
+  const cy21 = snapTileCenter(clearY + 64);
+  chief.x = cx21;
+  chief.y = cy21 + 48;
+  chief.inventory[1] = { itemId: 'wood', count: 32 };
+  chief.inventory[3] = { itemId: 'rope', count: 32 };
+  const overCap = room.handleBlueprintPlaceBuild(chief.id, 'storage_barrel', cx21, cy21);
+  assert.equal(overCap.ok, false, '21st chest/barrel must be rejected');
+  assert.match(overCap.error || '', /Maximum 20/i);
 
   for (let k = 0; k < 5; k++) {
     const cx = snapTileCenter(clearX - 192 + k * 64);
-    const cy = snapTileCenter(clearY + 256);
+    const cy = snapTileCenter(clearY + 384);
     chief.x = cx;
     chief.y = cy + 64;
     chief.inventory[1] = { itemId: 'wood', count: 32 };

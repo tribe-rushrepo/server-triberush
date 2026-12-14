@@ -31,7 +31,9 @@ export function checkPlayerShelterCore(
       nearCampfire = true;
     } else if (
       ((s.kind === 'hut' || s.kind === 'hut_box') && dSq <= hutRadSq) ||
-      (s.kind === 'townhall' && Math.abs(dx) <= 184 && Math.abs(dy) <= 184) ||
+      (s.kind === 'townhall' &&
+        Math.abs(dx) <= ((s.rotationQuarter & 1) === 1 ? 186 : 218) &&
+        Math.abs(dy) <= ((s.rotationQuarter & 1) === 1 ? 218 : 186)) ||
       (s.kind === 'dock_hut' && dSq <= 150 * 150)
     ) {
       insideHut = true;
@@ -50,7 +52,7 @@ export function registerStructureCollidersCore(
   } else if (s.kind === 'hut_box') {
     ctx.world.registerBoxHutColliders(s.id, s.x, s.y, s.rotationQuarter);
   } else if (s.kind === 'townhall') {
-    ctx.world.removeBoxCollider('structure', s.id, s.x, s.y, 198, 198);
+    ctx.world.removeBoxCollider('structure', s.id, s.x, s.y, 232, 232);
     const walls = buildTownhallWallColliders(s.id, s.x, s.y, s.rotationQuarter);
     for (let i = 0; i < walls.length; i++) ctx.world.addBoxCollider(walls[i]);
   } else if (s.kind === 'bench_chair') {
@@ -105,7 +107,7 @@ export function removeStructureEntityCore(
       if (p.homeHutId === s.id) p.homeHutId = null;
     }
   } else if (s.kind === 'townhall') {
-    ctx.world.removeBoxCollider('structure', s.id, s.x, s.y, 198, 198);
+    ctx.world.removeBoxCollider('structure', s.id, s.x, s.y, 232, 232);
     for (const p of ctx.playersById.values()) {
       if (p.homeHutId === s.id) p.homeHutId = null;
     }
@@ -385,7 +387,7 @@ export function handleSetHutHomeCore(
   if (s.ownerId !== player.id && (!player.tribeId || s.tribeId !== player.tribeId)) {
     return { ok: false, error: 'This building belongs to another Tribe.' };
   }
-  const reachLimit = s.kind === 'townhall' ? 280 : 210;
+  const reachLimit = s.kind === 'townhall' ? 320 : 210;
   if (Math.hypot(s.x - player.x, s.y - player.y) > reachLimit) {
     return { ok: false, error: 'Walk closer to set Respawn Home.' };
   }
