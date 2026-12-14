@@ -126,3 +126,13 @@ GRANT ALL ON TABLE public.triberush_admin_grants TO service_role;
 --
 -- Instant mid-session revoke:
 -- DELETE FROM public.triberush_admin_grants WHERE grant_key = 'limitless_gojo' AND player_id = 'PLAYER_UUID';
+--
+-- Example (Phase 25): Grant exclusive Admin Kitsune Mask cosmetic to ONE verified admin:
+-- INSERT INTO public.triberush_admin_grants (player_id, grant_key, granted_by)
+-- SELECT id, 'cosmetic_kitsune_mask', 'owner_sql'
+-- FROM public.triberush_profiles
+-- WHERE username = 'YOUR_ADMIN_USERNAME' AND is_admin = TRUE
+-- ON CONFLICT (player_id, grant_key) DO NOTHING;
+--
+-- Revoke Kitsune Mask:
+-- DELETE FROM public.triberush_admin_grants WHERE grant_key = 'cosmetic_kitsune_mask' AND player_id = 'PLAYER_UUID';

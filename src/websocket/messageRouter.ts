@@ -13,6 +13,11 @@ import {
   handleLimitlessRedFlashAsync,
   handleToggleLimitlessAsync
 } from '../world/handlers/AdminLimitlessHandler.js';
+import {
+  KITSUNE_MASK_GRANT_KEY,
+  getUnlockedAdminCosmetics,
+  isAdminOnlyCosmeticItem
+} from '../world/handlers/CosmeticSlotHandler.js';
 import { packetRateGuard } from './packetRateGuard.js';
 import type { ClientMessage } from './schemas.js';
 
@@ -89,14 +94,15 @@ export async function dispatchClientMessage(
         return;
       }
       if (profile.isAdmin) {
-        const limitlessGrant = await tribeRushAuthService.verifyAdminGrantAsync(
-          playerId,
-          LIMITLESS_GRANT_KEY,
-          { forceFresh: true }
-        );
+        const [limitlessGrant, kitsuneGrant] = await Promise.all([
+          tribeRushAuthService.verifyAdminGrantAsync(playerId, LIMITLESS_GRANT_KEY, { forceFresh: true }),
+          tribeRushAuthService.verifyAdminGrantAsync(playerId, KITSUNE_MASK_GRANT_KEY, { forceFresh: true })
+        ]);
         profile.hasLimitless = limitlessGrant.allowed;
+        profile.hasAdminKitsuneMask = kitsuneGrant.allowed;
       } else {
         profile.hasLimitless = false;
+        profile.hasAdminKitsuneMask = false;
       }
       const alreadyInWorld = Boolean(worldRoom.getPlayer(playerId));
       if (
@@ -195,6 +201,8 @@ export async function dispatchClientMessage(
           hasBackpack: res.player.hasBackpack,
           hasQuiver: Boolean(res.player.hasQuiver),
           quiverSlots: res.player.quiverSlots ?? [null, null],
+          equippedMaskId: res.player.equippedMaskId ?? null,
+          unlockedAdminCosmetics: getUnlockedAdminCosmetics(res.player),
           inventory: res.player.inventory.slice(0, res.player.unlockedSlots),
           hp: Math.round(res.player.hp),
           maxHp: res.player.maxHp,
@@ -282,6 +290,19 @@ export async function dispatchClientMessage(
           msg.chestId
         )
       );
+      return;
+    }
+    case 'EQUIP_COSMETIC': {
+      if (msg.itemId && isAdminOnlyCosmeticItem(msg.itemId)) {
+        const p = worldRoom.getPlayer(playerId);
+        const check = await tribeRushAuthService.verifyAdminGrantAsync(playerId, KITSUNE_MASK_GRANT_KEY, { forceFresh: true });
+        if (p) p.hasAdminKitsuneMask = Boolean(check.allowed);
+      }
+      sendNoticeIfError(ctx, worldRoom.handleEquipCosmetic(playerId, { slotIndex: msg.slotIndex, itemId: msg.itemId }));
+      return;
+    }
+    case 'UNEQUIP_COSMETIC': {
+      sendNoticeIfError(ctx, worldRoom.handleUnequipCosmetic(playerId, msg.slot));
       return;
     }
     case 'CRAFT_ITEM': {

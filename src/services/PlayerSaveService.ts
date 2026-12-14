@@ -20,6 +20,7 @@ export interface CompactInventorySave {
   s: Array<[number, ItemId, number]>; // [slotIndex, itemId, count]
   qv?: boolean; // Has Leather Back Quiver equipped (2 dedicated Arrow stacks)
   qs?: Array<[number, number]>; // [quiverSlotIndex (0|1), arrowCount]
+  cm?: { h?: ItemId | null }; // Equipped head cosmetic mask ID
 }
 
 export interface SavedPlayerWorldState {
@@ -157,7 +158,8 @@ export function encodeCompactInventory(
   unlockedSlots: number,
   hasBackpack: boolean,
   hasQuiver: boolean = false,
-  quiverSlots?: ReadonlyArray<InventorySlotItem | null>
+  quiverSlots?: ReadonlyArray<InventorySlotItem | null>,
+  equippedMaskId?: string | null
 ): CompactInventorySave | null {
   const cap = Math.min(MAX_SAVED_SLOTS, Math.max(CONFIG.INVENTORY_UNLOCKED_SLOTS, unlockedSlots));
   const tuples: Array<[number, ItemId, number]> = [];
@@ -167,7 +169,7 @@ export function encodeCompactInventory(
     if (!slot || slot.count <= 0) continue;
     if (slot.itemId === 'tribe_totem') continue;
     const def = getItemDef(slot.itemId);
-    if (!def || isBlueprintOnlyPlaceable(def)) continue;
+    if (!def || isBlueprintOnlyPlaceable(def) || def.adminOnlyCosmetic) continue;
     const clampedCount = Math.min(def.maxStack, Math.floor(slot.count));
     if (clampedCount <= 0) continue;
     tuples.push([i, def.id, clampedCount]);
@@ -183,14 +185,18 @@ export function encodeCompactInventory(
     }
   }
 
-  if (!hasBackpack && !hasQuiver && tuples.length === 0) {
+  const maskDef = equippedMaskId ? getItemDef(equippedMaskId) : undefined;
+  const cleanMask = maskDef && maskDef.cosmeticSlot === 'head' ? maskDef.id : null;
+
+  if (!hasBackpack && !hasQuiver && !cleanMask && tuples.length === 0) {
     return null;
   }
 
   return {
     bp: Boolean(hasBackpack),
     s: tuples,
-    ...(hasQuiver ? { qv: true, ...(qTuples.length > 0 ? { qs: qTuples } : {}) } : {})
+    ...(hasQuiver ? { qv: true, ...(qTuples.length > 0 ? { qs: qTuples } : {}) } : {}),
+    ...(cleanMask ? { cm: { h: cleanMask } } : {})
   };
 }
 
@@ -202,6 +208,7 @@ export function decodeCompactInventory(
   inventory: Array<InventorySlotItem | null>;
   hasQuiver: boolean;
   quiverSlots: [InventorySlotItem | null, InventorySlotItem | null];
+  equippedMaskId: string | null;
 } | null {
   if (!raw || typeof raw !== 'object') return null;
   const obj = raw as Partial<CompactInventorySave>;
@@ -227,7 +234,7 @@ export function decodeCompactInventory(
       }
       if (typeof itemId !== 'string' || itemId === 'tribe_totem') continue;
       const def = getItemDef(itemId);
-      if (!def) continue;
+      if (!def || def.adminOnlyCosmetic) continue;
       if (typeof count !== 'number' || !Number.isFinite(count) || count <= 0) continue;
       inventory[slotIdx] = {
         itemId: def.id,
@@ -247,7 +254,11 @@ export function decodeCompactInventory(
     }
   }
 
-  return { hasBackpack, unlockedSlots, inventory, hasQuiver, quiverSlots };
+  const rawHead = obj.cm && typeof obj.cm === 'object' ? obj.cm.h : null;
+  const headDef = typeof rawHead === 'string' ? getItemDef(rawHead) : undefined;
+  const equippedMaskId = headDef && headDef.cosmeticSlot === 'head' ? headDef.id : null;
+
+  return { hasBackpack, unlockedSlots, inventory, hasQuiver, quiverSlots, equippedMaskId };
 }
 
 function isMissingPlayerStateColError(err: { code?: string; message?: string } | null): boolean {

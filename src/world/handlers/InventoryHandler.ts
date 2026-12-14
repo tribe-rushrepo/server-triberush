@@ -18,6 +18,7 @@ import { getWatchtowerLadderPoints } from '../terrain/islandArchipelago.js';
 import { MUSHROOM_KIND_TO_ITEM } from '../terrain/mushroomWorldGen.js';
 import { BUSH_FRUIT_ITEMS, type WorldRoomContext } from './roomContext.js';
 import { addArrowsToQuiverFirst, handleDropQuiverSlotCore, handleEquipQuiverCore, handleMoveQuiverSlotCore } from './BowAndQuiverHandler.js';
+import { handleEquipCosmeticCore, handleMoveCosmeticSlotCore } from './CosmeticSlotHandler.js';
 
 export function addItemToSlotsCore(
   slots: Array<InventorySlotItem | null>,
@@ -372,6 +373,7 @@ export function handleDropHeldItemCore(
 
   const slotItem = slotArr[targetSlot];
   if (!slotItem) return { ok: false };
+  if (getItemDef(slotItem.itemId)?.adminOnlyCosmetic) return { ok: false, error: 'Admin cosmetics cannot be dropped.' };
   if (isBlueprintOnlyPlaceable(getItemDef(slotItem.itemId))) {
     slotArr[targetSlot] = null;
     if (slotItem.itemId !== 'tribe_totem') {
@@ -429,14 +431,15 @@ export function handleDropHeldItemCore(
 export function handleMoveSlotCore(
   ctx: WorldRoomContext,
   playerId: string,
-  fromSource: 'inventory' | 'chest' | 'quiver',
+  fromSource: 'inventory' | 'chest' | 'quiver' | 'cosmetic_head',
   fromSlot: number,
-  toSource: 'inventory' | 'chest' | 'quiver',
+  toSource: 'inventory' | 'chest' | 'quiver' | 'cosmetic_head',
   toSlot: number,
   chestId?: number
 ): { ok: boolean; error?: string } {
   const player = ctx.playersById.get(playerId);
   if (!player || player.isDead) return { ok: false, error: 'Player not available.' };
+  if (fromSource === 'cosmetic_head' || toSource === 'cosmetic_head') return handleMoveCosmeticSlotCore(ctx, playerId, fromSource, fromSlot, toSource, toSlot);
   if (fromSource === 'quiver' || toSource === 'quiver') {
     let chestForQ: WorldPlacedChest | undefined;
     if (fromSource === 'chest' || toSource === 'chest') {
@@ -591,19 +594,13 @@ export function handleEquipHeldItemCore(
   const player = ctx.playersById.get(playerId);
   if (!player || player.isDead) return { ok: false, error: 'Player not available.' };
 
-  const targetSlot =
-    typeof explicitSlot === 'number' &&
-    Number.isInteger(explicitSlot) &&
-    explicitSlot >= 0 &&
-    explicitSlot < CONFIG.HOTBAR_SLOTS
-      ? explicitSlot
-      : player.activeSlot;
-
+  const targetSlot = typeof explicitSlot === 'number' && Number.isInteger(explicitSlot) && explicitSlot >= 0 && explicitSlot < player.unlockedSlots ? explicitSlot : player.activeSlot;
   const slotItem = player.inventory[targetSlot];
   if (!slotItem) return { ok: false };
-
   const itemDef = getItemDef(slotItem.itemId);
-  if (!itemDef || !itemDef.equippable) return { ok: false };
+  if (!itemDef) return { ok: false };
+  if (itemDef.cosmeticSlot === 'head') { const r = handleEquipCosmeticCore(ctx, playerId, { slotIndex: targetSlot }); return { ok: r.ok, error: r.error }; }
+  if (!itemDef.equippable) return { ok: false };
 
   if (itemDef.equippable.kind === 'backpack') {
     if (player.hasBackpack) {

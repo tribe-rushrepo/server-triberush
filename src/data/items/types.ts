@@ -96,6 +96,8 @@ export interface ItemDefinition {
   };
   placeable?: ItemPlaceableConfig;
   equippable?: ItemEquippableConfig;
+  cosmeticSlot?: 'head';
+  adminOnlyCosmetic?: boolean;
   lightRadius?: number;
   providesWarmth?: boolean;
   inDevelopment?: boolean;
@@ -116,6 +118,8 @@ export interface ClientCatalogItem {
   food?: { healAmount: number; hungerAmount: number };
   placeable?: ItemPlaceableConfig;
   equippable?: ItemEquippableConfig;
+  cosmeticSlot?: 'head';
+  adminOnlyCosmetic?: boolean;
   lightRadius?: number;
   providesWarmth?: boolean;
   inDevelopment?: boolean;

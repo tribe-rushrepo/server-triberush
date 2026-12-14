@@ -320,7 +320,8 @@ export function encodeNpcBinaryFrame(
       (n.aggroPlayerId ? 4 : 0) |
       (now < n.spawnProtectedUntil ? 8 : 0) |
       (bowCharge > 0.02 ? 16 : 0) |
-      (now < n.bowReloadUntil ? 32 : 0);
+      (now < n.bowReloadUntil ? 32 : 0) |
+      (n.wearsTribalMask ? 64 : 0);
 
     buf.writeUInt16LE(n.id, off);
     buf.writeUInt8(packedMeta, off + 2);

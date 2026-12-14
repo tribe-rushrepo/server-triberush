@@ -130,6 +130,7 @@ export class NpcRaidController {
         isDead: false,
         isMoving: true,
         isRaider: true,
+        wearsTribalMask: Math.random() < 0.25,
         spawnProtectedUntil: now + 3500,
         aggroPlayerId: null,
         targetTotemId: totem.id,

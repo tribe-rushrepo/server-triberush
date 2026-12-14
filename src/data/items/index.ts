@@ -109,6 +109,8 @@ export function getClientCatalogPayload(): readonly ClientCatalogItem[] {
     ...(item.food ? { food: item.food } : {}),
     ...(item.placeable ? { placeable: item.placeable } : {}),
     ...(item.equippable ? { equippable: item.equippable } : {}),
+    ...(item.cosmeticSlot ? { cosmeticSlot: item.cosmeticSlot } : {}),
+    ...(item.adminOnlyCosmetic ? { adminOnlyCosmetic: true } : {}),
     ...(typeof item.lightRadius === 'number' ? { lightRadius: item.lightRadius } : {}),
     ...(item.providesWarmth ? { providesWarmth: true } : {}),
     ...(item.inDevelopment ? { inDevelopment: true } : {}),

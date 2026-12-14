@@ -455,6 +455,7 @@ export class TribeRushAuthService {
         return { allowed: false, profile, reason: 'profile_unavailable' };
       }
       if (grantKey === 'limitless_gojo') profile.hasLimitless = true;
+      if (grantKey === 'cosmetic_kitsune_mask') profile.hasAdminKitsuneMask = true;
       return { allowed: true, profile };
     }
 
@@ -480,6 +481,7 @@ export class TribeRushAuthService {
           });
         }
         if (grantKey === 'limitless_gojo') cachedProfile.hasLimitless = true;
+        if (grantKey === 'cosmetic_kitsune_mask') cachedProfile.hasAdminKitsuneMask = true;
         return { allowed: true, profile: cachedProfile };
       }
     }
@@ -513,6 +515,7 @@ export class TribeRushAuthService {
         if (!grantRes.data) {
           this.verifiedGrantCache.delete(cacheKey);
           if (grantKey === 'limitless_gojo') profile.hasLimitless = false;
+          if (grantKey === 'cosmetic_kitsune_mask') profile.hasAdminKitsuneMask = false;
           return { allowed: false, profile, reason: 'no_grant_row' };
         }
         let grantExpMs = Number.POSITIVE_INFINITY;
@@ -523,13 +526,13 @@ export class TribeRushAuthService {
             if (parsedExp <= Date.now()) {
               this.verifiedGrantCache.delete(cacheKey);
               if (grantKey === 'limitless_gojo') profile.hasLimitless = false;
+              if (grantKey === 'cosmetic_kitsune_mask') profile.hasAdminKitsuneMask = false;
               return { allowed: false, profile, reason: 'expired' };
             }
           }
         }
-        if (grantKey === 'limitless_gojo') {
-          profile.hasLimitless = true;
-        }
+        if (grantKey === 'limitless_gojo') profile.hasLimitless = true;
+        if (grantKey === 'cosmetic_kitsune_mask') profile.hasAdminKitsuneMask = true;
         this.verifiedGrantCache.set(cacheKey, {
           allowed: true,
           expiresAt: grantExpMs,
@@ -552,26 +555,20 @@ export class TribeRushAuthService {
       return { allowed: false, profile, reason: 'not_admin' };
     }
     const granted = Boolean(this.memoryAdminGrants.get(playerId)?.has(grantKey));
-    if (grantKey === 'limitless_gojo') {
-      profile.hasLimitless = granted;
-    }
+    if (grantKey === 'limitless_gojo') profile.hasLimitless = granted;
+    if (grantKey === 'cosmetic_kitsune_mask') profile.hasAdminKitsuneMask = granted;
     return { allowed: granted, profile, reason: granted ? undefined : 'no_grant_row' };
   }
 
   /** Used in automated security tests to grant or revoke private admin power rows. */
   public setMemoryAdminGrantForTest(playerId: string, grantKey: string, granted: boolean): void {
     let set = this.memoryAdminGrants.get(playerId);
-    if (!set) {
-      set = new Set();
-      this.memoryAdminGrants.set(playerId, set);
-    }
-    if (granted) set.add(grantKey);
-    else set.delete(grantKey);
+    if (!set) { set = new Set(); this.memoryAdminGrants.set(playerId, set); }
+    if (granted) set.add(grantKey); else set.delete(grantKey);
     this.verifiedGrantCache.delete(`${playerId}:${grantKey}`);
     const cached = this.memoryProfiles.get(playerId);
-    if (cached && grantKey === 'limitless_gojo') {
-      cached.hasLimitless = granted;
-    }
+    if (cached && grantKey === 'limitless_gojo') cached.hasLimitless = granted;
+    if (cached && grantKey === 'cosmetic_kitsune_mask') cached.hasAdminKitsuneMask = granted;
   }
 
   /** Clears cached admin grants for a player (used on bans or revocations). */

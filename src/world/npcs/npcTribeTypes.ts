@@ -109,6 +109,7 @@ export interface WorldNpcEntity {
   isDead: boolean;
   isMoving: boolean;
   isRaider: boolean;
+  wearsTribalMask: boolean;
   spawnProtectedUntil: number;
   aggroPlayerId: string | null;
   targetTotemId: number | null;

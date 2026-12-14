@@ -15,6 +15,7 @@ import { ProjectileService } from './ProjectileService.js';
 import { SeashellService } from './SeashellService.js';
 import { NpcTribeService } from './npcs/NpcTribeService.js';
 import { clearBowStateForPlayer, handleBowActionCore } from './handlers/BowAndQuiverHandler.js';
+import { handleEquipCosmeticCore, handleUnequipCosmeticCore } from './handlers/CosmeticSlotHandler.js';
 import { SeededWorld } from './SeededWorld.js';
 import { SpatialGrid } from './SpatialGrid.js';
 import { SurvivalService } from './SurvivalService.js';
@@ -35,9 +36,7 @@ import {
   handleDropHeldItemCore, handleEquipHeldItemCore, handleMoveSlotCore, handleOpenChestCore,
   handlePickupOrHarvestCore, handleSetChestSignCore, spawnGroundDropCore
 } from './handlers/InventoryHandler.js';
-import {
-  joinPlayerCore, removePlayerCore, stepPlayersAndWorldCore, type LifecycleHooks
-} from './handlers/PlayerLifecycleHandler.js';
+import { joinPlayerCore, removePlayerCore, stepPlayersAndWorldCore, type LifecycleHooks } from './handlers/PlayerLifecycleHandler.js';
 import {
   buildAllPlayersMeta, buildDynamicWorldStateSnapshot, buildLeaderboardEntries,
   checkpointDirtyPlayerInventories, collectSafePlayerInventorySnapshots,
@@ -447,7 +446,7 @@ export class WorldRoom {
   public joinPlayer(
     profile: PlayerProfileData,
     preferredColorIndex?: number,
-    restoredInventory?: { hasBackpack: boolean; unlockedSlots: number; inventory: Array<InventorySlotItem | null>; hasQuiver?: boolean; quiverSlots?: [InventorySlotItem | null, InventorySlotItem | null] } | null,
+    restoredInventory?: { hasBackpack: boolean; unlockedSlots: number; inventory: Array<InventorySlotItem | null>; hasQuiver?: boolean; quiverSlots?: [InventorySlotItem | null, InventorySlotItem | null]; equippedMaskId?: string | null } | null,
     restoredPlayerState?: SavedPlayerWorldState | null
   ) {
     return joinPlayerCore(this.ctx, this.lifecycleHooks, profile, preferredColorIndex, restoredInventory, restoredPlayerState);
@@ -509,7 +508,9 @@ export class WorldRoom {
   public handleSitBench(playerId: string, structureId: number) { return handleSitBenchCore(this.ctx, playerId, structureId); }
   public handlePickupOrHarvest(playerId: string) { return handlePickupOrHarvestCore(this.ctx, playerId); }
   public handleDropHeldItem(playerId: string, dropAll = false, source: 'inventory' | 'chest' | 'quiver' = 'inventory', explicitSlot?: number, chestId?: number, explicitCount?: number) { const res = handleDropHeldItemCore(this.ctx, playerId, dropAll, source, explicitSlot, chestId, explicitCount); if (res.ok && source === 'chest') this.onMarkWorldDirty?.(); return res; }
-  public handleMoveSlot(playerId: string, fromSource: 'inventory' | 'chest' | 'quiver', fromSlot: number, toSource: 'inventory' | 'chest' | 'quiver', toSlot: number, chestId?: number) { const res = handleMoveSlotCore(this.ctx, playerId, fromSource, fromSlot, toSource, toSlot, chestId); if (res.ok && (fromSource === 'chest' || toSource === 'chest')) this.onMarkWorldDirty?.(); return res; }
+  public handleMoveSlot(playerId: string, fromSource: 'inventory' | 'chest' | 'quiver' | 'cosmetic_head', fromSlot: number, toSource: 'inventory' | 'chest' | 'quiver' | 'cosmetic_head', toSlot: number, chestId?: number) { const res = handleMoveSlotCore(this.ctx, playerId, fromSource, fromSlot, toSource, toSlot, chestId); if (res.ok && (fromSource === 'chest' || toSource === 'chest')) this.onMarkWorldDirty?.(); return res; }
+  public handleEquipCosmetic(playerId: string, params: { slotIndex?: number; itemId?: ItemId }) { return handleEquipCosmeticCore(this.ctx, playerId, params); }
+  public handleUnequipCosmetic(playerId: string, slot: 'head' = 'head') { return handleUnequipCosmeticCore(this.ctx, playerId, slot); }
   public handleCraftItem(playerId: string, recipeItemId: ItemId) { return handleCraftItemCore(this.ctx, playerId, recipeItemId); }
   public handleEquipHeldItem(playerId: string, explicitSlot?: number) { return handleEquipHeldItemCore(this.ctx, playerId, explicitSlot); }
   public handleUseOrPlaceItem(playerId: string, targetX?: number, targetY?: number, orientation?: WallOrientation, rotationQuarter?: RotationQuarter) { const res = handleUseOrPlaceItemCore(this.ctx, playerId, targetX, targetY, orientation, rotationQuarter); if (res.ok && res.action !== 'healed') this.onMarkWorldDirty?.(); return res; }

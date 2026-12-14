@@ -15,6 +15,7 @@ import {
 } from '../../services/PlayerSaveService.js';
 import { BINARY_PACKET_SNAPSHOT, SNAPSHOT_HEADER_BYTES, SNAPSHOT_PLAYER_STRIDE, SNAPSHOT_TRAILER_BYTES, type WorldRoomContext } from './roomContext.js';
 import { computeBowCharge, getPlayerQuiverFillLevel, isBowDrawing, isBowReloading } from './BowAndQuiverHandler.js';
+import { getUnlockedAdminCosmetics } from './CosmeticSlotHandler.js';
 
 export function buildLeaderboardEntries(ctx: WorldRoomContext): LeaderboardEntry[] {
   const players = Array.from(ctx.playersById.values());
@@ -185,33 +186,18 @@ export function buildAllPlayersMeta(ctx: WorldRoomContext): Array<{
   color: string;
   tribeId: string | null;
   tribeTag: string | null;
+  equippedMaskId?: string | null;
 }> {
   const list: Array<{
-    id: string;
-    shortId: number;
-    username: string;
-    elo: number;
-    title: string | null;
-    isAdmin: boolean;
-    polearmActive?: boolean;
-    colorIndex: number;
-    color: string;
-    tribeId: string | null;
-    tribeTag: string | null;
+    id: string; shortId: number; username: string; elo: number; title: string | null; isAdmin: boolean;
+    polearmActive?: boolean; colorIndex: number; color: string; tribeId: string | null; tribeTag: string | null; equippedMaskId?: string | null;
   }> = [];
   for (const p of ctx.playersById.values()) {
     list.push({
-      id: p.id,
-      shortId: p.shortId,
-      username: p.username,
-      elo: p.elo,
-      title: p.title,
-      isAdmin: p.isAdmin,
+      id: p.id, shortId: p.shortId, username: p.username, elo: p.elo, title: p.title, isAdmin: p.isAdmin,
       ...(p.polearmStanceActive ? { polearmActive: true } : {}),
-      colorIndex: p.colorIndex,
-      color: p.color,
-      tribeId: p.tribeId,
-      tribeTag: p.tribeTag
+      ...(p.equippedMaskId ? { equippedMaskId: p.equippedMaskId } : {}),
+      colorIndex: p.colorIndex, color: p.color, tribeId: p.tribeId, tribeTag: p.tribeTag
     });
   }
   return list;
@@ -258,7 +244,7 @@ export function collectSafePlayerInventorySnapshots(
     if (!includeCombatPlayers && now < p.combatUntil) continue;
     snapshots.push({
       ownerId: p.id,
-      compact: encodeCompactInventory(p.inventory, p.unlockedSlots, p.hasBackpack, Boolean(p.hasQuiver), p.quiverSlots),
+      compact: encodeCompactInventory(p.inventory, p.unlockedSlots, p.hasBackpack, Boolean(p.hasQuiver), p.quiverSlots, p.equippedMaskId),
       playerState: buildSavedPlayerWorldState(ctx, p, now)
     });
   }
@@ -292,7 +278,7 @@ export function checkpointDirtyPlayerInventories(
     p.lastInventorySavedAt = now;
     persistFn(
       p.id,
-      encodeCompactInventory(p.inventory, p.unlockedSlots, p.hasBackpack, Boolean(p.hasQuiver), p.quiverSlots),
+      encodeCompactInventory(p.inventory, p.unlockedSlots, p.hasBackpack, Boolean(p.hasQuiver), p.quiverSlots, p.equippedMaskId),
       buildSavedPlayerWorldState(ctx, p, now)
     );
   }
@@ -308,6 +294,8 @@ export function sendPlayerInventorySync(ctx: WorldRoomContext, player: ActiveWor
     hasBackpack: player.hasBackpack,
     hasQuiver: Boolean(player.hasQuiver),
     quiverSlots: player.quiverSlots ?? [null, null],
+    equippedMaskId: player.equippedMaskId ?? null,
+    unlockedAdminCosmetics: getUnlockedAdminCosmetics(player),
     activeSlot: player.activeSlot,
     hp: Math.round(player.hp),
     maxHp: player.maxHp,

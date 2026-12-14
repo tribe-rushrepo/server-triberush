@@ -21,6 +21,7 @@ import {
 } from './AdminLimitlessHandler.js';
 import { isPlayerProtectedByInfinity } from './LimitlessDestructionHelper.js';
 import { clearSeatedBenchForPlayer, stepSeatedBenchPlayer } from './BenchAndFloorHandler.js';
+import { sanitizeRestoredMaskForPlayer } from './CosmeticSlotHandler.js';
 import {
   broadcastTribePositionsSync,
   broadcastWatchtowerRadars,
@@ -64,6 +65,7 @@ export function joinPlayerCore(
     inventory: Array<InventorySlotItem | null>;
     hasQuiver?: boolean;
     quiverSlots?: [InventorySlotItem | null, InventorySlotItem | null];
+    equippedMaskId?: string | null;
   } | null,
   restoredPlayerState?: SavedPlayerWorldState | null
 ): { ok: boolean; player?: ActiveWorldPlayer; error?: string } {
@@ -71,6 +73,8 @@ export function joinPlayerCore(
   if (existing) {
     existing.isAdmin = Boolean(profile.isAdmin);
     existing.hasLimitless = Boolean(profile.isAdmin && profile.hasLimitless);
+    existing.hasAdminKitsuneMask = Boolean(profile.isAdmin && profile.hasAdminKitsuneMask);
+    existing.equippedMaskId = sanitizeRestoredMaskForPlayer(existing.equippedMaskId, existing.isAdmin, Boolean(existing.hasAdminKitsuneMask));
     hooks.setEmptySince(null);
     hooks.clearSoloOwnerDisconnected(profile.id);
     return { ok: true, player: existing };
@@ -171,6 +175,8 @@ export function joinPlayerCore(
     hasFrostPolearm: Boolean(profile.hasFrostPolearm),
     canUseAdminCmds: Boolean(profile.canUseAdminCmds),
     hasLimitless: Boolean(profile.hasLimitless),
+    hasAdminKitsuneMask: Boolean(profile.isAdmin && profile.hasAdminKitsuneMask),
+    equippedMaskId: sanitizeRestoredMaskForPlayer(restoredInventory?.equippedMaskId, Boolean(profile.isAdmin), Boolean(profile.isAdmin && profile.hasAdminKitsuneMask)),
     limitlessActive: false,
     infinityActive: false,
     polearmStanceActive: false,
@@ -307,7 +313,8 @@ export function joinPlayerCore(
       colorIndex: player.colorIndex,
       color: player.color,
       tribeId: player.tribeId,
-      tribeTag: player.tribeTag
+      tribeTag: player.tribeTag,
+      ...(player.equippedMaskId ? { equippedMaskId: player.equippedMaskId } : {})
     },
     onlinePlayers: ctx.playersById.size
   });
@@ -393,11 +400,7 @@ export function removePlayerCore(
     if (existing.homeHutId && !ctx.placedStructures.has(existing.homeHutId)) {
       existing.homeHutId = null;
     }
-    const compact = encodeCompactInventory(
-      existing.inventory,
-      existing.unlockedSlots,
-      existing.hasBackpack
-    );
+    const compact = encodeCompactInventory(existing.inventory, existing.unlockedSlots, existing.hasBackpack, Boolean(existing.hasQuiver), existing.quiverSlots, existing.equippedMaskId);
     const savedTribeId = prevTribeId;
     const savedBuildPerm = hadBuildPermission;
     const savedLeader = Boolean(

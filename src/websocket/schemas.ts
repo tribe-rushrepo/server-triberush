@@ -44,11 +44,22 @@ export const DropHeldItemSchema = z.object({
 
 export const MoveSlotSchema = z.object({
   type: z.literal('MOVE_SLOT'),
-  fromSource: z.enum(['inventory', 'chest', 'quiver']),
+  fromSource: z.enum(['inventory', 'chest', 'quiver', 'cosmetic_head']),
   fromSlot: z.number().int().min(0).max(31),
-  toSource: z.enum(['inventory', 'chest', 'quiver']),
+  toSource: z.enum(['inventory', 'chest', 'quiver', 'cosmetic_head']),
   toSlot: z.number().int().min(0).max(31),
   chestId: z.number().int().positive().optional()
+});
+
+export const EquipCosmeticSchema = z.object({
+  type: z.literal('EQUIP_COSMETIC'),
+  slotIndex: z.number().int().min(0).max(31).optional(),
+  itemId: z.string().trim().min(1).max(64).regex(/^[a-z0-9_]+$/).optional()
+});
+
+export const UnequipCosmeticSchema = z.object({
+  type: z.literal('UNEQUIP_COSMETIC'),
+  slot: z.literal('head')
 });
 
 export const BowActionSchema = z.object({
@@ -405,7 +416,9 @@ export const ClientMessageSchema = z.discriminatedUnion('type', [
   ComposterConvertSchema,
   ToggleWallGateSchema,
   SitBenchSchema,
-  BowActionSchema
+  BowActionSchema,
+  EquipCosmeticSchema,
+  UnequipCosmeticSchema
 ]);
 
 export type ClientMessage = z.infer<typeof ClientMessageSchema>;

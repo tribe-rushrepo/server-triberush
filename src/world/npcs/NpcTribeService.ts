@@ -219,6 +219,7 @@ export class NpcTribeService {
         isDead: false,
         isMoving: false,
         isRaider: false,
+        wearsTribalMask: Math.random() < 0.25,
         spawnProtectedUntil: camp.spawnProtectedUntil,
         aggroPlayerId: null,
         targetTotemId: null,
@@ -337,6 +338,9 @@ export class NpcTribeService {
       } else {
         ctx.spawnGroundDrop('stick', 3, npc.x, npc.y);
         ctx.spawnGroundDrop('wood', 2, npc.x, npc.y);
+      }
+      if (npc.wearsTribalMask && Math.random() < 0.15) {
+        ctx.spawnGroundDrop('mask_tribal_wood', 1, npc.x, npc.y);
       }
       if (Math.random() < 0.45) ctx.spawnGroundDrop('cooked_pork', 1, npc.x, npc.y);
     }

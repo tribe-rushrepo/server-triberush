@@ -581,6 +581,7 @@ export interface PlayerProfileData {
   hasFrostPolearm?: boolean;
   canUseAdminCmds?: boolean;
   hasLimitless?: boolean;
+  hasAdminKitsuneMask?: boolean;
   isBanned: boolean;
   banReason?: string | null;
 }
@@ -595,6 +596,8 @@ export interface ActiveWorldPlayer {
   hasFrostPolearm?: boolean;
   canUseAdminCmds?: boolean;
   hasLimitless?: boolean;
+  hasAdminKitsuneMask?: boolean;
+  equippedMaskId?: string | null;
   limitlessActive?: boolean;
   infinityActive?: boolean;
   limitlessCastLockUntil?: number;
