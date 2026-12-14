@@ -103,7 +103,7 @@ test('Phase 22 Farming: 64-tile cap, strict water-only 1d/3d growth, Water Wheel
     { itemId: 'wood', count: 20 }
   ]);
 
-  // Place Well Water nearby -> hydrates both tiles, refills empty Wooden Bucket, AND supports 4-way rotation!
+  // Place Well Water nearby -> does NOT passively hydrate soil, refills empty Wooden Bucket, AND supports 4-way rotation!
   chief.x = clearX;
   chief.y = clearY - 128;
   chief.inventory[3] = { itemId: 'well_water', count: 1 };
@@ -115,24 +115,41 @@ test('Phase 22 Farming: 64-tile cap, strict water-only 1d/3d growth, Water Wheel
   assert.equal(room.handleBlueprintRotateEntity(chief.id, 'structure', wellRes.structure!.id).ok, true);
   assert.equal(wellRes.structure?.rotationQuarter, 2);
 
+  // Well Water MUST NOT passively hydrate surrounding crops at dawn (manual bucketing only!)
+  ctx.farmingService.onNewDayDawn(ctx, 1, 2, baseNow + 1_800_000);
+  assert.equal(wTile.stage, 0);
+  assert.equal(pTile.stage, 0);
+
+  // Refilling an empty Wooden Bucket at Well Water works and enables manual watering!
   chief.inventory[4] = { itemId: 'wooden_bucket', count: 1 };
   chief.activeSlot = 4;
   const refillRes = room.handleUseOrPlaceItem(chief.id, wellRes.structure!.x, wellRes.structure!.y);
   assert.equal(refillRes.ok, true);
   assert.equal(chief.inventory[4]?.itemId, 'water_bucket');
 
-  // Stardew-style Synchronized Dawn Growth:
-  // Day 2 -> Day 3 (1 watered day): Wheat (n=1d) reaches Stage 3 Ripe; Potato (n=3d) reaches Stage 1 (1/3 days)!
+  // Manually pour water on Day 2 (both tiles) -> Dawn Day 2->3: Wheat (n=1d) reaches Stage 3; Potato (n=3d) reaches Stage 1!
+  chief.x = t1x;
+  chief.y = t1y + 48;
+  assert.equal(room.handleUseOrPlaceItem(chief.id, t1x, t1y).ok, true);
+  chief.x = t2x;
+  chief.y = t2y + 48;
+  assert.equal(room.handleUseOrPlaceItem(chief.id, t2x, t2y).ok, true);
+  wTile.wateredDay = 2;
+  pTile.wateredDay = 2;
   ctx.farmingService.onNewDayDawn(ctx, 2, 3, baseNow + 2_400_000);
   assert.equal(wTile.stage, 3);
   assert.equal(wTile.daysGrown, 1);
   assert.equal(pTile.stage, 1);
   assert.equal(pTile.daysGrown, 1);
 
-  // Day 3 -> Day 4 (2nd watered day): Potato reaches Stage 2; Day 4 -> Day 5 (3rd watered day): Potato Stage 3 Ripe!
+  // Day 3 -> Day 4 (2nd manually watered day): Potato Stage 2; Day 4 -> Day 5 (3rd manually watered day): Potato Stage 3 Ripe!
+  assert.equal(room.handleUseOrPlaceItem(chief.id, t2x, t2y).ok, true);
+  pTile.wateredDay = 3;
   ctx.farmingService.onNewDayDawn(ctx, 3, 4, baseNow + 3_600_000);
   assert.equal(pTile.stage, 2);
   assert.equal(pTile.daysGrown, 2);
+  assert.equal(room.handleUseOrPlaceItem(chief.id, t2x, t2y).ok, true);
+  pTile.wateredDay = 4;
   ctx.farmingService.onNewDayDawn(ctx, 4, 5, baseNow + 4_800_000);
   assert.equal(pTile.stage, 3);
   assert.equal(pTile.daysGrown, 3);

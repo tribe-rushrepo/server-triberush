@@ -28,12 +28,11 @@ export function getCropStageDurationMs(cropType: CropKind): number {
 export function isNearIrrigationBuilding(ctx: WorldRoomContext, x: number, y: number): boolean {
   for (const s of ctx.placedStructures.values()) {
     if (s.kind === 'water_wheel' && Math.hypot(x - s.x, y - s.y) <= CONFIG.WATER_WHEEL_IRRIGATE_RADIUS) return true;
-    if (s.kind === 'well_water' && Math.hypot(x - s.x, y - s.y) <= CONFIG.WELL_IRRIGATE_RADIUS) return true;
   }
   return false;
 }
 
-export function isWaterSourceAtPoint(ctx: WorldRoomContext, x: number, y: number, pad = 28): boolean {
+function isNaturalWaterAtPoint(ctx: WorldRoomContext, x: number, y: number, pad = 28): boolean {
   if (!isStrictLandGrassPoint(x, y, ctx.world.size, -0.02)) return true;
   for (let i = 0; i < ctx.world.ponds.length; i++) {
     const p = ctx.world.ponds[i];
@@ -43,6 +42,11 @@ export function isWaterSourceAtPoint(ctx: WorldRoomContext, x: number, y: number
     const l = ctx.world.lakes[i];
     if (Math.hypot(x - l.x, y - l.y) <= l.outerRadius + pad) return true;
   }
+  return false;
+}
+
+export function isWaterSourceAtPoint(ctx: WorldRoomContext, x: number, y: number, pad = 28): boolean {
+  if (isNaturalWaterAtPoint(ctx, x, y, pad)) return true;
   for (const s of ctx.placedStructures.values()) {
     if (s.kind === 'well_water' && Math.hypot(x - s.x, y - s.y) <= 64 + pad) return true;
     if (s.kind === 'water_wheel' && Math.hypot(x - s.x, y - s.y) <= 86 + pad) return true;
@@ -51,13 +55,14 @@ export function isWaterSourceAtPoint(ctx: WorldRoomContext, x: number, y: number
 }
 
 export function isNearNaturalWater(ctx: WorldRoomContext, x: number, y: number): boolean {
-  return isWaterSourceAtPoint(ctx, x, y, CONFIG.SOIL_PASSIVE_WATER_RADIUS);
+  return isNaturalWaterAtPoint(ctx, x, y, CONFIG.SOIL_PASSIVE_WATER_RADIUS);
 }
 
 /**
  * Stardew-Valley Synchronized Dawn Rollover:
- * Every crop watered during `completedDay` (manual bucket OR passive water/Well/Water Wheel)
+ * Every crop watered during `completedDay` (manual bucket OR natural water/Water Wheel)
  * grows by +1 guaranteed day together at Dawn (`n` watered days = Stage 3 Ripe).
+ * Well Water does NOT passively hydrate soil — players refill buckets manually at the Well.
  * Unwatered crops stay paused; all manual soil dries cleanly together for `newDay`.
  */
 export function runStardewDawnRollover(
@@ -69,10 +74,8 @@ export function runStardewDawnRollover(
 ): void {
   if (tiles.size === 0) return;
   const waterWheels: WorldPlacedStructure[] = [];
-  const wells: WorldPlacedStructure[] = [];
   for (const s of ctx.placedStructures.values()) {
     if (s.kind === 'water_wheel') waterWheels.push(s);
-    else if (s.kind === 'well_water') wells.push(s);
   }
 
   const dirtyOwners = new Set<string>();
@@ -82,13 +85,6 @@ export function runStardewDawnRollover(
     if (!passiveWater) {
       for (let i = 0; i < waterWheels.length; i++) {
         if (Math.hypot(tile.gx - waterWheels[i].x, tile.gy - waterWheels[i].y) <= CONFIG.WATER_WHEEL_IRRIGATE_RADIUS) {
-          passiveWater = true; break;
-        }
-      }
-    }
-    if (!passiveWater) {
-      for (let i = 0; i < wells.length; i++) {
-        if (Math.hypot(tile.gx - wells[i].x, tile.gy - wells[i].y) <= CONFIG.WELL_IRRIGATE_RADIUS) {
           passiveWater = true; break;
         }
       }
