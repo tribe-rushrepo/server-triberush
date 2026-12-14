@@ -9,6 +9,7 @@ import type {
   LeaderboardEntry,
   TribeSummary,
   WorldBushNode,
+  WorldFloorTile,
   WorldGroundDrop,
   WorldMushroomNode,
   WorldPirateBoat,
@@ -76,6 +77,7 @@ export interface WorldRoomContext {
   readonly placedWalls: Map<number, WorldPlacedWall>;
   readonly placedTotems: Map<number, WorldPlacedTotem>;
   readonly placedStructures: Map<number, WorldPlacedStructure>;
+  readonly placedFloorTiles: Map<string, WorldFloorTile>;
   readonly placedBoats: Map<number, WorldPirateBoat>;
   readonly brokenTotemZones: Map<string, BrokenTotemCollapseZone>;
   readonly pendingTreeRespawns: Set<WorldTreeNode>;
@@ -89,6 +91,7 @@ export interface WorldRoomContext {
   nextWallId(): number;
   nextTotemId(): number;
   nextStructureId(): number;
+  nextFloorTileId(): number;
   nextBoatId(): number;
   getServerTick(): number;
 

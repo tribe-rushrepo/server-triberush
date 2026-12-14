@@ -110,9 +110,14 @@ export const BlueprintPlaceBuildSchema = z.object({
     'campfire',
     'cooking_pot',
     'wooden_chest',
+    'storage_barrel',
     'torch',
     'hut',
     'hut_box',
+    'townhall',
+    'bench_chair',
+    'wooden_tile',
+    'stone_tile',
     'windmill',
     'composter',
     'water_wheel',
@@ -158,7 +163,7 @@ export const CookMeatSchema = z.object({
 
 export const BlueprintRemoveEntitySchema = z.object({
   type: z.literal('BLUEPRINT_REMOVE_ENTITY'),
-  targetKind: z.enum(['wall', 'structure', 'chest', 'torch', 'totem', 'boat']),
+  targetKind: z.enum(['wall', 'structure', 'chest', 'torch', 'totem', 'boat', 'floor_tile']),
   targetId: z.number().int().positive()
 });
 
@@ -337,6 +342,11 @@ export const ToggleWallGateSchema = z.object({
   structureId: z.number().int().positive()
 });
 
+export const SitBenchSchema = z.object({
+  type: z.literal('SIT_BENCH'),
+  structureId: z.number().int().positive()
+});
+
 export const ClientMessageSchema = z.discriminatedUnion('type', [
   JoinWorldSchema,
   LeaveWorldSchema,
@@ -387,7 +397,8 @@ export const ClientMessageSchema = z.discriminatedUnion('type', [
   FarmHarvestSchema,
   WindmillActionSchema,
   ComposterConvertSchema,
-  ToggleWallGateSchema
+  ToggleWallGateSchema,
+  SitBenchSchema
 ]);
 
 export type ClientMessage = z.infer<typeof ClientMessageSchema>;

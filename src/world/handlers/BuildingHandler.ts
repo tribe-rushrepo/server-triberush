@@ -11,6 +11,7 @@ import { placePoleBannerCore } from './PoleBannerHandler.js';
 import { isBucketItem, isHoeItem, isPickaxeItem, isShovelItem } from '../FarmingService.js';
 import { getStructurePlacementSpec, isMultiTileStructureKind } from './StructurePlacementMeta.js';
 import { canStructureCoexistInsideBoxHut } from './BoxHutInteriorHelper.js';
+import { getEffectiveStructureTiles, placeFloorTileCore } from './BenchAndFloorHandler.js';
 import {
   findActiveCollapseZoneForPlayer,
   getVaultBoatStatus,
@@ -19,7 +20,7 @@ import {
 
 export type PlaceBuildableResult = {
   ok: boolean;
-  action?: 'healed' | 'chest_placed' | 'torch_placed' | 'wall_placed' | 'totem_placed' | 'structure_placed' | 'boat_placed';
+  action?: 'healed' | 'chest_placed' | 'torch_placed' | 'wall_placed' | 'totem_placed' | 'structure_placed' | 'boat_placed' | 'floor_tile_placed';
   hp?: number; hunger?: number;
   chest?: WorldPlacedChest; torch?: WorldPlacedTorch; wall?: WorldPlacedWall;
   totem?: WorldPlacedTotem; structure?: WorldPlacedStructure; boat?: WorldPirateBoat;
@@ -113,6 +114,7 @@ export function placeBuildableEntityCore(
   onConsumeCost: () => void
 ): PlaceBuildableResult {
   if (!itemDef.placeable) return { ok: false };
+  if (itemDef.inDevelopment) return { ok: false, error: `${itemDef.name} is currently In Development.` };
   const placeCfg = itemDef.placeable;
   const now = Date.now();
 
@@ -346,7 +348,13 @@ export function placeBuildableEntityCore(
     } else ctx.markWorldStateDirty();
   };
 
-  // 2. Placing a Chest
+  // 1B. Uncapped Connected Floor Tiles (Wooden Tile / Stone Tile — walkable, zero collider)
+  if (placeCfg.kind === 'floor_tile') {
+    const res = placeFloorTileCore(ctx, player, itemDef, rawX, rawY, onConsumeCost);
+    return res.ok ? { ok: true, action: 'floor_tile_placed' } : { ok: false, error: res.error };
+  }
+
+  // 2. Placing a Chest or Storage Barrel
   if (placeCfg.kind === 'chest') {
     const placeX = snapTileCenter(rawX);
     const placeY = snapTileCenter(rawY);
@@ -388,6 +396,7 @@ export function placeBuildableEntityCore(
       x: placeX,
       y: placeY,
       radius: chestRadius,
+      ...(placeCfg.variant === 'barrel' ? { variant: 'barrel' as const } : {}),
       ownerId: player.id,
       ownerTribeId: player.tribeId,
       slots: Array(chestSlotCount).fill(null),
@@ -412,6 +421,7 @@ export function placeBuildableEntityCore(
         x: chest.x,
         y: chest.y,
         radius: chest.radius,
+        ...(chest.variant ? { variant: chest.variant } : {}),
         ownerId: chest.ownerId,
         ownerTribeId: chest.ownerTribeId
       }
@@ -562,8 +572,13 @@ export function placeBuildableEntityCore(
   if (isMultiTileStructureKind(placeCfg.kind)) {
     const sKind: StructureKind = placeCfg.kind;
     const spec = getStructurePlacementSpec(sKind);
-    const tilesW = placeCfg.tilesW ?? spec.tilesW;
-    const tilesH = placeCfg.tilesH ?? spec.tilesH;
+    const resolvedRot: RotationQuarter =
+      spec.rotatable && typeof rotationQuarter === 'number'
+        ? ((Math.floor(rotationQuarter) & 3) as RotationQuarter)
+        : 0;
+    const effTiles = getEffectiveStructureTiles(placeCfg.tilesW ?? spec.tilesW, placeCfg.tilesH ?? spec.tilesH, resolvedRot);
+    const tilesW = effTiles.tilesW;
+    const tilesH = effTiles.tilesH;
     const placeX = tilesW % 2 === 1 ? snapTileCenter(rawX) : snapGridLine(rawX);
     const placeY = tilesH % 2 === 1 ? snapTileCenter(rawY) : snapGridLine(rawY);
     const halfW = (tilesW * CONFIG.BUILD_GRID_SIZE) / 2;
@@ -581,11 +596,6 @@ export function placeBuildableEntityCore(
     if (ctx.farmingService.hasFarmlandInRect(placeX, placeY, halfW - 4, halfH - 4)) {
       return { ok: false, error: 'Cannot build over Farmland Soil. Break soil with a Pickaxe first.' };
     }
-
-    const resolvedRot: RotationQuarter =
-      spec.rotatable && typeof rotationQuarter === 'number'
-        ? ((Math.floor(rotationQuarter) & 3) as RotationQuarter)
-        : 0;
 
     let ownedOfKind = 0;
     let worldOfKind = 0;

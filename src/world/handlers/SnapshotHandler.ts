@@ -160,19 +160,15 @@ export function buildDynamicWorldStateSnapshot(ctx: WorldRoomContext) {
     mushrooms: alteredMushrooms,
     drops: Array.from(ctx.groundDrops.values()),
     chests: Array.from(ctx.placedChests.values()).map((c) => ({
-      id: c.id,
-      x: c.x,
-      y: c.y,
-      radius: c.radius,
-      ownerId: c.ownerId,
-      ownerTribeId: c.ownerTribeId,
-      signItemId: c.signItemId ?? null
+      id: c.id, x: c.x, y: c.y, radius: c.radius, ...(c.variant ? { variant: c.variant } : {}),
+      ownerId: c.ownerId, ownerTribeId: c.ownerTribeId, signItemId: c.signItemId ?? null
     })),
     torches: Array.from(ctx.placedTorches.values()),
     walls: Array.from(ctx.placedWalls.values()),
     totems: Array.from(ctx.placedTotems.values()).map((t) => ctx.totemService.serializeTotem(t)),
     collapseZones: Array.from(ctx.brokenTotemZones.values()),
     structures: Array.from(ctx.placedStructures.values()),
+    floorTiles: Array.from(ctx.placedFloorTiles.values()),
     farmland: ctx.farmingService.serializeAll(),
     boats: Array.from(ctx.placedBoats.values()).map((b) =>
       ctx.pirateBoatService.serializeBoat(b, ctx.playersById)

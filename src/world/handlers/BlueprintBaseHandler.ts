@@ -1,6 +1,7 @@
 import { CONFIG } from '../../config/index.js';
 import { getItemDef } from '../../data/items/index.js';
 import { getStructurePlacementSpec } from './StructurePlacementMeta.js';
+import { deployFloorTilesFromBlueprintCore, getEffectiveStructureTiles } from './BenchAndFloorHandler.js';
 import type {
   InventorySlotItem,
   WorldPlacedChest,
@@ -169,6 +170,7 @@ export function handleLoadBlueprintBuildCore(
     x: number;
     y: number;
     radius: number;
+    variant?: 'chest' | 'barrel';
     ownerId: string;
     ownerTribeId: string | null;
     signItemId: string | null;
@@ -208,14 +210,16 @@ export function handleLoadBlueprintBuildCore(
 
   for (const s of consumed.structures) {
     const spec = getStructurePlacementSpec(s.kind);
+    const rot = spec.rotatable ? s.rotationQuarter : 0;
+    const eff = getEffectiveStructureTiles(spec.tilesW, spec.tilesH, rot);
     const structure: WorldPlacedStructure = {
       id: ctx.nextStructureId(),
       kind: s.kind,
       x: cx + s.dx,
       y: cy + s.dy,
-      tilesW: spec.tilesW,
-      tilesH: spec.tilesH,
-      rotationQuarter: spec.rotatable ? s.rotationQuarter : 0,
+      tilesW: eff.tilesW,
+      tilesH: eff.tilesH,
+      rotationQuarter: rot,
       hp: spec.maxHp,
       maxHp: spec.maxHp,
       ownerId: tribe.leaderId,
@@ -259,6 +263,7 @@ export function handleLoadBlueprintBuildCore(
       x: cx + c.dx,
       y: cy + c.dy,
       radius: 25,
+      ...(c.variant === 'barrel' ? { variant: 'barrel' as const } : {}),
       ownerId: tribe.leaderId,
       ownerTribeId: tribe.id,
       signItemId: typeof c.signItemId === 'string' && getItemDef(c.signItemId) ? c.signItemId : null,
@@ -278,6 +283,7 @@ export function handleLoadBlueprintBuildCore(
       x: chest.x,
       y: chest.y,
       radius: chest.radius,
+      ...(chest.variant ? { variant: chest.variant } : {}),
       ownerId: chest.ownerId,
       ownerTribeId: chest.ownerTribeId,
       signItemId: chest.signItemId ?? null
@@ -323,6 +329,7 @@ export function handleLoadBlueprintBuildCore(
     }
     ctx.emitRosterEvent({ type: 'FARMLAND_SYNC', farmland: ctx.farmingService.serializeAll() });
   }
+  deployFloorTilesFromBlueprintCore(ctx, tribe, cx, cy, consumed.floorTiles, now);
 
   ctx.emitRosterEvent({
     type: 'BLUEPRINT_BASE_DEPLOYED',

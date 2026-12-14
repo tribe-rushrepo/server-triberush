@@ -16,6 +16,8 @@ export interface StructurePlacementSpec {
 export const MULTI_TILE_STRUCTURE_KINDS: ReadonlySet<string> = new Set<StructureKind>([
   'hut',
   'hut_box',
+  'townhall',
+  'bench_chair',
   'windmill',
   'composter',
   'wall_gate',
@@ -63,6 +65,26 @@ export function getStructurePlacementSpec(kind: StructureKind): StructurePlaceme
         worldCap: CONFIG.MAX_WORLD_HUT_BOXES,
         maxHp: CONFIG.HUT_BOX_MAX_HP,
         score: 60
+      };
+    case 'townhall':
+      return {
+        tilesW: 6,
+        tilesH: 6,
+        rotatable: true,
+        perPlayerCap: CONFIG.MAX_TOWNHALLS_PER_PLAYER,
+        worldCap: CONFIG.MAX_WORLD_TOWNHALLS,
+        maxHp: CONFIG.TOWNHALL_MAX_HP,
+        score: 180
+      };
+    case 'bench_chair':
+      return {
+        tilesW: 2,
+        tilesH: 1,
+        rotatable: true,
+        perPlayerCap: CONFIG.MAX_BENCHES_PER_PLAYER,
+        worldCap: CONFIG.MAX_WORLD_BENCHES,
+        maxHp: CONFIG.BENCH_CHAIR_MAX_HP,
+        score: 20
       };
     case 'windmill':
       return {

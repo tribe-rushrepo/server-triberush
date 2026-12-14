@@ -3,16 +3,17 @@ import { CONFIG } from '../config/index.js';
 import { getItemDef } from '../data/items/index.js';
 import type {
   BrokenTotemCollapseZone, InventorySlotItem, ItemId, RotationQuarter, StructureKind,
-  WallOrientation, WorldGroundDrop, WorldPirateBoat, WorldPlacedChest, WorldPlacedStructure,
+  WallOrientation, WorldFloorTile, WorldGroundDrop, WorldPirateBoat, WorldPlacedChest, WorldPlacedStructure,
   WorldPlacedTorch, WorldPlacedTotem, WorldPlacedWall
 } from '../models/types.js';
+import { hydrateFloorTilesCore } from '../world/handlers/BenchAndFloorHandler.js';
 import { playerSaveService } from './PlayerSaveService.js';
 import { migrateLegacyArchipelagoPoint } from '../world/terrain/islandArchipelago.js';
 import type { PersistedTribeRecord } from '../world/TribeManager.js';
 import type { WorldRoom } from '../world/WorldRoom.js';
 
 export interface PersistedChestRecord {
-  id: number; x: number; y: number; radius: number;
+  id: number; x: number; y: number; radius: number; variant?: 'chest' | 'barrel';
   ownerId: string; ownerTribeId: string | null; signItemId?: ItemId | null;
   items: Array<[number, ItemId, number]>; createdAt: number;
 }
@@ -26,7 +27,7 @@ export interface PersistedWorldStateJson {
   worldSize?: number;
   counters: {
     dropIdSeq: number; chestIdSeq: number; torchIdSeq: number;
-    wallIdSeq: number; totemIdSeq: number; structureIdSeq: number; boatIdSeq?: number;
+    wallIdSeq: number; totemIdSeq: number; structureIdSeq: number; floorTileIdSeq?: number; boatIdSeq?: number;
   };
   tribesState: { nextTribeNum: number; tribes: PersistedTribeRecord[]; };
   offlineSoloOwners: Array<[string, number]>;
@@ -39,6 +40,7 @@ export interface PersistedWorldStateJson {
   drops: WorldGroundDrop[];
   boats?: WorldPirateBoat[];
   farmland?: WorldFarmlandTile[];
+  floorTiles?: WorldFloorTile[];
 }
 
 export interface PersistedWorldRow {
@@ -162,15 +164,11 @@ export function serializeWorldRoom(
   const chests: PersistedChestRecord[] = [];
   for (const c of room.placedChests.values()) {
     chests.push({
-      id: c.id,
-      x: c.x,
-      y: c.y,
-      radius: c.radius,
-      ownerId: c.ownerId,
-      ownerTribeId: c.ownerTribeId,
+      id: c.id, x: c.x, y: c.y, radius: c.radius,
+      ...(c.variant ? { variant: c.variant } : {}),
+      ownerId: c.ownerId, ownerTribeId: c.ownerTribeId,
       ...(c.signItemId ? { signItemId: c.signItemId } : {}),
-      items: encodeChestSlots(c.slots),
-      createdAt: c.createdAt
+      items: encodeChestSlots(c.slots), createdAt: c.createdAt
     });
   }
 
@@ -208,6 +206,7 @@ export function serializeWorldRoom(
       torches: Array.from(room.placedTorches.values()).map((t) => ({ ...t })),
       drops,
       farmland: room.farmingService.serializeAll(),
+      floorTiles: Array.from(room.placedFloorTiles.values()).map((ft) => ({ ...ft })),
       boats: Array.from(room.placedBoats.values()).map((b) => ({
         ...b,
         helmPlayerId: null,
@@ -376,15 +375,11 @@ export function hydrateWorldRoomFromRow(
       if (raw.ownerTribeId && !room.tribeManager.hasTribe(raw.ownerTribeId)) continue;
       const cPos = shiftPt(Number(raw.x) || 0, Number(raw.y) || 0);
       const chest: WorldPlacedChest = {
-        id: Math.floor(raw.id),
-        x: cPos.x,
-        y: cPos.y,
-        radius: Number(raw.radius) || 25,
-        ownerId: String(raw.ownerId || ''),
-        ownerTribeId: raw.ownerTribeId ? String(raw.ownerTribeId) : null,
+        id: Math.floor(raw.id), x: cPos.x, y: cPos.y, radius: Number(raw.radius) || 25,
+        ...(raw.variant === 'barrel' ? { variant: 'barrel' as const } : {}),
+        ownerId: String(raw.ownerId || ''), ownerTribeId: raw.ownerTribeId ? String(raw.ownerTribeId) : null,
         signItemId: typeof raw.signItemId === 'string' && getItemDef(raw.signItemId) ? raw.signItemId : null,
-        slots: decodeChestSlots(raw.items),
-        createdAt: Number(raw.createdAt) || bootNow
+        slots: decodeChestSlots(raw.items), createdAt: Number(raw.createdAt) || bootNow
       };
       room.placedChests.set(chest.id, chest);
       if (chest.id > maxChestId) maxChestId = chest.id;
@@ -469,6 +464,7 @@ export function hydrateWorldRoomFromRow(
       bootNow
     );
   }
+  const maxFloorTileId = hydrateFloorTilesCore(room.placedFloorTiles, state.floorTiles, shiftPt, (tid) => room.tribeManager.hasTribe(tid), bootNow);
   // Relocate any procedural trees/rocks that had been cleared where structures now stand
   clearOverlappingNaturalNodesForHydratedBase(room);
 
@@ -529,6 +525,7 @@ export function hydrateWorldRoomFromRow(
       wallIdSeq: Math.max(maxWallId + 1, Math.floor(Number(c?.wallIdSeq) || 1)),
       totemIdSeq: Math.max(maxTotemId + 1, Math.floor(Number(c?.totemIdSeq) || 1)),
       structureIdSeq: Math.max(maxStructureId + 1, Math.floor(Number(c?.structureIdSeq) || 1)),
+      floorTileIdSeq: Math.max(maxFloorTileId + 1, Math.floor(Number(c?.floorTileIdSeq) || 1)),
       boatIdSeq: Math.max(maxBoatId + 1, Math.floor(Number(c?.boatIdSeq) || 1))
     }
   });

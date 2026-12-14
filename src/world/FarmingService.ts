@@ -193,6 +193,7 @@ export class FarmingService {
     for (const tot of ctx.placedTotems.values()) {
       if (Math.hypot(gx - tot.x, gy - tot.y) < tot.radius + tileHalf - 2) return 'a Tribe Totem';
     }
+    if (ctx.placedFloorTiles.has(farmlandKey(gx, gy))) return 'a floor tile';
     for (const ch of ctx.placedChests.values()) {
       if (Math.hypot(gx - ch.x, gy - ch.y) < ch.radius + tileHalf - 4) return 'a Chest';
     }
@@ -525,22 +526,7 @@ export class FarmingService {
   ): { ok: boolean; action?: string; error?: string } {
     const held = player.inventory[player.activeSlot];
     if (!held || !isShovelItem(held.itemId)) return { ok: false };
-    const now = Date.now();
-    if (now - (player.lastShovelDigAt || 0) < CONFIG.SHOVEL_CLAY_DIG_COOLDOWN_MS) return { ok: false };
-    if (Math.hypot(rawX - player.x, rawY - player.y) > 140) {
-      return { ok: false, error: 'Walk closer to dig Clay with your Shovel.' };
-    }
-    const nearMud = ctx.world.mudPatches.some((m) => Math.hypot(rawX - m.x, rawY - m.y) <= m.radius + 36);
-    const nearShore = !isStrictLandGrassPoint(rawX, rawY, ctx.world.size, 0.02);
-    if (!nearMud && !nearShore) {
-      return { ok: false, error: 'Dig near a Mud Patch or beach shoreline to gather Clay.' };
-    }
-    player.lastShovelDigAt = now;
-    const gain = held.itemId === 'stone_shovel' ? 3 : 2;
-    this.grantItemOrDrop(ctx, player, 'clay', gain, Math.round(rawX), Math.round(rawY));
-    ctx.syncPlayerInventory(player);
-    ctx.emitPlayerEvent(player.id, { type: 'ACTION_NOTICE', message: `Dug +${gain} Clay`, x: Math.round(rawX), y: Math.round(rawY) });
-    return { ok: true, action: 'clay_dug' };
+    return { ok: false, error: 'Shovels are currently In Development.' };
   }
 
   public handleHarvestTile(

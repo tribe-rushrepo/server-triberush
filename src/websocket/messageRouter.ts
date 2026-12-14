@@ -382,6 +382,10 @@ export async function dispatchClientMessage(
       sendNoticeIfError(ctx, worldRoom.handleToggleWallGate(playerId, msg.structureId));
       return;
     }
+    case 'SIT_BENCH': {
+      sendNoticeIfError(ctx, worldRoom.handleSitBench(playerId, msg.structureId));
+      return;
+    }
     case 'BLUEPRINT_REMOVE_ENTITY': {
       sendNoticeIfError(
         ctx,

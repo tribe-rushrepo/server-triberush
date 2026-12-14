@@ -9,6 +9,7 @@ import {
 import { BUSH_FRUIT_ITEMS, type WorldRoomContext } from './roomContext.js';
 import { handleLimitlessBasicCore } from './AdminLimitlessHandler.js';
 import { handleAdminPolearmSwingCore } from './AdminPolearmHandler.js';
+import { clearSeatedBenchForPlayer } from './BenchAndFloorHandler.js';
 import { startBrokenTotemCollapseCore } from './TotemLifecycleHandler.js';
 
 export function handleSwingCore(
@@ -28,6 +29,7 @@ export function handleSwingCore(
   const player = ctx.playersById.get(playerId);
   if (!player || player.isDead) return { ok: false, blockedReason: 'Cannot swing while dead' };
   if (Date.now() < (player.domainParalyzedUntil || 0)) return { ok: false };
+  if (player.seatedBenchId) clearSeatedBenchForPlayer(ctx, player, true);
 
   const limitlessBasicRes = handleLimitlessBasicCore(ctx, playerId, angle);
   if (limitlessBasicRes) return limitlessBasicRes;

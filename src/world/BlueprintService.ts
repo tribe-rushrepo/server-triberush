@@ -7,6 +7,7 @@ import type {
   ItemId,
   SavedBaseBlueprintSlot,
   WorldFarmlandTile,
+  WorldFloorTile,
   WorldPlacedChest,
   WorldPlacedStructure,
   WorldPlacedTorch,
@@ -46,24 +47,10 @@ interface PersistedBlueprintPayload {
 }
 
 const ALLOWED_STORED_BUILD_IDS = new Set<string>([
-  'tribe_totem',
-  'pole_banner',
-  'wooden_wall',
-  'wooden_wall_1x1',
-  'wall_gate',
-  'campfire',
-  'cooking_pot',
-  'wooden_chest',
-  'torch',
-  'hut',
-  'hut_box',
-  'windmill',
-  'composter',
-  'water_wheel',
-  'well_water',
-  'watchtower',
-  'dock_hut',
-  'pirate_boat'
+  'tribe_totem', 'pole_banner', 'wooden_wall', 'wooden_wall_1x1', 'wall_gate',
+  'campfire', 'cooking_pot', 'wooden_chest', 'storage_barrel', 'torch',
+  'hut', 'hut_box', 'townhall', 'bench_chair', 'wooden_tile', 'stone_tile',
+  'windmill', 'composter', 'water_wheel', 'well_water', 'watchtower', 'dock_hut', 'pirate_boat'
 ]);
 
 export function sanitizeStoredBuilds(raw: unknown): BlueprintStoredBuilds {
@@ -450,7 +437,7 @@ export class BlueprintService {
     let campfireCount = 0;
     let cookingPotCount = 0;
     for (const s of slot.structures) {
-      if (s.kind === 'hut' || s.kind === 'hut_box') hutCount++;
+      if (s.kind === 'hut' || s.kind === 'hut_box' || s.kind === 'townhall') hutCount++;
       else if (s.kind === 'watchtower') watchtowerCount++;
       else if (s.kind === 'campfire') campfireCount++;
       else if (s.kind === 'cooking_pot') cookingPotCount++;
@@ -604,9 +591,10 @@ export class BlueprintService {
     chests: WorldPlacedChest[];
     torches: WorldPlacedTorch[];
     farmland?: WorldFarmlandTile[];
+    floorTiles?: WorldFloorTile[];
     now: number;
   }): SavedBaseBlueprintSlot {
-    const { ownerId, totem, walls, structures, chests, torches, farmland, now } = params;
+    const { ownerId, totem, walls, structures, chests, torches, farmland, floorTiles, now } = params;
     const anchorX = typeof totem.claimX === 'number' ? totem.claimX : totem.x;
     const anchorY = typeof totem.claimY === 'number' ? totem.claimY : totem.y;
     const slot: SavedBaseBlueprintSlot = {
@@ -640,6 +628,7 @@ export class BlueprintService {
         return {
           dx: c.x - anchorX,
           dy: c.y - anchorY,
+          ...(c.variant ? { variant: c.variant } : {}),
           ...(c.signItemId ? { signItemId: c.signItemId } : {}),
           ...(sparseItems.length > 0 ? { items: sparseItems } : {})
         };
@@ -661,6 +650,9 @@ export class BlueprintService {
               wateredRemainingMs: Math.max(0, Math.round((f.wateredUntil || 0) - now))
             }))
           }
+        : {}),
+      ...(floorTiles && floorTiles.length > 0
+        ? { floorTiles: floorTiles.map((ft) => ({ dx: ft.gx - anchorX, dy: ft.gy - anchorY, kind: ft.kind })) }
         : {}),
       savedAt: now
     };

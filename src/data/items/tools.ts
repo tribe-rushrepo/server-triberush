@@ -192,6 +192,7 @@ export const TOOL_ITEMS: readonly Omit<ItemDefinition, 'netId'>[] = [
     handStyle: 'heavy_swing',
     trailTheme: 'wood',
     toolTier: 1,
+    inDevelopment: true,
     combat: {
       cooldownMs: 480,
       durationMs: 340,
@@ -217,6 +218,7 @@ export const TOOL_ITEMS: readonly Omit<ItemDefinition, 'netId'>[] = [
     handStyle: 'heavy_swing',
     trailTheme: 'stone',
     toolTier: 2,
+    inDevelopment: true,
     combat: {
       cooldownMs: 420,
       durationMs: 310,

@@ -270,10 +270,24 @@ export interface WorldPlacedChest {
   x: number;
   y: number;
   radius: number;
+  variant?: 'chest' | 'barrel';
   ownerId: string;
   ownerTribeId: string | null;
   signItemId?: ItemId | null;
   slots: Array<InventorySlotItem | null>;
+  createdAt: number;
+}
+
+export type FloorTileKind = 'wooden_tile' | 'stone_tile';
+
+export interface WorldFloorTile {
+  id: number;
+  key: string;
+  gx: number;
+  gy: number;
+  kind: FloorTileKind;
+  ownerId: string;
+  tribeId: string | null;
   createdAt: number;
 }
 
@@ -291,6 +305,8 @@ export type WallOrientation = 'h' | 'v';
 export type StructureKind =
   | 'hut'
   | 'hut_box'
+  | 'townhall'
+  | 'bench_chair'
   | 'windmill'
   | 'composter'
   | 'wall_gate'
@@ -450,12 +466,19 @@ export interface SavedBlueprintPointItem {
 export interface SavedBlueprintChestItem {
   dx: number;
   dy: number;
+  variant?: 'chest' | 'barrel';
   signItemId?: ItemId | null;
   items?: Array<[number, ItemId, number]>; // Sparse [slotIndex, itemId, count] preserving chest loot!
 }
 
+export interface SavedBlueprintFloorTileItem {
+  dx: number;
+  dy: number;
+  kind: FloorTileKind;
+}
+
 export type BlueprintStoredBuilds = Record<string, number>;
-export type BlueprintTargetKind = 'wall' | 'structure' | 'chest' | 'torch' | 'totem' | 'boat';
+export type BlueprintTargetKind = 'wall' | 'structure' | 'chest' | 'torch' | 'totem' | 'boat' | 'floor_tile';
 
 export interface SavedBlueprintFarmlandItem {
   dx: number;
@@ -480,6 +503,7 @@ export interface SavedBaseBlueprintSlot {
   chests: SavedBlueprintChestItem[];
   torches: SavedBlueprintPointItem[];
   farmland?: SavedBlueprintFarmlandItem[];
+  floorTiles?: SavedBlueprintFloorTileItem[];
   savedAt: number;
 }
 
@@ -637,4 +661,6 @@ export interface ActiveWorldPlayer {
   waterBucketCharges?: number;
   lastHoeAt?: number;
   lastShovelDigAt?: number;
+  seatedBenchId?: number | null;
+  seatedSeatIdx?: 0 | 1;
 }

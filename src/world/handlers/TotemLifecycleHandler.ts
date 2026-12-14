@@ -3,6 +3,7 @@ import type {
   ActiveWorldPlayer,
   BrokenTotemCollapseZone,
   WorldFarmlandTile,
+  WorldFloorTile,
   WorldPirateBoat,
   WorldPlacedChest,
   WorldPlacedStructure,
@@ -11,6 +12,7 @@ import type {
   WorldPlacedWall
 } from '../../models/types.js';
 import type { BlueprintSlotSummary } from '../BlueprintService.js';
+import { packFloorTilesInTotemCore } from './BenchAndFloorHandler.js';
 import type { WorldRoomContext } from './roomContext.js';
 
 export function countPlayersAboardBoat(
@@ -285,6 +287,13 @@ export function syncStandingBaseAutosaveCore(
     farmland.push(f);
   }
 
+  const floorTiles: WorldFloorTile[] = [];
+  for (const ft of ctx.placedFloorTiles.values()) {
+    if (!matchOwnerOrTribe(ft.ownerId, ft.tribeId)) continue;
+    if (!ctx.totemService.isPointInsideTotem(totem, ft.gx, ft.gy, -4)) continue;
+    floorTiles.push(ft);
+  }
+
   ctx.blueprintService.saveSlot({
     ownerId: vaultKey,
     totem,
@@ -293,6 +302,7 @@ export function syncStandingBaseAutosaveCore(
     chests,
     torches,
     farmland,
+    floorTiles,
     now
   });
 
@@ -410,6 +420,7 @@ export function packAndVanishTribeBaseCore(
       torchIds.push(t.id);
     }
   }
+  packFloorTilesInTotemCore(ctx, totem, tribeId);
 
   ctx.emitRosterEvent({
     type: 'BLUEPRINT_BASE_PACKED',
@@ -570,6 +581,16 @@ export function stepDormantTotemsAndCollapseZonesCore(
         ctx.placedTorches.delete(t.id);
         ctx.emitRosterEvent({ type: 'TORCH_REMOVED', id: t.id });
       }
+    }
+    let removedAnyFloor = false;
+    for (const [k, ft] of Array.from(ctx.placedFloorTiles.entries())) {
+      if (belongs(ft.ownerId, ft.tribeId) && inZone(ft.gx, ft.gy)) {
+        ctx.placedFloorTiles.delete(k);
+        removedAnyFloor = true;
+      }
+    }
+    if (removedAnyFloor) {
+      ctx.emitRosterEvent({ type: 'FLOOR_TILES_SYNC', floorTiles: Array.from(ctx.placedFloorTiles.values()) });
     }
 
     ctx.blueprintService.clearSlot(zone.tribeId || zone.ownerId);

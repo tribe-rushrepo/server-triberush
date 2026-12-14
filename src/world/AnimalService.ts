@@ -267,27 +267,32 @@ export class AnimalService {
           typeof featherRollOverride === 'number' ? featherRollOverride : Math.random();
         if (animal.kind === 'chicken') {
           if (fRoll < CONFIG.CHICKEN_FEATHER_DROP_CHANCE) {
-            const featherCount = 1 + Math.floor(Math.random() * 4);
+            const featherCount = 2 + Math.floor(Math.random() * 3); // 2-4 feathers (90%)
+            callbacks.onSpawnDrop('feather', featherCount, animal.x, animal.y);
+          }
+        } else if (animal.kind === 'duck') {
+          if (fRoll < CONFIG.DUCK_FEATHER_DROP_CHANCE) {
+            const featherCount = 2 + Math.floor(Math.random() * 3); // 2-4 feathers (90%)
             callbacks.onSpawnDrop('feather', featherCount, animal.x, animal.y);
           }
         } else if (animal.kind === 'sparrow') {
           if (fRoll < CONFIG.SPARROW_FEATHER_DROP_CHANCE) {
-            const featherCount = 2 + Math.floor(Math.random() * 2); // 2-3 feathers (70%)
+            const featherCount = 2 + Math.floor(Math.random() * 2); // 2-3 feathers (95%)
             callbacks.onSpawnDrop('feather', featherCount, animal.x, animal.y);
           }
         } else if (animal.kind === 'crow') {
           if (fRoll < CONFIG.CROW_FEATHER_DROP_CHANCE) {
-            const featherCount = 4 + Math.floor(Math.random() * 3); // 4-6 feathers (80%)
+            const featherCount = 4 + Math.floor(Math.random() * 3); // 4-6 feathers (100%)
             callbacks.onSpawnDrop('feather', featherCount, animal.x, animal.y);
           }
         } else if (animal.kind === 'seagull') {
           if (fRoll < CONFIG.SEAGULL_FEATHER_DROP_CHANCE) {
-            const featherCount = 2 + Math.floor(Math.random() * 5); // 2-6 feathers (50%)
+            const featherCount = 3 + Math.floor(Math.random() * 4); // 3-6 feathers (90%)
             callbacks.onSpawnDrop('feather', featherCount, animal.x, animal.y);
           }
         } else if (animal.kind === 'sandpiper') {
           if (fRoll < CONFIG.SANDPIPER_FEATHER_DROP_CHANCE) {
-            const featherCount = 1 + Math.floor(Math.random() * 2); // 1-2 feathers (50%)
+            const featherCount = 2 + Math.floor(Math.random() * 3); // 2-4 feathers (90%)
             callbacks.onSpawnDrop('feather', featherCount, animal.x, animal.y);
           }
         }

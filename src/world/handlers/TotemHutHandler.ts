@@ -4,6 +4,12 @@ import type {
   WorldPlacedStructure,
   WorldPlacedTotem
 } from '../../models/types.js';
+import {
+  purgeFloorTilesForSoloOwnerCore,
+  purgeFloorTilesForTribeCore,
+  releaseSeatedPlayersOnBench
+} from './BenchAndFloorHandler.js';
+import { buildTownhallWallColliders } from './BoxHutInteriorHelper.js';
 import { packAndVanishTribeBaseCore } from './TotemLifecycleHandler.js';
 import type { WorldRoomContext } from './roomContext.js';
 
@@ -25,6 +31,7 @@ export function checkPlayerShelterCore(
       nearCampfire = true;
     } else if (
       ((s.kind === 'hut' || s.kind === 'hut_box') && dSq <= hutRadSq) ||
+      (s.kind === 'townhall' && Math.abs(dx) <= 184 && Math.abs(dy) <= 184) ||
       (s.kind === 'dock_hut' && dSq <= 150 * 150)
     ) {
       insideHut = true;
@@ -42,6 +49,14 @@ export function registerStructureCollidersCore(
     ctx.world.registerHutColliders(s.id, s.x, s.y, 0);
   } else if (s.kind === 'hut_box') {
     ctx.world.registerBoxHutColliders(s.id, s.x, s.y, s.rotationQuarter);
+  } else if (s.kind === 'townhall') {
+    ctx.world.removeBoxCollider('structure', s.id, s.x, s.y, 198, 198);
+    const walls = buildTownhallWallColliders(s.id, s.x, s.y, s.rotationQuarter);
+    for (let i = 0; i < walls.length; i++) ctx.world.addBoxCollider(walls[i]);
+  } else if (s.kind === 'bench_chair') {
+    ctx.world.removeBoxCollider('structure', s.id, s.x, s.y, 68, 68);
+    const isV = (s.rotationQuarter & 1) === 1;
+    ctx.world.addBoxCollider({ kind: 'structure', id: s.id, x: s.x, y: s.y, halfW: isV ? 18 : 52, halfH: isV ? 52 : 18 });
   } else if (s.kind === 'windmill' || s.kind === 'water_wheel') {
     ctx.world.addSolidCollider({ kind: 'structure', id: s.id, x: s.x, y: s.y, radius: 74 });
   } else if (s.kind === 'well_water') {
@@ -89,6 +104,14 @@ export function removeStructureEntityCore(
     for (const p of ctx.playersById.values()) {
       if (p.homeHutId === s.id) p.homeHutId = null;
     }
+  } else if (s.kind === 'townhall') {
+    ctx.world.removeBoxCollider('structure', s.id, s.x, s.y, 198, 198);
+    for (const p of ctx.playersById.values()) {
+      if (p.homeHutId === s.id) p.homeHutId = null;
+    }
+  } else if (s.kind === 'bench_chair') {
+    ctx.world.removeBoxCollider('structure', s.id, s.x, s.y, 68, 68);
+    releaseSeatedPlayersOnBench(ctx, s.id);
   } else if (s.kind === 'windmill' || s.kind === 'water_wheel') {
     ctx.world.removeSolidCollider('structure', s.id, s.x, s.y, 74);
   } else if (s.kind === 'well_water') {
@@ -177,6 +200,7 @@ export function purgeUnpackedBuildsForTribeCore(ctx: WorldRoomContext, tribeId: 
     ctx.emitRosterEvent({ type: 'FARMLAND_SYNC', farmland: ctx.farmingService.serializeAll() });
     removedAny = true;
   }
+  if (purgeFloorTilesForTribeCore(ctx, tribeId)) removedAny = true;
   return removedAny;
 }
 
@@ -237,6 +261,7 @@ export function purgeUnpackedSoloBuildsForOwnerCore(
     ctx.emitRosterEvent({ type: 'FARMLAND_SYNC', farmland: ctx.farmingService.serializeAll() });
     removedAny = true;
   }
+  if (purgeFloorTilesForSoloOwnerCore(ctx, ownerId)) removedAny = true;
   return removedAny;
 }
 
@@ -356,17 +381,18 @@ export function handleSetHutHomeCore(
   const player = ctx.playersById.get(playerId);
   if (!player || player.isDead) return { ok: false, error: 'Player not available.' };
   const s = ctx.placedStructures.get(structureId);
-  if (!s || (s.kind !== 'hut' && s.kind !== 'hut_box')) return { ok: false, error: 'Hut not found.' };
+  if (!s || (s.kind !== 'hut' && s.kind !== 'hut_box' && s.kind !== 'townhall')) return { ok: false, error: 'Hut or Townhall not found.' };
   if (s.ownerId !== player.id && (!player.tribeId || s.tribeId !== player.tribeId)) {
-    return { ok: false, error: 'This Hut belongs to another Tribe.' };
+    return { ok: false, error: 'This building belongs to another Tribe.' };
   }
-  if (Math.hypot(s.x - player.x, s.y - player.y) > 210) {
-    return { ok: false, error: 'Walk closer to the Hut to set Home.' };
+  const reachLimit = s.kind === 'townhall' ? 280 : 210;
+  if (Math.hypot(s.x - player.x, s.y - player.y) > reachLimit) {
+    return { ok: false, error: 'Walk closer to set Respawn Home.' };
   }
   player.homeHutId = s.id;
   ctx.emitPlayerEvent(player.id, {
     type: 'ACTION_NOTICE',
-    message: s.kind === 'hut_box' ? 'Home Box Hut Respawn Set!' : 'Home Circular Hut Respawn Set!',
+    message: s.kind === 'townhall' ? 'Townhall Respawn Home Set!' : s.kind === 'hut_box' ? 'Home Box Hut Respawn Set!' : 'Home Circular Hut Respawn Set!',
     x: s.x,
     y: s.y
   });

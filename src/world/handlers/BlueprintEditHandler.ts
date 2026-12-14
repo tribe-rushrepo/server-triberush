@@ -13,6 +13,7 @@ import type {
 } from '../../models/types.js';
 import { placeBuildableEntityCore } from './BuildingHandler.js';
 import { canStructureCoexistInsideBoxHut } from './BoxHutInteriorHelper.js';
+import { findFloorTileByIdCore, getEffectiveStructureTiles, releaseSeatedPlayersOnBench } from './BenchAndFloorHandler.js';
 import { removePoleBannerCore } from './PoleBannerHandler.js';
 import {
   countPlayersAboardBoat,
@@ -49,6 +50,7 @@ export function handleBlueprintPlaceBuildCore(
   if (!itemDef || !isBlueprintOnlyPlaceable(itemDef)) {
     return { ok: false, error: 'Invalid buildable item.' };
   }
+  if (itemDef.inDevelopment) return { ok: false, error: `${itemDef.name} is currently In Development.` };
 
   const requiresTotem =
     itemDef.placeable.requiresTotem !== false &&
@@ -214,6 +216,8 @@ export function handleBlueprintRemoveEntityCore(
       s.kind === 'dock_hut' ? 'Coastal Dock & Hut'
         : s.kind === 'hut' ? 'Circular Hut'
         : s.kind === 'hut_box' ? 'Timber Box Hut'
+        : s.kind === 'townhall' ? 'Townhall'
+        : s.kind === 'bench_chair' ? 'Bench Chair'
         : s.kind === 'windmill' ? 'Grain Windmill'
         : s.kind === 'composter' ? 'Oak Composter'
         : s.kind === 'wall_gate' ? 'Wooden Wall Gate'
@@ -248,10 +252,22 @@ export function handleBlueprintRemoveEntityCore(
     ctx.placedChests.delete(chest.id);
     ctx.world.removeSolidCollider('chest', chest.id, chest.x, chest.y, chest.radius);
     ctx.emitRosterEvent({ type: 'CHEST_REMOVED', id: chest.id });
-    mappedItemId = 'wooden_chest';
+    mappedItemId = chest.variant === 'barrel' ? 'storage_barrel' : 'wooden_chest';
     entityX = chest.x;
     entityY = chest.y;
-    label = 'Wooden Chest';
+    label = chest.variant === 'barrel' ? 'Storage Barrel' : 'Wooden Chest';
+  } else if (targetKind === 'floor_tile') {
+    const ft = findFloorTileByIdCore(ctx, targetId);
+    if (!ft) return { ok: false, error: 'Floor tile not found.' };
+    if (!ctx.canTribeManageEntity(player, ft.ownerId, ft.tribeId)) {
+      return { ok: false, error: 'Only Tribe builders can remove this floor tile.' };
+    }
+    ctx.placedFloorTiles.delete(ft.key);
+    ctx.emitRosterEvent({ type: 'FLOOR_TILE_REMOVED', key: ft.key, id: ft.id });
+    mappedItemId = ft.kind;
+    entityX = ft.gx;
+    entityY = ft.gy;
+    label = ft.kind === 'stone_tile' ? 'Stone Floor Tile' : 'Wooden Floor Tile';
   } else if (targetKind === 'torch') {
     const torch = ctx.placedTorches.get(targetId);
     if (!torch) return { ok: false, error: 'Torch not found.' };
@@ -467,11 +483,18 @@ export function handleBlueprintMoveEntityCore(
         error: 'Only the Tribe Host or members with Build Permission can move this structure.'
       };
     }
-    const placeX = s.tilesW % 2 === 1 ? snapTileCenter(targetX) : snapGridLine(targetX);
-    const placeY = s.tilesH % 2 === 1 ? snapTileCenter(targetY) : snapGridLine(targetY);
-    const halfW = (s.tilesW * CONFIG.BUILD_GRID_SIZE) / 2;
-    const halfH = (s.tilesH * CONFIG.BUILD_GRID_SIZE) / 2;
-    if (Math.hypot(placeX - player.x, placeY - player.y) > 260) {
+    const nextRot: RotationQuarter =
+      (s.kind === 'watchtower' || s.kind === 'dock_hut' || s.kind === 'hut_box' || s.kind === 'townhall' || s.kind === 'bench_chair' || s.kind === 'windmill' || s.kind === 'wall_gate' || s.kind === 'water_wheel') && typeof rotationQuarter === 'number'
+        ? ((Math.floor(rotationQuarter) & 3) as RotationQuarter)
+        : s.rotationQuarter;
+    const baseTilesW = s.kind === 'bench_chair' ? 2 : s.tilesW;
+    const baseTilesH = s.kind === 'bench_chair' ? 1 : s.tilesH;
+    const eff = getEffectiveStructureTiles(baseTilesW, baseTilesH, nextRot);
+    const placeX = eff.tilesW % 2 === 1 ? snapTileCenter(targetX) : snapGridLine(targetX);
+    const placeY = eff.tilesH % 2 === 1 ? snapTileCenter(targetY) : snapGridLine(targetY);
+    const halfW = (eff.tilesW * CONFIG.BUILD_GRID_SIZE) / 2;
+    const halfH = (eff.tilesH * CONFIG.BUILD_GRID_SIZE) / 2;
+    if (Math.hypot(placeX - player.x, placeY - player.y) > (s.kind === 'townhall' ? 380 : 260)) {
       return { ok: false, error: 'Move closer to relocate this structure.' };
     }
     const moveStructClaim = ctx.totemService.findCoveringTribeClaim(
@@ -501,6 +524,8 @@ export function handleBlueprintMoveEntityCore(
     const prevY = s.y;
     if (s.kind === 'hut') ctx.world.removeHutColliders(s.id, prevX, prevY);
     else if (s.kind === 'hut_box') ctx.world.removeBoxHutColliders(s.id, prevX, prevY);
+    else if (s.kind === 'townhall') ctx.world.removeBoxCollider('structure', s.id, prevX, prevY, 198, 198);
+    else if (s.kind === 'bench_chair') { ctx.world.removeBoxCollider('structure', s.id, prevX, prevY, 68, 68); releaseSeatedPlayersOnBench(ctx, s.id); }
     else if (s.kind === 'windmill' || s.kind === 'water_wheel') ctx.world.removeSolidCollider('structure', s.id, prevX, prevY, 74);
     else if (s.kind === 'well_water') ctx.world.removeSolidCollider('structure', s.id, prevX, prevY, 44);
     else if (s.kind === 'composter' || s.kind === 'haybale') ctx.world.removeSolidCollider('structure', s.id, prevX, prevY, 26);
@@ -521,9 +546,9 @@ export function handleBlueprintMoveEntityCore(
     }
     s.x = placeX;
     s.y = placeY;
-    if ((s.kind === 'watchtower' || s.kind === 'dock_hut' || s.kind === 'hut_box' || s.kind === 'windmill' || s.kind === 'wall_gate' || s.kind === 'water_wheel') && typeof rotationQuarter === 'number') {
-      s.rotationQuarter = (Math.floor(rotationQuarter) & 3) as RotationQuarter;
-    }
+    s.tilesW = eff.tilesW;
+    s.tilesH = eff.tilesH;
+    s.rotationQuarter = nextRot;
     ctx.registerStructureColliders(s);
     ctx.emitRosterEvent({ type: 'STRUCTURE_PLACED', structure: s });
     syncAfterMove(moveStructClaim);
@@ -585,6 +610,7 @@ export function handleBlueprintMoveEntityCore(
         x: chest.x,
         y: chest.y,
         radius: chest.radius,
+        ...(chest.variant ? { variant: chest.variant } : {}),
         ownerId: chest.ownerId,
         ownerTribeId: chest.ownerTribeId,
         signItemId: chest.signItemId ?? null

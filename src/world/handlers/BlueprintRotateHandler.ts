@@ -1,5 +1,6 @@
 import { CONFIG } from '../../config/index.js';
 import type { RotationQuarter, WallOrientation } from '../../models/types.js';
+import { getEffectiveStructureTiles, releaseSeatedPlayersOnBench } from './BenchAndFloorHandler.js';
 import type { WorldRoomContext } from './roomContext.js';
 
 export function handleBlueprintRotateEntityCore(
@@ -44,6 +45,8 @@ export function handleBlueprintRotateEntityCore(
       s.kind !== 'dock_hut' &&
       s.kind !== 'wall_gate' &&
       s.kind !== 'hut_box' &&
+      s.kind !== 'townhall' &&
+      s.kind !== 'bench_chair' &&
       s.kind !== 'windmill' &&
       s.kind !== 'water_wheel' &&
       s.kind !== 'well_water' &&
@@ -56,8 +59,18 @@ export function handleBlueprintRotateEntityCore(
       ctx.world.removeSolidCollider('structure', s.id, s.x, s.y, 72);
     } else if (s.kind === 'hut_box') {
       ctx.world.removeBoxHutColliders(s.id, s.x, s.y);
+    } else if (s.kind === 'townhall') {
+      ctx.world.removeBoxCollider('structure', s.id, s.x, s.y, 198, 198);
+    } else if (s.kind === 'bench_chair') {
+      ctx.world.removeBoxCollider('structure', s.id, s.x, s.y, 68, 68);
+      releaseSeatedPlayersOnBench(ctx, s.id);
     }
     s.rotationQuarter = ((s.rotationQuarter + 1) & 3) as RotationQuarter;
+    if (s.kind === 'bench_chair') {
+      const eff = getEffectiveStructureTiles(2, 1, s.rotationQuarter);
+      s.tilesW = eff.tilesW;
+      s.tilesH = eff.tilesH;
+    }
     ctx.registerStructureColliders(s);
     ctx.emitRosterEvent({ type: 'STRUCTURE_PLACED', structure: s });
     const sTotem = ctx.totemService.findTotemForTribe(

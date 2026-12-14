@@ -10,7 +10,8 @@ export const HUT_BOX_INDOOR_STRUCTURE_KINDS: ReadonlySet<StructureKind> = new Se
   'composter',
   'haybale',
   'campfire',
-  'cooking_pot'
+  'cooking_pot',
+  'bench_chair'
 ]);
 
 export function isIndoorAllowedInBoxHut(kind: StructureKind): boolean {
@@ -18,7 +19,8 @@ export function isIndoorAllowedInBoxHut(kind: StructureKind): boolean {
 }
 
 /**
- * Checks whether a small item/furniture box fits cleanly inside the playable square room of a 3x3 Timber Box Hut.
+ * Checks whether a small item/furniture box fits cleanly inside the playable square room of a
+ * 3x3 Timber Box Hut (`hut_box`) OR 6x6 Grand Townhall (`townhall`).
  */
 export function isRectInsideBoxHutInterior(
   hut: Pick<WorldPlacedStructure, 'kind' | 'x' | 'y'>,
@@ -27,8 +29,8 @@ export function isRectInsideBoxHutInterior(
   halfW: number,
   halfH: number
 ): boolean {
-  if (hut.kind !== 'hut_box') return false;
-  const innerLimit = 96;
+  if (hut.kind !== 'hut_box' && hut.kind !== 'townhall') return false;
+  const innerLimit = hut.kind === 'townhall' ? 182 : 96;
   return (
     Math.abs(px - hut.x) + halfW <= innerLimit &&
     Math.abs(py - hut.y) + halfH <= innerLimit
@@ -37,7 +39,7 @@ export function isRectInsideBoxHutInterior(
 
 /**
  * Determines whether a candidate structure placement (`sKind` at `placeX, placeY`) may coexist
- * with an already-placed structure `other` (specifically allowing indoor stations inside `hut_box`).
+ * with an already-placed structure `other` (allowing indoor stations/furniture inside `hut_box` or `townhall`).
  */
 export function canStructureCoexistInsideBoxHut(
   sKind: StructureKind,
@@ -47,7 +49,7 @@ export function canStructureCoexistInsideBoxHut(
   halfH: number,
   other: WorldPlacedStructure
 ): boolean {
-  if (other.kind === 'hut_box' && isIndoorAllowedInBoxHut(sKind)) {
+  if ((other.kind === 'hut_box' || other.kind === 'townhall') && isIndoorAllowedInBoxHut(sKind)) {
     return isRectInsideBoxHutInterior(other, placeX, placeY, halfW, halfH);
   }
   return false;
@@ -77,6 +79,61 @@ export function buildBoxHutWallColliders(
     { lx: 62, ly: wallCenter, hw: 32, hh: thickHalf }
   ];
 
+  const rot = (rotationQuarter & 3) as RotationQuarter;
+  const out: BoxCollider[] = [];
+  for (let i = 0; i < localBoxes.length; i++) {
+    const b = localBoxes[i];
+    let rx = b.lx;
+    let ry = b.ly;
+    let rhw = b.hw;
+    let rhh = b.hh;
+    if (rot === 1) {
+      rx = -b.ly;
+      ry = b.lx;
+      rhw = b.hh;
+      rhh = b.hw;
+    } else if (rot === 2) {
+      rx = -b.lx;
+      ry = -b.ly;
+    } else if (rot === 3) {
+      rx = b.ly;
+      ry = -b.lx;
+      rhw = b.hh;
+      rhh = b.hw;
+    }
+    out.push({
+      kind: 'structure',
+      id: structureId,
+      x: x + rx,
+      y: y + ry,
+      halfW: rhw,
+      halfH: rhh
+    });
+  }
+  return out;
+}
+
+/**
+ * Builds crisp 6x6 hollow perimeter wall BoxColliders for the Grand Townhall (384x384 outer,
+ * open 352x352 grand hall interior with a wide 96px arched entrance on the rotated front side).
+ */
+export function buildTownhallWallColliders(
+  structureId: number,
+  x: number,
+  y: number,
+  rotationQuarter: RotationQuarter = 0
+): BoxCollider[] {
+  const wallCenter = 186;
+  const thickHalf = 6;
+  const fullHalf = 190;
+  // Local entrance side is +Y (South) at rotation 0, leaving 96px doorway (-48..+48)
+  const localBoxes: Array<{ lx: number; ly: number; hw: number; hh: number }> = [
+    { lx: 0, ly: -wallCenter, hw: fullHalf, hh: thickHalf },
+    { lx: -wallCenter, ly: 0, hw: thickHalf, hh: fullHalf },
+    { lx: wallCenter, ly: 0, hw: thickHalf, hh: fullHalf },
+    { lx: -119, ly: wallCenter, hw: 71, hh: thickHalf },
+    { lx: 119, ly: wallCenter, hw: 71, hh: thickHalf }
+  ];
   const rot = (rotationQuarter & 3) as RotationQuarter;
   const out: BoxCollider[] = [];
   for (let i = 0; i < localBoxes.length; i++) {

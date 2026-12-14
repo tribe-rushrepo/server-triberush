@@ -111,6 +111,7 @@ export function getClientCatalogPayload(): readonly ClientCatalogItem[] {
     ...(item.equippable ? { equippable: item.equippable } : {}),
     ...(typeof item.lightRadius === 'number' ? { lightRadius: item.lightRadius } : {}),
     ...(item.providesWarmth ? { providesWarmth: true } : {}),
+    ...(item.inDevelopment ? { inDevelopment: true } : {}),
     ...(item.recipe
       ? {
           recipe: {

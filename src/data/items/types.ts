@@ -42,6 +42,9 @@ export interface ItemPlaceableConfig {
     | 'pole_banner'
     | 'hut'
     | 'hut_box'
+    | 'townhall'
+    | 'bench_chair'
+    | 'floor_tile'
     | 'windmill'
     | 'composter'
     | 'water_wheel'
@@ -52,6 +55,8 @@ export interface ItemPlaceableConfig {
     | 'cooking_pot'
     | 'dock_hut'
     | 'pirate_boat';
+  variant?: 'chest' | 'barrel';
+  floorVariant?: 'wooden_tile' | 'stone_tile';
   maxDistance: number;
   radius?: number;
   chestSlots?: number;
@@ -92,6 +97,7 @@ export interface ItemDefinition {
   equippable?: ItemEquippableConfig;
   lightRadius?: number;
   providesWarmth?: boolean;
+  inDevelopment?: boolean;
   recipe?: ItemRecipeConfig;
 }
 
@@ -111,6 +117,7 @@ export interface ClientCatalogItem {
   equippable?: ItemEquippableConfig;
   lightRadius?: number;
   providesWarmth?: boolean;
+  inDevelopment?: boolean;
   recipe?: {
     costs: Array<{ itemId: string; label: string; count: number }>;
     outputCount: number;

@@ -20,6 +20,7 @@ import {
   stepAdminLimitlessWorldCore
 } from './AdminLimitlessHandler.js';
 import { isPlayerProtectedByInfinity } from './LimitlessDestructionHelper.js';
+import { clearSeatedBenchForPlayer, stepSeatedBenchPlayer } from './BenchAndFloorHandler.js';
 import {
   broadcastTribePositionsSync,
   broadcastWatchtowerRadars,
@@ -154,7 +155,7 @@ export function joinPlayerCore(
   const candidateStructKind = candidateHutId !== null ? ctx.placedStructures.get(candidateHutId)?.kind : undefined;
   const restoredHomeHutId =
     candidateHutId !== null &&
-    (resumed !== null || candidateStructKind === 'hut' || candidateStructKind === 'hut_box')
+    (resumed !== null || candidateStructKind === 'hut' || candidateStructKind === 'hut_box' || candidateStructKind === 'townhall')
       ? candidateHutId
       : null;
 
@@ -333,6 +334,7 @@ export function removePlayerCore(
   ctx.pirateBoatService.releasePlayerFromBoats(existing, ctx.placedBoats, (b) =>
     ctx.emitRosterEvent({ type: 'BOAT_UPDATED', boat: ctx.pirateBoatService.serializeBoat(b) })
   );
+  clearSeatedBenchForPlayer(ctx, existing, false);
   clearLimitlessStateForPlayer(ctx, existing, false);
   ctx.playersById.delete(playerId);
   ctx.playersByShortId.delete(existing.shortId);
@@ -464,26 +466,24 @@ export function stepPlayersAndWorldCore(
     }
 
     if (p.isDead) {
+      if (p.seatedBenchId) clearSeatedBenchForPlayer(ctx, p, false);
       if (p.aboardBoatId) {
         ctx.pirateBoatService.releasePlayerFromBoats(p, ctx.placedBoats, (b) =>
           ctx.emitRosterEvent({ type: 'BOAT_UPDATED', boat: ctx.pirateBoatService.serializeBoat(b) })
         );
       }
-      p.vx = 0;
-      p.vy = 0;
-      p.kbVx = 0;
-      p.kbVy = 0;
-      if (p.pendingInputSeq !== undefined) {
-        p.lastProcessedInputSeq = p.pendingInputSeq;
-      }
+      p.vx = 0; p.vy = 0; p.kbVx = 0; p.kbVy = 0;
+      if (p.pendingInputSeq !== undefined) p.lastProcessedInputSeq = p.pendingInputSeq;
       ctx.spatialGrid.insert(p);
       continue;
     }
-
     if (p.aboardBoatId) {
-      if (p.pendingInputSeq !== undefined) {
-        p.lastProcessedInputSeq = p.pendingInputSeq;
-      }
+      if (p.pendingInputSeq !== undefined) p.lastProcessedInputSeq = p.pendingInputSeq;
+      continue;
+    }
+    if (stepSeatedBenchPlayer(ctx, p)) {
+      if (p.pendingInputSeq !== undefined) p.lastProcessedInputSeq = p.pendingInputSeq;
+      ctx.spatialGrid.insert(p);
       continue;
     }
 

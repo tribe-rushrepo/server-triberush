@@ -1,0 +1,286 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { CONFIG } from '../src/config/index.js';
+import { getClientCatalogPayload, getItemDef } from '../src/data/items/index.js';
+import { hydrateWorldRoomFromRow, serializeWorldRoom } from '../src/services/WorldPersistenceService.js';
+import { WorldRoom } from '../src/world/WorldRoom.js';
+import { floorTileKey } from '../src/world/handlers/BenchAndFloorHandler.js';
+import { snapGridLine, snapTileCenter } from '../src/world/handlers/roomContext.js';
+
+function createHarness() {
+  const room = new WorldRoom(20261215, null);
+  const rosterEvents: Array<Record<string, unknown>> = [];
+  const playerEvents: Array<{ playerId: string; payload: Record<string, unknown> }> = [];
+  room.setCallbacks({
+    onBinarySnapshot: () => {},
+    onPlayerEvent: (playerId, payload) => {
+      playerEvents.push({ playerId, payload });
+    },
+    onProximityEvent: () => {},
+    onRosterEvent: (payload) => {
+      rosterEvents.push(payload);
+    }
+  });
+  const ctx = room.getRoomContext();
+  let clearX = snapTileCenter(CONFIG.SPAWN_CENTER);
+  let clearY = snapTileCenter(CONFIG.SPAWN_CENTER);
+  outer: for (let dy = -2400; dy <= 2400; dy += 128) {
+    for (let dx = -2400; dx <= 2400; dx += 128) {
+      const cx = snapTileCenter(CONFIG.SPAWN_CENTER + dx);
+      const cy = snapTileCenter(CONFIG.SPAWN_CENTER + dy);
+      if (!ctx.world.overlapsWaterOrMud(cx, cy, 520) && !ctx.world.overlapsAnySolid(cx, cy, 520)) {
+        clearX = cx;
+        clearY = cy;
+        break outer;
+      }
+    }
+  }
+  const chief = room.joinPlayer({ id: 'p23-chief', username: 'ArchitectChief', elo: 1600, isAdmin: false }).player!;
+  chief.spawnProtectedUntil = 0;
+  const totX = snapGridLine(clearX - 384);
+  const totY = snapGridLine(clearY - 384);
+  chief.x = totX + 64;
+  chief.y = totY + 64;
+  room.handleCreateTribe(chief.id, 'GrandGuild', 'GGLD', 'public');
+  chief.inventory[0] = { itemId: 'tribe_totem', count: 1 };
+  chief.activeSlot = 0;
+  const totRes = room.handleUseOrPlaceItem(chief.id, totX, totY);
+  assert.equal(totRes.ok, true, totRes.error);
+  chief.x = clearX;
+  chief.y = clearY;
+  return { room, ctx, chief, clearX, clearY, rosterEvents, playerEvents };
+}
+
+test('Phase 23: Water Wheel & Shovels marked In Development and strictly blocked from crafting & building', () => {
+  const { room, chief, clearX, clearY } = createHarness();
+  const catalog = getClientCatalogPayload();
+  for (const id of ['water_wheel', 'wooden_shovel', 'stone_shovel']) {
+    const def = getItemDef(id);
+    assert.ok(def?.inDevelopment, `${id} must be marked inDevelopment: true`);
+    const catEntry = catalog.find((c) => c.id === id);
+    assert.equal(catEntry?.inDevelopment, true, `${id} must expose inDevelopment in client catalog`);
+  }
+
+  chief.inventory[0] = { itemId: 'wood', count: 64 };
+  chief.inventory[1] = { itemId: 'stone', count: 64 };
+  chief.inventory[2] = { itemId: 'clay', count: 64 };
+  chief.inventory[3] = { itemId: 'rope', count: 64 };
+  chief.inventory[4] = { itemId: 'blueprint', count: 1 };
+
+  const craftWoodShovel = room.handleCraftItem(chief.id, 'wooden_shovel');
+  assert.equal(craftWoodShovel.ok, false);
+  assert.match(craftWoodShovel.error || '', /In Development/i);
+
+  const craftStoneShovel = room.handleCraftItem(chief.id, 'stone_shovel');
+  assert.equal(craftStoneShovel.ok, false);
+  assert.match(craftStoneShovel.error || '', /In Development/i);
+
+  const buildWaterWheel = room.handleBlueprintPlaceBuild(chief.id, 'water_wheel', clearX, clearY);
+  assert.equal(buildWaterWheel.ok, false);
+  assert.match(buildWaterWheel.error || '', /In Development/i);
+});
+
+test('Phase 23: Boosted bird feather drop rates & Mallard Duck now drops feathers', () => {
+  const { ctx, chief } = createHarness();
+  assert.ok(CONFIG.DUCK_FEATHER_DROP_CHANCE >= 0.85, 'Duck feather drop rate must be high');
+  assert.ok(CONFIG.CHICKEN_FEATHER_DROP_CHANCE >= 0.85, 'Chicken feather drop rate must be boosted');
+  assert.ok(CONFIG.SPARROW_FEATHER_DROP_CHANCE >= 0.90, 'Sparrow feather drop rate must be boosted');
+  assert.ok(CONFIG.SEAGULL_FEATHER_DROP_CHANCE >= 0.85, 'Seagull feather drop rate must be boosted');
+
+  const duck = ctx.animalService.animals.find((a) => a.kind === 'duck' && !a.isDead);
+  assert.ok(duck, 'Expected at least one Mallard Duck in world');
+  duck.hp = 10;
+  chief.x = duck.x - 28;
+  chief.y = duck.y;
+  chief.angle = 0;
+
+  const drops: Array<{ itemId: string; count: number }> = [];
+  ctx.animalService.resolveMeleeAnimalHits(
+    chief,
+    'stone_sword',
+    { cooldownMs: 400, durationMs: 300, reach: 100, treeDmg: 0, bushDmg: 0, rockDmg: 0, combatDmg: 50, knockback: 100 },
+    {
+      onSpawnDrop: (itemId, count) => {
+        drops.push({ itemId, count });
+      },
+      onBroadcastProximityEvent: () => {},
+      onBroadcastGlobalEvent: () => {}
+    },
+    Date.now(),
+    undefined,
+    0.55 // Would fail old 0.45 rate, MUST succeed on new 0.90 duck feather drop!
+  );
+  const featherDrop = drops.find((d) => d.itemId === 'feather');
+  assert.ok(featherDrop && featherDrop.count >= 2 && featherDrop.count <= 4, `Duck must drop 2-4 feathers, got ${JSON.stringify(drops)}`);
+});
+
+test('Phase 23: 6x6 Townhall recipe, hollow walkable interior, indoor Storage Barrel (+30 slots & Sign) + Bench Chair sitting', () => {
+  const { room, ctx, chief, clearX, clearY } = createHarness();
+
+  // 1. Verify exact Townhall recipe (100 wood, 100 stone, 50 rope, 20 coal) & 6x6 footprint
+  const thDef = getItemDef('townhall')!;
+  assert.equal(thDef.placeable?.tilesW, 6);
+  assert.equal(thDef.placeable?.tilesH, 6);
+  assert.deepEqual(thDef.recipe?.costs, [
+    { itemId: 'wood', count: 100 },
+    { itemId: 'stone', count: 100 },
+    { itemId: 'rope', count: 50 },
+    { itemId: 'coal', count: 20 }
+  ]);
+
+  // 2. Place 6x6 Townhall via Blueprint (using vault stock or direct materials)
+  chief.inventory[0] = { itemId: 'blueprint', count: 1 };
+  chief.inventory[1] = { itemId: 'wood', count: 64 };
+  chief.inventory[2] = { itemId: 'wood', count: 64 };
+  chief.inventory[3] = { itemId: 'stone', count: 64 };
+  chief.inventory[4] = { itemId: 'stone', count: 64 };
+  chief.inventory[5] = { itemId: 'rope', count: 50 };
+  chief.inventory[6] = { itemId: 'coal', count: 20 };
+  chief.activeSlot = 0;
+
+  const thX = snapGridLine(clearX);
+  const thY = snapGridLine(clearY);
+  const thRes = room.handleBlueprintPlaceBuild(chief.id, 'townhall', thX, thY, undefined, 0);
+  assert.equal(thRes.ok, true, thRes.error);
+  const townhall = thRes.structure!;
+  assert.equal(townhall.kind, 'townhall');
+  assert.equal(townhall.tilesW, 6);
+  assert.equal(townhall.tilesH, 6);
+
+  // Set Respawn Home inside Townhall
+  const homeRes = room.handleSetHutHome(chief.id, townhall.id);
+  assert.equal(homeRes.ok, true, homeRes.error);
+  assert.equal(chief.homeHutId, townhall.id);
+
+  // 3. Place Storage Barrel INSIDE the 6x6 Townhall, verify 30 slots, Display Sign, and Blueprint Store -> 'storage_barrel'!
+  chief.x = townhall.x;
+  chief.y = townhall.y + 40;
+  chief.inventory[1] = { itemId: 'wood', count: 32 };
+  chief.inventory[2] = { itemId: 'rope', count: 10 };
+  const barrelX = snapTileCenter(townhall.x - 96);
+  const barrelY = snapTileCenter(townhall.y - 96);
+  const barrelRes = room.handleBlueprintPlaceBuild(chief.id, 'storage_barrel', barrelX, barrelY);
+  assert.equal(barrelRes.ok, true, `Storage Barrel inside Townhall failed: ${barrelRes.error}`);
+  const barrel = barrelRes.chest!;
+  assert.equal(barrel.variant, 'barrel');
+  assert.equal(barrel.slots.length, CONFIG.CHEST_SLOTS);
+
+  // Set Display Sign on Storage Barrel
+  chief.x = barrel.x;
+  chief.y = barrel.y + 48;
+  const signRes = room.handleSetChestSign(chief.id, barrel.id, 'wheat');
+  assert.equal(signRes.ok, true, signRes.error);
+  assert.equal(barrel.signItemId, 'wheat');
+
+  // 4. Place 2-tile Bench Chair INSIDE the Townhall, rotate 2x1 -> 1x2, and test 2-player sitting + auto-stand!
+  chief.x = townhall.x + 64;
+  chief.y = townhall.y;
+  chief.inventory[3] = { itemId: 'stone', count: 20 };
+  const benchRes = room.handleBlueprintPlaceBuild(chief.id, 'bench_chair', snapGridLine(townhall.x + 64), snapTileCenter(townhall.y - 64), undefined, 0);
+  assert.equal(benchRes.ok, true, `Bench inside Townhall failed: ${benchRes.error}`);
+  const bench = benchRes.structure!;
+  assert.equal(bench.tilesW, 2);
+  assert.equal(bench.tilesH, 1);
+
+  const rotBench = room.handleBlueprintRotateEntity(chief.id, 'structure', bench.id);
+  assert.equal(rotBench.ok, true, rotBench.error);
+  assert.equal(bench.tilesW, 1);
+  assert.equal(bench.tilesH, 2);
+
+  // Two players sit on the bench simultaneously; third player sees bench full; moving auto-stands!
+  chief.x = bench.x + 48;
+  chief.y = bench.y;
+  const sit1 = room.handleSitBench(chief.id, bench.id);
+  assert.equal(sit1.ok, true, sit1.error);
+  assert.equal(sit1.seated, true);
+  assert.equal(sit1.seatIdx, 0);
+
+  const guest2 = room.joinPlayer({ id: 'p23-g2', username: 'SitterTwo', elo: 1200, isAdmin: false }).player!;
+  guest2.x = bench.x + 48;
+  guest2.y = bench.y;
+  const sit2 = room.handleSitBench(guest2.id, bench.id);
+  assert.equal(sit2.ok, true, sit2.error);
+  assert.equal(sit2.seatIdx, 1);
+
+  const guest3 = room.joinPlayer({ id: 'p23-g3', username: 'SitterThree', elo: 1200, isAdmin: false }).player!;
+  guest3.x = bench.x + 48;
+  guest3.y = bench.y;
+  const sit3 = room.handleSitBench(guest3.id, bench.id);
+  assert.equal(sit3.ok, false);
+  assert.match(sit3.error || '', /full/i);
+
+  // Chief moves -> automatically stands up on simulation tick!
+  room.handleInputState(chief.id, 1, 0, 0, false, 1);
+  room.stepSimulation(0.05);
+  assert.equal(chief.seatedBenchId, null);
+
+  // Blueprint remove on Storage Barrel stores 'storage_barrel' (NOT 'wooden_chest')
+  const rmBarrel = room.handleBlueprintRemoveEntity(chief.id, 'chest', barrel.id);
+  assert.equal(rmBarrel.ok, true, rmBarrel.error);
+  assert.equal(rmBarrel.storedItemId, 'storage_barrel');
+  assert.equal(ctx.blueprintService.getStoredBuildCount(chief.tribeId!, 'storage_barrel'), 1);
+});
+
+test('Phase 23: Connected Wooden Tile (2 wood) & Stone Tile (2 stone) uncapped placement, walkable, coexist under builds & persist', () => {
+  const { room, ctx, chief, clearX, clearY } = createHarness();
+  const wtDef = getItemDef('wooden_tile')!;
+  const stDef = getItemDef('stone_tile')!;
+  assert.deepEqual(wtDef.recipe?.costs, [{ itemId: 'wood', count: 2 }]);
+  assert.deepEqual(stDef.recipe?.costs, [{ itemId: 'stone', count: 2 }]);
+
+  chief.inventory[0] = { itemId: 'blueprint', count: 1 };
+  chief.inventory[1] = { itemId: 'wood', count: 64 };
+  chief.inventory[2] = { itemId: 'wood', count: 64 };
+  chief.inventory[3] = { itemId: 'stone', count: 64 };
+  chief.inventory[4] = { itemId: 'stone', count: 64 };
+  chief.activeSlot = 0;
+
+  // Place 40 floor tiles (well beyond typical structure caps) — must remain strictly uncapped!
+  for (let i = 0; i < 20; i++) {
+    const gx = snapTileCenter(clearX - 256 + (i % 5) * 64);
+    const gy = snapTileCenter(clearY - 256 + Math.floor(i / 5) * 64);
+    chief.x = gx;
+    chief.y = gy;
+    const r = room.handleBlueprintPlaceBuild(chief.id, 'wooden_tile', gx, gy);
+    assert.equal(r.ok, true, `Wooden tile #${i} failed: ${r.error}`);
+  }
+  for (let i = 0; i < 20; i++) {
+    const gx = snapTileCenter(clearX + 128 + (i % 5) * 64);
+    const gy = snapTileCenter(clearY - 256 + Math.floor(i / 5) * 64);
+    chief.x = gx;
+    chief.y = gy;
+    const r = room.handleBlueprintPlaceBuild(chief.id, 'stone_tile', gx, gy);
+    assert.equal(r.ok, true, `Stone tile #${i} failed: ${r.error}`);
+  }
+  assert.equal(ctx.placedFloorTiles.size, 40);
+
+  // Chest can be placed directly ON TOP of a floor tile!
+  const sampleWoodTile = ctx.placedFloorTiles.get(floorTileKey(snapTileCenter(clearX - 256), snapTileCenter(clearY - 256)))!;
+  chief.x = sampleWoodTile.gx;
+  chief.y = sampleWoodTile.gy + 48;
+  const chestOnFloor = room.handleBlueprintPlaceBuild(chief.id, 'wooden_chest', sampleWoodTile.gx, sampleWoodTile.gy);
+  assert.equal(chestOnFloor.ok, true, `Chest on floor tile failed: ${chestOnFloor.error}`);
+
+  // Hoe tilling over an existing floor tile is cleanly blocked
+  const sampleStoneTile = ctx.placedFloorTiles.get(floorTileKey(snapTileCenter(clearX + 128), snapTileCenter(clearY - 256)))!;
+  chief.x = sampleStoneTile.gx;
+  chief.y = sampleStoneTile.gy;
+  chief.inventory[5] = { itemId: 'stone_hoe', count: 1 };
+  chief.activeSlot = 5;
+  const tillOnStone = room.handleUseOrPlaceItem(chief.id, sampleStoneTile.gx, sampleStoneTile.gy);
+  assert.equal(tillOnStone.ok, false);
+
+  // Cold restart persistence round-trip preserves all 40 floor tiles!
+  const row = serializeWorldRoom(room, 'asia', Date.now());
+  const room2 = new WorldRoom(20261215, null);
+  hydrateWorldRoomFromRow(room2, row, Date.now());
+  assert.equal(room2.placedFloorTiles.size, 40);
+  assert.equal(room2.placedFloorTiles.get(sampleStoneTile.key)?.kind, 'stone_tile');
+
+  // Blueprint removal stores the floor tile back into Blueprint vault!
+  chief.activeSlot = 0;
+  const rmFloor = room.handleBlueprintRemoveEntity(chief.id, 'floor_tile', sampleStoneTile.id);
+  assert.equal(rmFloor.ok, true, rmFloor.error);
+  assert.equal(rmFloor.storedItemId, 'stone_tile');
+  assert.equal(ctx.placedFloorTiles.size, 39);
+});

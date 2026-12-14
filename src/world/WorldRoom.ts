@@ -2,7 +2,7 @@ import { CONFIG } from '../config/index.js';
 import type {
   ActiveWorldPlayer, BlueprintTargetKind, BrokenTotemCollapseZone, DayCycleSnapshot, DayPhaseName, InventorySlotItem,
   ItemId, LeaderboardEntry, PlayerProfileData, RotationQuarter, TribeRole, TribeSummary, WallOrientation,
-  WorldBushNode, WorldGroundDrop, WorldMushroomNode, WorldPirateBoat, WorldPlacedChest, WorldPlacedStructure, WorldPlacedTorch,
+  WorldBushNode, WorldFloorTile, WorldGroundDrop, WorldMushroomNode, WorldPirateBoat, WorldPlacedChest, WorldPlacedStructure, WorldPlacedTorch,
   WorldPlacedTotem, WorldPlacedWall, WorldRockNode, WorldTreeNode
 } from '../models/types.js';
 import type { CompactInventorySave, SavedPlayerWorldState } from '../services/PlayerSaveService.js';
@@ -51,6 +51,7 @@ import {
   stepDormantTotemsAndCollapseZonesCore, syncBoatBlueprintForOwner, syncStandingBaseAutosaveCore
 } from './handlers/TotemLifecycleHandler.js';
 import { handleCookMeatCore, handleFeedStructureCore } from './handlers/StructureFuelCookHandler.js';
+import { handleSitBenchCore } from './handlers/BenchAndFloorHandler.js';
 import {
   handleChatMessageCore, handleCreateTribeCore, handleDisbandTribeCore, handleJoinTribeCore,
   handleKickTribeMemberCore, handleLeaveTribeCore, handleRenameTribeCore, handleRespondTribeLeaveCore,
@@ -63,13 +64,8 @@ import { SessionResumeCache } from './handlers/sessionResumeCache.js';
 export { BINARY_PACKET_SNAPSHOT, SNAPSHOT_HEADER_BYTES, SNAPSHOT_PLAYER_STRIDE, SNAPSHOT_TRAILER_BYTES };
 
 export interface WorldPersistenceCounters {
-  dropIdSeq: number;
-  chestIdSeq: number;
-  torchIdSeq: number;
-  wallIdSeq: number;
-  totemIdSeq: number;
-  structureIdSeq: number;
-  boatIdSeq?: number;
+  dropIdSeq: number; chestIdSeq: number; torchIdSeq: number; wallIdSeq: number;
+  totemIdSeq: number; structureIdSeq: number; floorTileIdSeq?: number; boatIdSeq?: number;
 }
 
 export class WorldRoom {
@@ -94,6 +90,7 @@ export class WorldRoom {
   public readonly placedWalls: Map<number, WorldPlacedWall> = new Map();
   public readonly placedTotems: Map<number, WorldPlacedTotem> = new Map();
   public readonly placedStructures: Map<number, WorldPlacedStructure> = new Map();
+  public readonly placedFloorTiles: Map<string, WorldFloorTile> = new Map();
   public readonly placedBoats: Map<number, WorldPirateBoat> = new Map();
   public readonly brokenTotemZones: Map<string, BrokenTotemCollapseZone> = new Map();
 
@@ -103,14 +100,8 @@ export class WorldRoom {
   private readonly pendingMushroomRespawns: Set<WorldMushroomNode> = new Set();
   private readonly offlineSoloOwners: Map<string, number> = new Map();
 
-  private nextShortId = 1;
-  private dropIdSeq = 1;
-  private chestIdSeq = 1;
-  private torchIdSeq = 1;
-  private wallIdSeq = 1;
-  private totemIdSeq = 1;
-  private structureIdSeq = 1;
-  private boatIdSeq = 1;
+  private nextShortId = 1; private dropIdSeq = 1; private chestIdSeq = 1; private torchIdSeq = 1;
+  private wallIdSeq = 1; private totemIdSeq = 1; private structureIdSeq = 1; private floorTileIdSeq = 1; private boatIdSeq = 1;
   private serverTick = 0;
 
   private dayNumber = 1;
@@ -173,6 +164,7 @@ export class WorldRoom {
       placedWalls: this.placedWalls,
       placedTotems: this.placedTotems,
       placedStructures: this.placedStructures,
+      placedFloorTiles: this.placedFloorTiles,
       placedBoats: this.placedBoats,
       brokenTotemZones: this.brokenTotemZones,
       pendingTreeRespawns: this.pendingTreeRespawns,
@@ -185,6 +177,7 @@ export class WorldRoom {
       nextWallId: () => this.wallIdSeq++,
       nextTotemId: () => this.totemIdSeq++,
       nextStructureId: () => this.structureIdSeq++,
+      nextFloorTileId: () => this.floorTileIdSeq++,
       nextBoatId: () => this.boatIdSeq++,
       getServerTick: () => this.serverTick,
       emitRosterEvent: (payload) => this.onBroadcastRosterEvent?.(payload),
@@ -300,13 +293,9 @@ export class WorldRoom {
       emptySince: this.emptySince,
       offlineSoloOwners: this.offlineSoloOwners,
       counters: {
-        dropIdSeq: this.dropIdSeq,
-        chestIdSeq: this.chestIdSeq,
-        torchIdSeq: this.torchIdSeq,
-        wallIdSeq: this.wallIdSeq,
-        totemIdSeq: this.totemIdSeq,
-        structureIdSeq: this.structureIdSeq,
-        boatIdSeq: this.boatIdSeq
+        dropIdSeq: this.dropIdSeq, chestIdSeq: this.chestIdSeq, torchIdSeq: this.torchIdSeq,
+        wallIdSeq: this.wallIdSeq, totemIdSeq: this.totemIdSeq, structureIdSeq: this.structureIdSeq,
+        floorTileIdSeq: this.floorTileIdSeq, boatIdSeq: this.boatIdSeq
       }
     };
   }
@@ -329,6 +318,7 @@ export class WorldRoom {
     this.wallIdSeq = meta.counters.wallIdSeq;
     this.totemIdSeq = meta.counters.totemIdSeq;
     this.structureIdSeq = meta.counters.structureIdSeq;
+    this.floorTileIdSeq = meta.counters.floorTileIdSeq ?? 1;
     this.boatIdSeq = meta.counters.boatIdSeq ?? 1;
   }
 
@@ -414,6 +404,7 @@ export class WorldRoom {
     this.placedWalls.clear();
     this.placedTotems.clear();
     this.placedStructures.clear();
+    this.placedFloorTiles.clear();
     this.farmingService.clear();
     this.placedBoats.clear();
     this.brokenTotemZones.clear();
@@ -513,6 +504,7 @@ export class WorldRoom {
   public handleWindmillAction(playerId: string, structureId: number, action: 'load_2' | 'load_3' | 'load_all' | 'collect' | 'collect_flour' | 'set_mode_rice' | 'set_mode_flour') { return this.farmingService.handleWindmillAction(this.ctx, playerId, structureId, action); }
   public handleComposterConvert(playerId: string, structureId: number, targetSeed: 'corn_seed' | 'potato_seed', convertAll = false) { return this.farmingService.handleComposterConvert(this.ctx, playerId, structureId, targetSeed, convertAll); }
   public handleToggleWallGate(playerId: string, structureId: number) { return this.dirtyIfOk(this.farmingService.handleToggleWallGate(this.ctx, playerId, structureId)); }
+  public handleSitBench(playerId: string, structureId: number) { return handleSitBenchCore(this.ctx, playerId, structureId); }
   public handlePickupOrHarvest(playerId: string) { return handlePickupOrHarvestCore(this.ctx, playerId); }
   public handleDropHeldItem(playerId: string, dropAll = false, source: 'inventory' | 'chest' = 'inventory', explicitSlot?: number, chestId?: number, explicitCount?: number) { const res = handleDropHeldItemCore(this.ctx, playerId, dropAll, source, explicitSlot, chestId, explicitCount); if (res.ok && source === 'chest') this.onMarkWorldDirty?.(); return res; }
   public handleMoveSlot(playerId: string, fromSource: 'inventory' | 'chest', fromSlot: number, toSource: 'inventory' | 'chest', toSlot: number, chestId?: number) { const res = handleMoveSlotCore(this.ctx, playerId, fromSource, fromSlot, toSource, toSlot, chestId); if (res.ok && (fromSource === 'chest' || toSource === 'chest')) this.onMarkWorldDirty?.(); return res; }
@@ -637,7 +629,7 @@ export class WorldRoom {
         (this.dayNumber > 1 || this.tickAccumulator > 0 || this.placedTotems.size > 0 ||
           this.brokenTotemZones.size > 0 || this.placedWalls.size > 0 ||
           this.placedStructures.size > 0 || this.placedChests.size > 0 ||
-          this.placedTorches.size > 0 || this.groundDrops.size > 0 || this.farmingService.tiles.size > 0)
+          this.placedTorches.size > 0 || this.groundDrops.size > 0 || this.farmingService.tiles.size > 0 || this.placedFloorTiles.size > 0)
       ) {
         this.resetWorldToDayOne();
       }

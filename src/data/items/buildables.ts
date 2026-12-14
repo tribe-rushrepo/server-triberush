@@ -277,6 +277,7 @@ export const BUILDABLE_ITEMS: readonly Omit<ItemDefinition, 'netId'>[] = [
     maxStack: 1,
     iconKey: 'water_wheel',
     handStyle: 'held_item',
+    inDevelopment: true,
     placeable: {
       kind: 'water_wheel',
       maxDistance: 220,
@@ -478,6 +479,126 @@ export const BUILDABLE_ITEMS: readonly Omit<ItemDefinition, 'netId'>[] = [
         { itemId: 'rope', count: 30 },
         { itemId: 'leather', count: 20 }
       ],
+      outputCount: 1,
+      station: 'hand'
+    }
+  },
+  {
+    id: 'townhall',
+    name: 'Townhall',
+    category: 'Build',
+    maxStack: 1,
+    iconKey: 'townhall',
+    handStyle: 'held_item',
+    placeable: {
+      kind: 'townhall',
+      maxDistance: 320,
+      tilesW: 6,
+      tilesH: 6,
+      rotatable: true,
+      maxHp: 3200,
+      requiresTotem: true
+    },
+    recipe: {
+      costs: [
+        { itemId: 'wood', count: 100 },
+        { itemId: 'stone', count: 100 },
+        { itemId: 'rope', count: 50 },
+        { itemId: 'coal', count: 20 }
+      ],
+      outputCount: 1,
+      station: 'hand'
+    }
+  },
+  {
+    id: 'bench_chair',
+    name: 'Bench Chair',
+    category: 'Build',
+    maxStack: 8,
+    iconKey: 'bench_chair',
+    handStyle: 'held_item',
+    placeable: {
+      kind: 'bench_chair',
+      maxDistance: 175,
+      tilesW: 2,
+      tilesH: 1,
+      rotatable: true,
+      maxHp: 450,
+      requiresTotem: true
+    },
+    recipe: {
+      costs: [
+        { itemId: 'wood', count: 12 },
+        { itemId: 'stone', count: 4 }
+      ],
+      outputCount: 1,
+      station: 'hand'
+    }
+  },
+  {
+    id: 'storage_barrel',
+    name: 'Storage Barrel',
+    category: 'Build',
+    maxStack: 4,
+    iconKey: 'storage_barrel',
+    handStyle: 'held_item',
+    placeable: {
+      kind: 'chest',
+      variant: 'barrel',
+      maxDistance: 145,
+      radius: 24,
+      tilesW: 1,
+      tilesH: 1,
+      chestSlots: 30,
+      requiresTotem: true
+    },
+    recipe: {
+      costs: [
+        { itemId: 'wood', count: 14 },
+        { itemId: 'rope', count: 2 }
+      ],
+      outputCount: 1,
+      station: 'hand'
+    }
+  },
+  {
+    id: 'wooden_tile',
+    name: 'Wooden Floor Tile',
+    category: 'Build',
+    maxStack: 64,
+    iconKey: 'wooden_tile',
+    handStyle: 'held_item',
+    placeable: {
+      kind: 'floor_tile',
+      floorVariant: 'wooden_tile',
+      maxDistance: 210,
+      tilesW: 1,
+      tilesH: 1,
+      requiresTotem: true
+    },
+    recipe: {
+      costs: [{ itemId: 'wood', count: 2 }],
+      outputCount: 1,
+      station: 'hand'
+    }
+  },
+  {
+    id: 'stone_tile',
+    name: 'Stone Floor Tile',
+    category: 'Build',
+    maxStack: 64,
+    iconKey: 'stone_tile',
+    handStyle: 'held_item',
+    placeable: {
+      kind: 'floor_tile',
+      floorVariant: 'stone_tile',
+      maxDistance: 210,
+      tilesW: 1,
+      tilesH: 1,
+      requiresTotem: true
+    },
+    recipe: {
+      costs: [{ itemId: 'stone', count: 2 }],
       outputCount: 1,
       station: 'hand'
     }
