@@ -151,13 +151,7 @@ export function joinPlayerCore(
       ? 'AEON'
       : profile.isAdmin
         ? 'dev'
-        : profile.elo >= 3800
-          ? 'Grandmaster'
-          : profile.elo >= 2800
-            ? 'Master'
-            : profile.elo >= 1800
-              ? 'Expert'
-              : null;
+        : null;
 
   const candidateHutId = stateSource ? stateSource.homeHutId : null;
   const candidateStructKind = candidateHutId !== null ? ctx.placedStructures.get(candidateHutId)?.kind : undefined;
