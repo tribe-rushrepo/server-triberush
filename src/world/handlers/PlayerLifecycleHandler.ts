@@ -150,7 +150,7 @@ export function joinPlayerCore(
     profile.earnedTitle?.toUpperCase() === 'AEON'
       ? 'AEON'
       : profile.isAdmin
-        ? 'The Game Master'
+        ? 'dev'
         : profile.elo >= 3800
           ? 'Grandmaster'
           : profile.elo >= 2800

@@ -1,4 +1,5 @@
 import { CONFIG } from '../../config/index.js';
+import { getItemDef, isBlueprintOnlyPlaceable } from '../../data/items/index.js';
 import type { ActiveWorldPlayer } from '../../models/types.js';
 import type { TribeRushAuthService } from '../../services/AuthService.js';
 import {
@@ -267,7 +268,7 @@ export async function handleAdminSlashCommandCore(params: {
   }
 
   const isPrivilegedCmd =
-    cmd === 'tp' || cmd === 'tphere' || cmd === 'kick' || cmd === 'ban' || cmd === 'unban';
+    cmd === 'tp' || cmd === 'tphere' || cmd === 'kick' || cmd === 'ban' || cmd === 'unban' || cmd === 'give';
   if (!isPrivilegedCmd) {
     // Silently drop unknown /commands so slash syntax never leaks as chat bubbles
     return { handled: true, ok: false };
@@ -307,6 +308,67 @@ export async function handleAdminSlashCommandCore(params: {
       y: Math.round(actor.y)
     });
   };
+
+  if (cmd === 'give') {
+    const restParts = parsed.restArgs ? parsed.restArgs.split(/\s+/).filter(Boolean) : [];
+    const selfItemCandidate = parsed.targetToken ? getItemDef(parsed.targetToken.toLowerCase()) : undefined;
+    let target: ActiveWorldPlayer | undefined;
+    let itemToken = '';
+    let countToken = '';
+
+    if (selfItemCandidate && restParts.length <= 1) {
+      target = actor;
+      itemToken = parsed.targetToken.toLowerCase();
+      countToken = restParts[0] || '1';
+    } else {
+      const resolved = resolveOnlineTargetStrict(ctx, parsed.targetToken);
+      if (!resolved.target) {
+        notifyActor(resolved.error || 'Usage: /give <username | #shortId> <itemId> [count]');
+        return { handled: true, ok: false, command: cmd, error: resolved.error };
+      }
+      target = resolved.target;
+      itemToken = (restParts[0] || '').toLowerCase();
+      countToken = restParts[1] || '1';
+    }
+
+    if (target.isDead) {
+      notifyActor(`Cannot /give items while ${target.username} is dead.`);
+      return { handled: true, ok: false, command: cmd, error: 'Target is dead.' };
+    }
+    const itemDef = itemToken ? getItemDef(itemToken) : undefined;
+    if (!itemDef || itemDef.id === 'bare_hands' || itemDef.adminOnlyCosmetic || isBlueprintOnlyPlaceable(itemDef)) {
+      notifyActor('Unknown or restricted itemId. Usage: /give <player> <itemId> [count]');
+      return { handled: true, ok: false, command: cmd, error: 'Invalid itemId.' };
+    }
+    const parsedCount = Number(countToken);
+    if (!Number.isInteger(parsedCount) || parsedCount < 1) {
+      notifyActor('Invalid count. Usage: /give <player> <itemId> <1-32>');
+      return { handled: true, ok: false, command: cmd, error: 'Invalid count.' };
+    }
+    const maxGive = Math.max(1, Math.min(32, itemDef.maxStack));
+    const giveCount = Math.min(maxGive, parsedCount);
+    const leftover = ctx.addItemToSlots(target.inventory, target.unlockedSlots, itemDef.id, giveCount);
+    const added = giveCount - leftover;
+    if (added <= 0) {
+      notifyActor(`${target.username}'s inventory is full.`);
+      return { handled: true, ok: false, command: cmd, error: 'Inventory full.' };
+    }
+    target.urgentInventorySaveAt = now + 1500;
+    ctx.syncPlayerInventory(target);
+    console.log(
+      `[TRIBERUSH-ADMIN-AUDIT] GIVE actor=${actor.id}(${actor.username}) -> target=${target.id}(${target.username}) item=${itemDef.id} count=${added}`
+    );
+    notifyActor(`Gave ${added}x ${itemDef.name} to ${target.username}.`);
+    if (target.id !== actor.id) {
+      ctx.emitPlayerEvent(target.id, {
+        type: 'ACTION_NOTICE',
+        message: `Received ${added}x ${itemDef.name}`,
+        x: Math.round(target.x),
+        y: Math.round(target.y)
+      });
+    }
+    return { handled: true, ok: true, command: cmd };
+  }
 
   if (cmd === 'tp') {
     if (actor.isDead) {

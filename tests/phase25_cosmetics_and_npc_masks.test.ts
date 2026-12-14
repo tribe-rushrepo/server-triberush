@@ -5,6 +5,7 @@ import type { PlayerProfileData } from '../src/models/types.js';
 import { TribeRushAuthService } from '../src/services/AuthService.js';
 import { decodeCompactInventory, encodeCompactInventory } from '../src/services/PlayerSaveService.js';
 import { KITSUNE_MASK_GRANT_KEY, sanitizeRestoredMaskForPlayer } from '../src/world/handlers/CosmeticSlotHandler.js';
+import { handleAdminSlashCommandCore, resetAdminCommandCooldownsForTest } from '../src/world/handlers/AdminCommandHandler.js';
 import { encodeNpcBinaryFrame } from '../src/world/npcs/npcCombatAi.js';
 import { NPC_SNAPSHOT_HEADER_BYTES, NPC_SNAPSHOT_STRIDE } from '../src/world/npcs/npcTribeTypes.js';
 import { WorldRoom } from '../src/world/WorldRoom.js';
@@ -176,4 +177,55 @@ test('Phase 25: NPC Tribe warriors roll ~25% Tribal Wood Mask and pack into bit 
   const flags1 = frame.readUInt8(NPC_SNAPSHOT_HEADER_BYTES + NPC_SNAPSHOT_STRIDE + 14);
   assert.equal((flags0 & 64) !== 0, true);
   assert.equal((flags1 & 64) !== 0, false);
+});
+
+test('Phase 25: Admin title is dev and /give grants items strictly to authorized admins', async () => {
+  resetAdminCommandCooldownsForTest();
+  const auth = new TribeRushAuthService();
+  const room = new WorldRoom(52004);
+  const admProfile = await auth.upsertFederatedProfile({
+    id: 'p25-dev-1',
+    username: 'nicole',
+    isAdmin: true,
+    canUseAdminCmds: true
+  });
+  const plrProfile = await auth.upsertFederatedProfile({
+    id: 'p25-plr-1',
+    username: 'Hart',
+    isAdmin: false,
+    canUseAdminCmds: false
+  });
+  const adm = room.joinPlayer(admProfile).player!;
+  const plr = room.joinPlayer(plrProfile).player!;
+  assert.equal(adm.title, 'dev');
+
+  // Non-admin /give silently denied
+  const deny = await handleAdminSlashCommandCore({
+    ctx: (room as any).ctx,
+    playerId: plr.id,
+    rawText: '/give Hart leather 9',
+    authService: auth
+  });
+  assert.equal(deny.ok, false);
+
+  // Admin /give Hart leather 9 succeeds
+  const okGive = await handleAdminSlashCommandCore({
+    ctx: (room as any).ctx,
+    playerId: adm.id,
+    rawText: '/give Hart leather 9',
+    authService: auth,
+    now: Date.now() + 2000
+  });
+  assert.equal(okGive.ok, true);
+  assert.equal(plr.inventory.find((s) => s?.itemId === 'leather')?.count, 9);
+
+  // Admin cannot /give adminOnlyCosmetic (mask_kitsune)
+  const blockKitsune = await handleAdminSlashCommandCore({
+    ctx: (room as any).ctx,
+    playerId: adm.id,
+    rawText: '/give Hart mask_kitsune 1',
+    authService: auth,
+    now: Date.now() + 5000
+  });
+  assert.equal(blockKitsune.ok, false);
 });
