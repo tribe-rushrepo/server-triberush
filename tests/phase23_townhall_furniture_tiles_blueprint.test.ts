@@ -283,4 +283,29 @@ test('Phase 23: Connected Wooden Tile (2 wood) & Stone Tile (2 stone) uncapped p
   assert.equal(rmFloor.ok, true, rmFloor.error);
   assert.equal(rmFloor.storedItemId, 'stone_tile');
   assert.equal(ctx.placedFloorTiles.size, 39);
+
+  // Verify ALL structures (chests/barrels, multi-tile stations) have NO placement cap!
+  for (let c = 0; c < 10; c++) {
+    const cx = snapTileCenter(clearX - 192 + (c % 5) * 64);
+    const cy = snapTileCenter(clearY + 64 + Math.floor(c / 5) * 64);
+    chief.x = cx;
+    chief.y = cy + 48;
+    chief.inventory[1] = { itemId: 'wood', count: 32 };
+    chief.inventory[2] = { itemId: 'stone', count: 32 };
+    chief.inventory[3] = { itemId: 'rope', count: 32 };
+    const r = room.handleBlueprintPlaceBuild(chief.id, c % 2 === 0 ? 'wooden_chest' : 'storage_barrel', cx, cy);
+    assert.equal(r.ok, true, `Uncapped chest/barrel #${c} failed: ${r.error}`);
+  }
+  assert.ok(ctx.placedChests.size >= 11, 'Expected > 6 chests/barrels placed with no cap');
+
+  for (let k = 0; k < 5; k++) {
+    const cx = snapTileCenter(clearX - 192 + k * 64);
+    const cy = snapTileCenter(clearY + 256);
+    chief.x = cx;
+    chief.y = cy + 64;
+    chief.inventory[1] = { itemId: 'wood', count: 32 };
+    chief.inventory[2] = { itemId: 'stone', count: 32 };
+    const r = room.handleBlueprintPlaceBuild(chief.id, 'composter', cx, cy);
+    assert.equal(r.ok, true, `Uncapped composter #${k} failed: ${r.error}`);
+  }
 });

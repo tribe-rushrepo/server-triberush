@@ -366,17 +366,6 @@ export function placeBuildableEntityCore(
       return { ok: false, error: 'Must build inside your Tribe Totem or Pole Banner territory.' };
     }
 
-    let ownedChests = 0;
-    for (const ch of ctx.placedChests.values()) {
-      if (ch.ownerId === player.id) ownedChests += 1;
-    }
-    if (ownedChests >= CONFIG.MAX_CHESTS_PER_PLAYER) {
-      return { ok: false, error: `Maximum ${CONFIG.MAX_CHESTS_PER_PLAYER} placed chests per survivor.` };
-    }
-    if (ctx.placedChests.size >= CONFIG.MAX_WORLD_CHESTS) {
-      return { ok: false, error: 'World chest limit reached.' };
-    }
-
     const chestRadius = placeCfg.radius ?? 25;
     const chestSlotCount = placeCfg.chestSlots ?? CONFIG.CHEST_SLOTS;
     if (ctx.world.overlapsWaterOrMud(placeX, placeY, chestRadius)) {
@@ -442,22 +431,10 @@ export function placeBuildableEntityCore(
       return { ok: false, error: 'Must build inside your Tribe Totem or Pole Banner territory.' };
     }
 
-    let ownedTorches = 0;
     for (const t of ctx.placedTorches.values()) {
-      if (t.ownerId === player.id) ownedTorches += 1;
       if ((t.orientation || 'h') === torchOri && t.x === placeX && t.y === placeY) {
         return { ok: false, error: 'A Long Torch is already placed on this grid line.' };
       }
-    }
-    if (ownedTorches >= CONFIG.MAX_TORCHES_PER_PLAYER) {
-      return {
-        ok: false,
-        error: `Maximum ${CONFIG.MAX_TORCHES_PER_PLAYER} active Long Torches per survivor.`
-      };
-    }
-    if (ctx.placedTorches.size >= CONFIG.MAX_WORLD_TORCHES) {
-      const oldestTorch = ctx.placedTorches.values().next().value;
-      if (oldestTorch) ctx.placedTorches.delete(oldestTorch.id);
     }
 
     onConsumeCost();
@@ -506,9 +483,7 @@ export function placeBuildableEntityCore(
       return { ok: false, error: 'Walls must stay inside your Tribe Totem or Pole Banner territory.' };
     }
 
-    let ownedWalls = 0;
     for (const w of ctx.placedWalls.values()) {
-      if (w.ownerId === player.id) ownedWalls += 1;
       if (w.orientation === wallOri) {
         const minGap = (w.length + length) / 2 - 2;
         if (wallOri === 'h' && w.y === placeY && Math.abs(w.x - placeX) < minGap) {
@@ -518,12 +493,6 @@ export function placeBuildableEntityCore(
           return { ok: false, error: 'A wall already spans this grid line.' };
         }
       }
-    }
-    if (ownedWalls >= CONFIG.MAX_WALLS_PER_PLAYER) {
-      return { ok: false, error: `Maximum ${CONFIG.MAX_WALLS_PER_PLAYER} walls per survivor.` };
-    }
-    if (ctx.placedWalls.size >= CONFIG.MAX_WORLD_WALLS) {
-      return { ok: false, error: 'World wall limit reached.' };
     }
     if (ctx.world.overlapsWaterOrMud(placeX, placeY, 16)) {
       return { ok: false, error: 'Cannot build wall over water or mud.' };
@@ -597,25 +566,13 @@ export function placeBuildableEntityCore(
       return { ok: false, error: 'Cannot build over Farmland Soil. Break soil with a Pickaxe first.' };
     }
 
-    let ownedOfKind = 0;
-    let worldOfKind = 0;
     for (const s of ctx.placedStructures.values()) {
-      if (s.kind === sKind) {
-        worldOfKind += 1;
-        if (s.ownerId === player.id) ownedOfKind += 1;
-      }
       const sHalfW = (s.tilesW * CONFIG.BUILD_GRID_SIZE) / 2;
       const sHalfH = (s.tilesH * CONFIG.BUILD_GRID_SIZE) / 2;
       if (Math.abs(placeX - s.x) < halfW + sHalfW - 4 && Math.abs(placeY - s.y) < halfH + sHalfH - 4) {
         if (canStructureCoexistInsideBoxHut(sKind, placeX, placeY, halfW, halfH, s)) continue;
         return { ok: false, error: 'Overlaps another structure.' };
       }
-    }
-    if (ownedOfKind >= spec.perPlayerCap) {
-      return { ok: false, error: `Maximum ${spec.perPlayerCap} ${itemDef.name}s per survivor.` };
-    }
-    if (worldOfKind >= spec.worldCap) {
-      return { ok: false, error: `World ${itemDef.name} limit reached.` };
     }
 
     if (sKind === 'dock_hut') {

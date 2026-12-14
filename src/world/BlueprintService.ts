@@ -120,7 +120,7 @@ export class BlueprintService {
       const target = this.storedBuildsByOwnerId.get(tribeId) || {};
       for (const [itemId, count] of Object.entries(legacyBuilds)) {
         if (!ALLOWED_STORED_BUILD_IDS.has(itemId) || count <= 0) continue;
-        const cap = itemId === 'pirate_boat' ? CONFIG.MAX_PIRATE_BOATS_PER_TRIBE : 200;
+        const cap = itemId === 'pirate_boat' ? CONFIG.MAX_PIRATE_BOATS_PER_TRIBE : 999999;
         target[itemId] = Math.min(cap, (target[itemId] || 0) + Math.floor(count));
       }
       if (Object.keys(target).length > 0) {
@@ -190,7 +190,7 @@ export class BlueprintService {
   public addStoredBuild(ownerId: string, itemId: string, delta = 1): number {
     if (!ALLOWED_STORED_BUILD_IDS.has(itemId) || delta <= 0) return 0;
     const current = this.storedBuildsByOwnerId.get(ownerId) || {};
-    const cap = itemId === 'pirate_boat' ? CONFIG.MAX_PIRATE_BOATS_PER_TRIBE : 200;
+    const cap = itemId === 'pirate_boat' ? CONFIG.MAX_PIRATE_BOATS_PER_TRIBE : 999999;
     const nextCount = Math.min(cap, (current[itemId] || 0) + Math.floor(delta));
     current[itemId] = nextCount;
     this.storedBuildsByOwnerId.set(ownerId, current);
