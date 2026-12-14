@@ -10,6 +10,10 @@ import { BUSH_FRUIT_ITEMS, type WorldRoomContext } from './roomContext.js';
 import { handleLimitlessBasicCore } from './AdminLimitlessHandler.js';
 import { handleAdminPolearmSwingCore } from './AdminPolearmHandler.js';
 import { clearSeatedBenchForPlayer } from './BenchAndFloorHandler.js';
+import {
+  findOccludingWallOrClosedGate,
+  getStructureNearestPoint
+} from './StructureWallOcclusionHelper.js';
 import { startBrokenTotemCollapseCore } from './TotemLifecycleHandler.js';
 
 export function handleSwingCore(
@@ -347,7 +351,29 @@ export function handleSwingCore(
     now
   );
 
-  // 5. Siege Damage against Walls, Multi-Tile Structures & Tribe Totems (Outsiders ONLY!)
+  // 4B. Authoritative Melee Hits against NPC Tribe Warriors & Raiders
+  const nearNpcs = ctx.npcTribeService.queryNearbyNpcs(player.x, player.y, stats.reach + 44);
+  for (let i = 0; i < nearNpcs.length; i++) {
+    const npc = nearNpcs[i];
+    const dx = npc.x - player.x;
+    const dy = npc.y - player.y;
+    const dist = Math.hypot(dx, dy);
+    if (dist > stats.reach + npc.radius) continue;
+    const dot = dist > 0.001 ? (dx / dist) * dirX + (dy / dist) * dirY : 1;
+    if (dot < 0.28) continue;
+    ctx.npcTribeService.damageNpcWarrior(
+      ctx,
+      npc.id,
+      stats.combatDmg,
+      dist > 0.001 ? dx / dist : dirX,
+      dist > 0.001 ? dy / dist : dirY,
+      stats.knockback || 240,
+      player,
+      now
+    );
+  }
+
+  // 5. Siege Damage against Walls, Multi-Tile Structures & Tribe Totems (Outsiders ONLY + Wall-Occlusion Fix!)
   const siegeDmg =
     itemDef.id === 'stone_axe'
       ? 30
@@ -369,18 +395,12 @@ export function handleSwingCore(
 
   let hitStructureEntity = false;
   const wallMaxReach = stats.reach + 16;
+  let bestWall: { wall: typeof ctx.placedWalls extends Map<number, infer W> ? W : never; halfW: number; halfH: number; dist: number } | null = null;
   for (const wall of ctx.placedWalls.values()) {
-    if (wall.ownerId === player.id || (player.tribeId && wall.tribeId === player.tribeId)) {
-      continue;
-    }
+    if (wall.ownerId === player.id || (player.tribeId && wall.tribeId === player.tribeId)) continue;
     const halfW = wall.orientation === 'h' ? wall.length / 2 : wall.thickness / 2;
     const halfH = wall.orientation === 'h' ? wall.thickness / 2 : wall.length / 2;
-    if (
-      Math.abs(wall.x - player.x) > halfW + wallMaxReach ||
-      Math.abs(wall.y - player.y) > halfH + wallMaxReach
-    ) {
-      continue;
-    }
+    if (Math.abs(wall.x - player.x) > halfW + wallMaxReach || Math.abs(wall.y - player.y) > halfH + wallMaxReach) continue;
     const clampedX = Math.max(wall.x - halfW, Math.min(player.x, wall.x + halfW));
     const clampedY = Math.max(wall.y - halfH, Math.min(player.y, wall.y + halfH));
     const dx = clampedX - player.x;
@@ -389,7 +409,11 @@ export function handleSwingCore(
     if (dist > wallMaxReach) continue;
     const dot = dist > 0.001 ? (dx / dist) * dirX + (dy / dist) * dirY : 1;
     if (dot < 0.28) continue;
-
+    if (findOccludingWallOrClosedGate(player.x, player.y, clampedX, clampedY, ctx.placedWalls.values(), ctx.placedStructures.values(), wall.id)) continue;
+    if (!bestWall || dist < bestWall.dist) bestWall = { wall, halfW, halfH, dist };
+  }
+  if (bestWall) {
+    const { wall, halfW, halfH } = bestWall;
     wall.hp = Math.max(0, wall.hp - siegeDmg);
     wall.lastDamagedAt = now;
     const destroyed = wall.hp <= 0;
@@ -400,37 +424,31 @@ export function handleSwingCore(
       ctx.syncStandingBaseAutosave(wall.tribeId || wall.ownerId, now);
       ctx.markWorldStateDirty();
     }
-    const wallPayload = {
-      type: 'WALL_HIT',
-      id: wall.id,
-      hp: wall.hp,
-      maxHp: wall.maxHp,
-      destroyed
-    };
+    const wallPayload = { type: 'WALL_HIT', id: wall.id, hp: wall.hp, maxHp: wall.maxHp, destroyed };
     if (destroyed) ctx.emitRosterEvent(wallPayload);
     else ctx.broadcastProximityEvent(wall.x, wall.y, wallPayload);
     hitStructureEntity = true;
-    break;
   }
 
   if (!hitStructureEntity) {
     const isAxeHeld = itemDef.id === 'wooden_axe' || itemDef.id === 'stone_axe';
+    let bestStruct: { s: typeof ctx.placedStructures extends Map<number, infer S> ? S : never; dist: number } | null = null;
     for (const s of ctx.placedStructures.values()) {
       const isFriendlyStruct = s.ownerId === player.id || Boolean(player.tribeId && s.tribeId === player.tribeId);
       const isFriendlyHaybaleChop = s.kind === 'haybale' && isAxeHeld && isFriendlyStruct;
-      if (isFriendlyStruct && !isFriendlyHaybaleChop) {
-        continue;
-      }
-      const halfSpan = (Math.max(s.tilesW, s.tilesH) * CONFIG.BUILD_GRID_SIZE) / 2;
-      const maxS = stats.reach + halfSpan;
-      const dx = s.x - player.x;
-      const dy = s.y - player.y;
-      if (Math.abs(dx) > maxS || Math.abs(dy) > maxS) continue;
-      const dist = Math.hypot(dx, dy);
-      if (dist > maxS) continue;
-      const dot = dist > 0.001 ? (dx / dist) * dirX + (dy / dist) * dirY : 1;
+      if (isFriendlyStruct && !isFriendlyHaybaleChop) continue;
+      const np = getStructureNearestPoint(s, player.x, player.y);
+      if (np.dist > stats.reach + 16) continue;
+      const dx = np.cx - player.x;
+      const dy = np.cy - player.y;
+      const dot = np.dist > 0.001 ? (dx / np.dist) * dirX + (dy / np.dist) * dirY : 1;
       if (dot < 0.25) continue;
-
+      // Structure Wall-Occlusion Fix: skip any structure behind a Wooden Wall or closed Wall Gate!
+      if (findOccludingWallOrClosedGate(player.x, player.y, np.cx, np.cy, ctx.placedWalls.values(), ctx.placedStructures.values(), undefined, s.id)) continue;
+      if (!bestStruct || np.dist < bestStruct.dist) bestStruct = { s, dist: np.dist };
+    }
+    if (bestStruct) {
+      const s = bestStruct.s;
       const appliedDmg = s.kind === 'haybale' && isAxeHeld ? 60 : siegeDmg;
       s.hp = Math.max(0, s.hp - appliedDmg);
       s.lastDamagedAt = now;
@@ -442,71 +460,30 @@ export function handleSwingCore(
             const rem = ctx.addItemToSlots(player.inventory, player.unlockedSlots, 'wheat', CONFIG.HAYBALE_WHEAT_COST);
             if (rem > 0) ctx.spawnGroundDrop('wheat', rem, s.x, s.y);
             ctx.syncPlayerInventory(player);
-            ctx.emitPlayerEvent(player.id, {
-              type: 'ACTION_NOTICE',
-              message: `Chopped Haybale -> +${CONFIG.HAYBALE_WHEAT_COST} Harvested Wheat`,
-              x: s.x,
-              y: s.y
-            });
-          } else {
-            ctx.spawnGroundDrop('wheat', 8, s.x, s.y);
-          }
-        } else if (s.kind === 'water_wheel') {
-          ctx.spawnGroundDrop('clay', 30, s.x, s.y);
-          ctx.spawnGroundDrop('stone', 30, s.x, s.y);
-          ctx.spawnGroundDrop('wood', 15, s.x, s.y);
-        } else if (s.kind === 'well_water') {
-          ctx.spawnGroundDrop('stone', 18, s.x, s.y);
-          ctx.spawnGroundDrop('wood', 8, s.x, s.y);
-        } else if (s.kind === 'dock_hut') {
-          ctx.spawnGroundDrop('wood', 20, s.x, s.y);
-          ctx.spawnGroundDrop('stone', 10, s.x, s.y);
-        } else if (s.kind === 'hut' || s.kind === 'hut_box') {
-          ctx.spawnGroundDrop('wood', 12, s.x, s.y);
-          ctx.spawnGroundDrop('stone', 6, s.x, s.y);
-        } else if (s.kind === 'windmill') {
-          ctx.spawnGroundDrop('wood', 18, s.x, s.y);
-          ctx.spawnGroundDrop('stone', 10, s.x, s.y);
-          ctx.spawnGroundDrop('rope', 4, s.x, s.y);
-        } else if (s.kind === 'composter') {
-          ctx.spawnGroundDrop('wood', 6, s.x, s.y);
-          ctx.spawnGroundDrop('stone', 2, s.x, s.y);
-        } else if (s.kind === 'wall_gate') {
-          ctx.spawnGroundDrop('wood', 6, s.x, s.y);
-          ctx.spawnGroundDrop('stone', 2, s.x, s.y);
-        } else if (s.kind === 'watchtower') {
-          ctx.spawnGroundDrop('wood', 8, s.x, s.y);
-          ctx.spawnGroundDrop('stone', 4, s.x, s.y);
-        } else if (s.kind === 'cooking_pot') {
-          ctx.spawnGroundDrop('clay', 5, s.x, s.y);
-          ctx.spawnGroundDrop('stone', 2, s.x, s.y);
-          ctx.spawnGroundDrop('coal', 2, s.x, s.y);
-        } else {
-          ctx.spawnGroundDrop('coal', 4, s.x, s.y);
-          ctx.spawnGroundDrop('wood', 2, s.x, s.y);
-        }
+            ctx.emitPlayerEvent(player.id, { type: 'ACTION_NOTICE', message: `Chopped Haybale -> +${CONFIG.HAYBALE_WHEAT_COST} Harvested Wheat`, x: s.x, y: s.y });
+          } else { ctx.spawnGroundDrop('wheat', 8, s.x, s.y); }
+        } else if (s.kind === 'water_wheel') { ctx.spawnGroundDrop('clay', 30, s.x, s.y); ctx.spawnGroundDrop('stone', 30, s.x, s.y); ctx.spawnGroundDrop('wood', 15, s.x, s.y); }
+        else if (s.kind === 'well_water') { ctx.spawnGroundDrop('stone', 18, s.x, s.y); ctx.spawnGroundDrop('wood', 8, s.x, s.y); }
+        else if (s.kind === 'dock_hut') { ctx.spawnGroundDrop('wood', 20, s.x, s.y); ctx.spawnGroundDrop('stone', 10, s.x, s.y); }
+        else if (s.kind === 'hut' || s.kind === 'hut_box') { ctx.spawnGroundDrop('wood', 12, s.x, s.y); ctx.spawnGroundDrop('stone', 6, s.x, s.y); }
+        else if (s.kind === 'windmill') { ctx.spawnGroundDrop('wood', 18, s.x, s.y); ctx.spawnGroundDrop('stone', 10, s.x, s.y); ctx.spawnGroundDrop('rope', 4, s.x, s.y); }
+        else if (s.kind === 'composter' || s.kind === 'wall_gate') { ctx.spawnGroundDrop('wood', 6, s.x, s.y); ctx.spawnGroundDrop('stone', 2, s.x, s.y); }
+        else if (s.kind === 'watchtower') { ctx.spawnGroundDrop('wood', 8, s.x, s.y); ctx.spawnGroundDrop('stone', 4, s.x, s.y); }
+        else if (s.kind === 'cooking_pot') { ctx.spawnGroundDrop('clay', 5, s.x, s.y); ctx.spawnGroundDrop('stone', 2, s.x, s.y); ctx.spawnGroundDrop('coal', 2, s.x, s.y); }
+        else { ctx.spawnGroundDrop('coal', 4, s.x, s.y); ctx.spawnGroundDrop('wood', 2, s.x, s.y); }
         ctx.syncStandingBaseAutosave(s.tribeId || s.ownerId, now);
         ctx.markWorldStateDirty();
       }
-      const structPayload = {
-        type: 'STRUCTURE_HIT',
-        id: s.id,
-        hp: s.hp,
-        maxHp: s.maxHp,
-        destroyed
-      };
+      const structPayload = { type: 'STRUCTURE_HIT', id: s.id, hp: s.hp, maxHp: s.maxHp, destroyed };
       if (destroyed) ctx.emitRosterEvent(structPayload);
       else ctx.broadcastProximityEvent(s.x, s.y, structPayload);
       hitStructureEntity = true;
-      break;
     }
   }
 
   if (!hitStructureEntity) {
     for (const totem of ctx.placedTotems.values()) {
-      if (totem.ownerId === player.id || (player.tribeId && totem.tribeId === player.tribeId)) {
-        continue;
-      }
+      if (totem.ownerId === player.id || (player.tribeId && totem.tribeId === player.tribeId)) continue;
       const maxT = stats.reach + totem.radius + 10;
       const dx = totem.x - player.x;
       const dy = totem.y - player.y;
@@ -515,15 +492,16 @@ export function handleSwingCore(
       if (dist > maxT) continue;
       const dot = dist > 0.001 ? (dx / dist) * dirX + (dy / dist) * dirY : 1;
       if (dot < 0.3) continue;
+      if (findOccludingWallOrClosedGate(player.x, player.y, totem.x, totem.y, ctx.placedWalls.values(), ctx.placedStructures.values())) continue;
 
+      if (totem.isNpcTribe && totem.spawnProtectedUntil && now < totem.spawnProtectedUntil) {
+        blockedReason = `[${totem.tribeTag}] NPC Tribe Base has Spawn Protection.`;
+        ctx.emitPlayerEvent(player.id, { type: 'ACTION_NOTICE', message: blockedReason, x: totem.x, y: totem.y });
+        break;
+      }
       if (totem.dormantExpiresAt && now < totem.dormantExpiresAt) {
         blockedReason = 'This Tribe Totem is unbreakable while all Tribe members are offline.';
-        ctx.emitPlayerEvent(player.id, {
-          type: 'ACTION_NOTICE',
-          message: blockedReason,
-          x: totem.x,
-          y: totem.y
-        });
+        ctx.emitPlayerEvent(player.id, { type: 'ACTION_NOTICE', message: blockedReason, x: totem.x, y: totem.y });
         break;
       }
 
@@ -531,25 +509,17 @@ export function handleSwingCore(
       totem.lastDamagedAt = now;
       const destroyed = totem.hp <= 0;
       if (destroyed) {
-        ctx.placedTotems.delete(totem.id);
-        ctx.world.removeSolidCollider('totem', totem.id, totem.x, totem.y, totem.radius);
-        if (totem.kind === 'banner') {
-          ctx.spawnGroundDrop('rope', 2, totem.x, totem.y);
-          ctx.spawnGroundDrop('wool', 4, totem.x, totem.y);
+        if (totem.isNpcTribe) {
+          ctx.npcTribeService.onNpcTotemDestroyed(ctx, totem.id);
         } else {
-          ctx.spawnGroundDrop('wood', 8, totem.x, totem.y);
-          ctx.spawnGroundDrop('stone', 4, totem.x, totem.y);
-          startBrokenTotemCollapseCore(ctx, totem, now);
+          ctx.placedTotems.delete(totem.id);
+          ctx.world.removeSolidCollider('totem', totem.id, totem.x, totem.y, totem.radius);
+          if (totem.kind === 'banner') { ctx.spawnGroundDrop('rope', 2, totem.x, totem.y); ctx.spawnGroundDrop('wool', 4, totem.x, totem.y); }
+          else { ctx.spawnGroundDrop('wood', 8, totem.x, totem.y); ctx.spawnGroundDrop('stone', 4, totem.x, totem.y); startBrokenTotemCollapseCore(ctx, totem, now); }
         }
         ctx.markWorldStateDirty();
       }
-      const totemPayload = {
-        type: 'TOTEM_HIT',
-        id: totem.id,
-        hp: totem.hp,
-        maxHp: totem.maxHp,
-        destroyed
-      };
+      const totemPayload = { type: 'TOTEM_HIT', id: totem.id, hp: totem.hp, maxHp: totem.maxHp, destroyed };
       if (destroyed) ctx.emitRosterEvent(totemPayload);
       else ctx.broadcastProximityEvent(totem.x, totem.y, totemPayload);
       hitStructureEntity = true;

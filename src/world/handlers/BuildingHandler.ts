@@ -260,6 +260,11 @@ export function placeBuildableEntityCore(
         error: `Too close to world edge for ${sizeTiles}x${sizeTiles} Tribe land claim.`
       };
     }
+    const npcZone = ctx.npcTribeService.findNpcCampCoveringPoint(claimX, claimY, halfPx);
+    if (npcZone) {
+      restoreRelocatedIfFailed();
+      return { ok: false, error: `[${npcZone.tribeTag}] NPC Tribe spawn zone is protected. Defeat their Totem first.` };
+    }
     if (ctx.world.overlapsWaterOrMud(placeX, placeY, CONFIG.TOTEM_RADIUS + 14)) {
       restoreRelocatedIfFailed();
       return { ok: false, error: 'Cannot place Tribe Totem in water or mud.' };

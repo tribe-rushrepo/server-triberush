@@ -37,18 +37,24 @@ export const DropHeldItemSchema = z.object({
   type: z.literal('DROP_ITEM'),
   dropAll: z.boolean().optional(),
   count: z.number().int().min(1).max(32).optional(),
-  source: z.enum(['inventory', 'chest']).optional(),
+  source: z.enum(['inventory', 'chest', 'quiver']).optional(),
   slot: z.number().int().min(0).max(31).optional(),
   chestId: z.number().int().positive().optional()
 });
 
 export const MoveSlotSchema = z.object({
   type: z.literal('MOVE_SLOT'),
-  fromSource: z.enum(['inventory', 'chest']),
+  fromSource: z.enum(['inventory', 'chest', 'quiver']),
   fromSlot: z.number().int().min(0).max(31),
-  toSource: z.enum(['inventory', 'chest']),
+  toSource: z.enum(['inventory', 'chest', 'quiver']),
   toSlot: z.number().int().min(0).max(31),
   chestId: z.number().int().positive().optional()
+});
+
+export const BowActionSchema = z.object({
+  type: z.literal('BOW_ACTION'),
+  action: z.enum(['start', 'release', 'cancel']),
+  angle: z.number().min(-Math.PI * 2).max(Math.PI * 2).optional()
 });
 
 /**
@@ -398,7 +404,8 @@ export const ClientMessageSchema = z.discriminatedUnion('type', [
   WindmillActionSchema,
   ComposterConvertSchema,
   ToggleWallGateSchema,
-  SitBenchSchema
+  SitBenchSchema,
+  BowActionSchema
 ]);
 
 export type ClientMessage = z.infer<typeof ClientMessageSchema>;

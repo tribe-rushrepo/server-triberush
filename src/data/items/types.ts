@@ -11,6 +11,7 @@ export type HandAnimationStyle =
   | 'heavy_swing'
   | 'slash'
   | 'spear_thrust'
+  | 'bow_draw'
   | 'held_item';
 
 export type ToolTrailTheme = 'wood' | 'stone' | 'blade' | 'spear' | 'default';
@@ -74,7 +75,7 @@ export interface ItemPlaceableConfig {
 }
 
 export interface ItemEquippableConfig {
-  kind: 'backpack';
+  kind: 'backpack' | 'quiver';
   extraSlots: number;
 }
 

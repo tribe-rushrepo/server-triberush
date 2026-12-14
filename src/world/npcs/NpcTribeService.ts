@@ -1,0 +1,389 @@
+import { CONFIG } from '../../config/index.js';
+import type { ActiveWorldPlayer } from '../../models/types.js';
+import type { WorldRoomContext } from '../handlers/roomContext.js';
+import { ARCHIPELAGO_ISLANDS, isStrictLandGrassPoint } from '../terrain/islandArchipelago.js';
+import { dematerializeNpcBase, materializeNpcBase } from './npcBaseTemplates.js';
+import { encodeNpcBinaryFrame, isInsidePlayerSafeSpawn, stepSingleNpcAi } from './npcCombatAi.js';
+import { NpcRaidController } from './npcRaidController.js';
+import {
+  NPC_CLAN_ORDER,
+  NPC_CLAN_SPECS,
+  NPC_WEAPON_CODE,
+  type ActivePlayerBaseRaid,
+  type NpcClanId,
+  type NpcTribeCamp,
+  type WorldNpcEntity
+} from './npcTribeTypes.js';
+
+export class NpcTribeService {
+  public readonly campsById = new Map<number, NpcTribeCamp>();
+  public readonly npcsById = new Map<number, WorldNpcEntity>();
+  public readonly raidController = new NpcRaidController();
+  public hasRolledInitialSpawns = false;
+  private nextCampId = 1;
+  private nextNpcId = 1;
+  private lastRotationCheckAt = 0;
+
+  public clear(ctx?: WorldRoomContext): void {
+    if (ctx) {
+      for (const camp of this.campsById.values()) dematerializeNpcBase(ctx, camp, false);
+    }
+    this.campsById.clear();
+    this.npcsById.clear();
+    this.raidController.clear();
+    this.hasRolledInitialSpawns = false;
+    this.nextCampId = 1;
+    this.nextNpcId = 1;
+  }
+
+  private allocNpcId(): number {
+    for (let tries = 0; tries < 60000; tries++) {
+      const id = this.nextNpcId;
+      this.nextNpcId = this.nextNpcId >= 60000 ? 1 : this.nextNpcId + 1;
+      if (!this.npcsById.has(id)) return id;
+    }
+    return 1;
+  }
+
+  public isInsidePlayerSafeSpawnZone(x: number, y: number, extraBuffer = 180): boolean {
+    return isInsidePlayerSafeSpawn(x, y, extraBuffer);
+  }
+
+  public findNpcCampCoveringPoint(x: number, y: number, pad = 260): NpcTribeCamp | null {
+    const baseHalf = (CONFIG.NPC_TRIBE_CLAIM_TILES * CONFIG.BUILD_GRID_SIZE) / 2 + pad;
+    for (const camp of this.campsById.values()) {
+      if (Math.abs(x - camp.centerX) <= baseHalf && Math.abs(y - camp.centerY) <= baseHalf) {
+        return camp;
+      }
+    }
+    return null;
+  }
+
+  public queryNearbyNpcs(x: number, y: number, radius: number): WorldNpcEntity[] {
+    const out: WorldNpcEntity[] = [];
+    const rSq = radius * radius;
+    for (const n of this.npcsById.values()) {
+      if (n.isDead) continue;
+      const dx = n.x - x;
+      const dy = n.y - y;
+      if (dx * dx + dy * dy <= rSq) out.push(n);
+    }
+    return out;
+  }
+
+  public rollDailyNpcTribeSpawns(
+    ctx: WorldRoomContext,
+    dayNumber: number,
+    now: number = Date.now(),
+    chanceOverride?: number
+  ): NpcTribeCamp[] {
+    this.hasRolledInitialSpawns = true;
+    const spawned: NpcTribeCamp[] = [];
+    const chance = typeof chanceOverride === 'number' ? chanceOverride : CONFIG.NPC_TRIBE_SPAWN_CHANCE;
+
+    for (const [campId, camp] of Array.from(this.campsById.entries())) {
+      if (now >= camp.expiresAt && now - camp.lastCombatAt >= 30_000) {
+        this.despawnCamp(ctx, campId, false);
+      }
+    }
+
+    if (this.campsById.size >= CONFIG.NPC_TRIBE_MAX_WORLD_BASES) return spawned;
+
+    const countMainland = (): number => {
+      let c = 0;
+      for (const camp of this.campsById.values()) if (camp.islandIndex === 0) c++;
+      return c;
+    };
+    const hasCampOnIsland = (islIdx: number): boolean => {
+      for (const camp of this.campsById.values()) if (camp.islandIndex === islIdx) return true;
+      return false;
+    };
+
+    const usedClans = new Set<NpcClanId>();
+    for (const camp of this.campsById.values()) usedClans.add(camp.clanId);
+    const pickClan = (): NpcClanId => {
+      const unused = NPC_CLAN_ORDER.filter((c) => !usedClans.has(c));
+      const pool = unused.length > 0 ? unused : NPC_CLAN_ORDER;
+      const chosen = pool[Math.floor(Math.random() * pool.length)];
+      usedClans.add(chosen);
+      return chosen;
+    };
+
+    for (let slot = 0; slot < 4; slot++) {
+      if (this.campsById.size >= CONFIG.NPC_TRIBE_MAX_WORLD_BASES) break;
+      if (countMainland() >= CONFIG.NPC_TRIBE_MAX_MAINLAND_BASES) break;
+      if (Math.random() >= chance) continue;
+      const pt = this.findRandomValidCampSpot(ctx, 0);
+      if (pt) spawned.push(this.spawnCampAt(ctx, pickClan(), pt.x, pt.y, 0, dayNumber, now));
+    }
+
+    for (let i = 1; i < ARCHIPELAGO_ISLANDS.length; i++) {
+      if (this.campsById.size >= CONFIG.NPC_TRIBE_MAX_WORLD_BASES) break;
+      if (hasCampOnIsland(i)) continue;
+      if (Math.random() >= chance) continue;
+      const pt = this.findRandomValidCampSpot(ctx, i);
+      if (pt) spawned.push(this.spawnCampAt(ctx, pickClan(), pt.x, pt.y, i, dayNumber, now));
+    }
+
+    if (this.campsById.size === 0 && chance > 0) {
+      const pt = this.findRandomValidCampSpot(ctx, 0);
+      if (pt) spawned.push(this.spawnCampAt(ctx, pickClan(), pt.x, pt.y, 0, dayNumber, now));
+    }
+    return spawned;
+  }
+
+  private findRandomValidCampSpot(ctx: WorldRoomContext, islandIdx: number): { x: number; y: number } | null {
+    const isl = ARCHIPELAGO_ISLANDS[islandIdx];
+    if (!isl) return null;
+    const minFrac = isl.isMain ? 0.24 : 0.08;
+    const maxFrac = isl.isMain ? 0.78 : 0.56;
+
+    for (let attempt = 0; attempt < 42; attempt++) {
+      const ang = Math.random() * Math.PI * 2;
+      const frac = minFrac + Math.random() * (maxFrac - minFrac);
+      const x = Math.round(isl.cx + Math.cos(ang) * isl.rx * frac);
+      const y = Math.round(isl.cy + Math.sin(ang) * isl.ry * frac);
+
+      if (!isStrictLandGrassPoint(x, y, ctx.world.size)) continue;
+      if (Math.hypot(x - CONFIG.SPAWN_CENTER, y - CONFIG.SPAWN_CENTER) < CONFIG.NPC_TRIBE_PLAYER_SPAWN_BUFFER) continue;
+      if (ctx.world.overlapsWaterOrMud(x, y, 220)) continue;
+      if (ctx.world.overlapsAnySolid(x, y, 64)) continue;
+
+      let blocked = false;
+      for (const t of ctx.placedTotems.values()) {
+        if (!t.isNpcTribe && Math.hypot(t.x - x, t.y - y) < CONFIG.NPC_TRIBE_PLAYER_TOTEM_BUFFER) {
+          blocked = true;
+          break;
+        }
+      }
+      if (blocked) continue;
+      for (const camp of this.campsById.values()) {
+        if (Math.hypot(camp.centerX - x, camp.centerY - y) < CONFIG.NPC_TRIBE_MIN_CAMP_SPACING) {
+          blocked = true;
+          break;
+        }
+      }
+      if (blocked) continue;
+      return { x, y };
+    }
+    return null;
+  }
+
+  public spawnCampAt(
+    ctx: WorldRoomContext,
+    clanId: NpcClanId,
+    x: number,
+    y: number,
+    islandIndex: number,
+    dayNumber: number,
+    now: number
+  ): NpcTribeCamp {
+    const campId = this.nextCampId++;
+    const camp = materializeNpcBase(ctx, campId, clanId, x, y, islandIndex, dayNumber, now);
+    const spec = NPC_CLAN_SPECS[clanId];
+
+    for (let i = 0; i < spec.garrisonRoles.length; i++) {
+      const role = spec.garrisonRoles[i];
+      const ang = (i / spec.garrisonRoles.length) * Math.PI * 2;
+      const orbitR = i % 2 === 0 ? 310 : 185;
+      const resolved = ctx.world.resolvePlayerPosition(
+        camp.centerX + Math.cos(ang) * orbitR,
+        camp.centerY + Math.sin(ang) * orbitR,
+        22
+      );
+      const npcId = this.allocNpcId();
+      const npc: WorldNpcEntity = {
+        id: npcId,
+        campId,
+        raidId: null,
+        clanId,
+        clanCode: spec.code,
+        clanTag: spec.tag,
+        role,
+        roleCode: NPC_WEAPON_CODE[role],
+        x: resolved.x,
+        y: resolved.y,
+        vx: 0,
+        vy: 0,
+        kbVx: 0,
+        kbVy: 0,
+        angle: ang + Math.PI / 2,
+        radius: 22,
+        homeX: camp.centerX,
+        homeY: camp.centerY,
+        patrolAngle: ang,
+        patrolRadius: orbitR,
+        patrolSpeed: (i % 2 === 0 ? 1 : -1) * (0.28 + (i % 3) * 0.06),
+        hp: role === 'bow' ? 85 : 110,
+        maxHp: role === 'bow' ? 85 : 110,
+        isDead: false,
+        isMoving: false,
+        isRaider: false,
+        spawnProtectedUntil: camp.spawnProtectedUntil,
+        aggroPlayerId: null,
+        targetTotemId: null,
+        bowChargeStartedAt: 0,
+        bowReloadUntil: 0,
+        swingUntil: 0,
+        lastAttackAt: 0,
+        lastDamagedAt: 0
+      };
+      this.npcsById.set(npcId, npc);
+      camp.npcIds.push(npcId);
+    }
+
+    this.campsById.set(campId, camp);
+    return camp;
+  }
+
+  public despawnCamp(ctx: WorldRoomContext, campId: number, dropTreasuryLoot: boolean): void {
+    const camp = this.campsById.get(campId);
+    if (!camp) return;
+    for (let i = 0; i < camp.npcIds.length; i++) this.npcsById.delete(camp.npcIds[i]);
+    dematerializeNpcBase(ctx, camp, dropTreasuryLoot);
+    this.campsById.delete(campId);
+  }
+
+  public onNpcTotemDestroyed(ctx: WorldRoomContext, totemId: number): boolean {
+    for (const [campId, camp] of this.campsById.entries()) {
+      if (camp.totemId === totemId) {
+        this.despawnCamp(ctx, campId, true);
+        return true;
+      }
+    }
+    return false;
+  }
+
+  public onNewDayDawn(ctx: WorldRoomContext, dayNumber: number, now: number): {
+    spawnedCamps: NpcTribeCamp[];
+    spawnedRaids: ActivePlayerBaseRaid[];
+  } {
+    const spawnedCamps = this.rollDailyNpcTribeSpawns(ctx, dayNumber, now);
+    const spawnedRaids = this.raidController.evaluateDailyRaidRolls(
+      ctx,
+      this.npcsById,
+      () => this.allocNpcId(),
+      dayNumber,
+      now
+    );
+    return { spawnedCamps, spawnedRaids };
+  }
+
+  public damageNpcWarrior(
+    ctx: WorldRoomContext,
+    npcId: number,
+    damage: number,
+    dirX: number,
+    dirY: number,
+    knockback: number,
+    attacker: ActiveWorldPlayer | null,
+    now: number
+  ): { hit: boolean; killed: boolean; blockedBySpawnShield?: boolean } {
+    const npc = this.npcsById.get(npcId);
+    if (!npc || npc.isDead) return { hit: false, killed: false };
+
+    if (now < npc.spawnProtectedUntil) {
+      if (attacker) {
+        ctx.emitPlayerEvent(attacker.id, {
+          type: 'ACTION_NOTICE',
+          message: `[${npc.clanTag}] Warrior has Spawn Protection`,
+          x: Math.round(npc.x),
+          y: Math.round(npc.y)
+        });
+      }
+      return { hit: false, killed: false, blockedBySpawnShield: true };
+    }
+
+    npc.hp = Math.max(0, npc.hp - damage);
+    npc.lastDamagedAt = now;
+    npc.kbVx = dirX * knockback;
+    npc.kbVy = dirY * knockback;
+    if (attacker && !attacker.isDead) {
+      npc.aggroPlayerId = attacker.id;
+      if (npc.campId !== null) {
+        const camp = this.campsById.get(npc.campId);
+        if (camp) {
+          camp.lastCombatAt = now;
+          for (let i = 0; i < camp.npcIds.length; i++) {
+            const ally = this.npcsById.get(camp.npcIds[i]);
+            if (ally && !ally.isDead && !ally.aggroPlayerId) {
+              ally.aggroPlayerId = attacker.id;
+              ally.spawnProtectedUntil = 0;
+            }
+          }
+        }
+      }
+    }
+
+    const killed = npc.hp <= 0;
+    ctx.broadcastProximityEvent(npc.x, npc.y, {
+      type: 'NPC_HIT',
+      id: npc.id,
+      damage,
+      hp: npc.hp,
+      maxHp: npc.maxHp,
+      killed,
+      dirX: Number(dirX.toFixed(3)),
+      dirY: Number(dirY.toFixed(3))
+    });
+
+    if (killed) {
+      npc.isDead = true;
+      this.npcsById.delete(npc.id);
+      if (attacker) attacker.score += 45;
+      if (npc.role === 'bow') {
+        ctx.spawnGroundDrop('arrow', 3 + Math.floor(Math.random() * 4), npc.x, npc.y);
+        ctx.spawnGroundDrop('feather', 2, npc.x, npc.y);
+      } else {
+        ctx.spawnGroundDrop('stick', 3, npc.x, npc.y);
+        ctx.spawnGroundDrop('wood', 2, npc.x, npc.y);
+      }
+      if (Math.random() < 0.45) ctx.spawnGroundDrop('cooked_pork', 1, npc.x, npc.y);
+    }
+
+    return { hit: true, killed };
+  }
+
+  public step(ctx: WorldRoomContext, dt: number, now: number): void {
+    if (now - this.lastRotationCheckAt >= 15_000) {
+      this.lastRotationCheckAt = now;
+      for (const [campId, camp] of Array.from(this.campsById.entries())) {
+        if (now >= camp.expiresAt && now - camp.lastCombatAt >= 30_000) {
+          this.despawnCamp(ctx, campId, false);
+        }
+      }
+    }
+    if (this.npcsById.size === 0) return;
+
+    const sleepSq = CONFIG.NPC_TRIBE_SLEEP_RADIUS * CONFIG.NPC_TRIBE_SLEEP_RADIUS;
+    for (const camp of this.campsById.values()) {
+      let awake = false;
+      for (const p of ctx.playersById.values()) {
+        if (p.isDead) continue;
+        const dx = p.x - camp.centerX;
+        const dy = p.y - camp.centerY;
+        if (dx * dx + dy * dy <= sleepSq) { awake = true; break; }
+      }
+      camp.isAwake = awake;
+    }
+
+    const kbDecay = Math.exp(-CONFIG.KNOCKBACK_DAMPING * dt);
+    for (const npc of this.npcsById.values()) {
+      if (npc.isDead) continue;
+      if (npc.campId !== null) {
+        const camp = this.campsById.get(npc.campId);
+        if (!camp || !camp.isAwake) continue;
+      }
+      stepSingleNpcAi(ctx, this.campsById, npc, dt, now, kbDecay);
+    }
+
+    if (this.raidController.activeRaids.size > 0) {
+      this.raidController.stepRaids(ctx, this.npcsById, now);
+    }
+  }
+
+  public encodeBinaryNpcSnapshot(viewerX: number, viewerY: number, serverTick: number, now: number): Buffer {
+    const near = this.queryNearbyNpcs(viewerX, viewerY, CONFIG.NPC_TRIBE_STREAM_RADIUS);
+    return encodeNpcBinaryFrame(near, serverTick, now);
+  }
+}

@@ -13,13 +13,8 @@ import {
   type CompactInventorySave,
   type SavedPlayerWorldState
 } from '../../services/PlayerSaveService.js';
-import {
-  BINARY_PACKET_SNAPSHOT,
-  SNAPSHOT_HEADER_BYTES,
-  SNAPSHOT_PLAYER_STRIDE,
-  SNAPSHOT_TRAILER_BYTES,
-  type WorldRoomContext
-} from './roomContext.js';
+import { BINARY_PACKET_SNAPSHOT, SNAPSHOT_HEADER_BYTES, SNAPSHOT_PLAYER_STRIDE, SNAPSHOT_TRAILER_BYTES, type WorldRoomContext } from './roomContext.js';
+import { computeBowCharge, getPlayerQuiverFillLevel, isBowDrawing, isBowReloading } from './BowAndQuiverHandler.js';
 
 export function buildLeaderboardEntries(ctx: WorldRoomContext): LeaderboardEntry[] {
   const players = Array.from(ctx.playersById.values());
@@ -263,7 +258,7 @@ export function collectSafePlayerInventorySnapshots(
     if (!includeCombatPlayers && now < p.combatUntil) continue;
     snapshots.push({
       ownerId: p.id,
-      compact: encodeCompactInventory(p.inventory, p.unlockedSlots, p.hasBackpack),
+      compact: encodeCompactInventory(p.inventory, p.unlockedSlots, p.hasBackpack, Boolean(p.hasQuiver), p.quiverSlots),
       playerState: buildSavedPlayerWorldState(ctx, p, now)
     });
   }
@@ -297,7 +292,7 @@ export function checkpointDirtyPlayerInventories(
     p.lastInventorySavedAt = now;
     persistFn(
       p.id,
-      encodeCompactInventory(p.inventory, p.unlockedSlots, p.hasBackpack),
+      encodeCompactInventory(p.inventory, p.unlockedSlots, p.hasBackpack, Boolean(p.hasQuiver), p.quiverSlots),
       buildSavedPlayerWorldState(ctx, p, now)
     );
   }
@@ -311,6 +306,8 @@ export function sendPlayerInventorySync(ctx: WorldRoomContext, player: ActiveWor
     inventory: player.inventory.slice(0, player.unlockedSlots),
     unlockedSlots: player.unlockedSlots,
     hasBackpack: player.hasBackpack,
+    hasQuiver: Boolean(player.hasQuiver),
+    quiverSlots: player.quiverSlots ?? [null, null],
     activeSlot: player.activeSlot,
     hp: Math.round(player.hp),
     maxHp: player.maxHp,
@@ -589,13 +586,12 @@ export function encodePlayerBinarySnapshot(
     const hasBackpackBit = p.hasBackpack ? 1 : 0;
     const isSpawnProtectedBit = now < p.spawnProtectedUntil ? 1 : 0;
     const inCombatBit = now < p.combatUntil ? 1 : 0;
-    const flags =
-      isSwinging |
-      ((p.swingHand & 1) << 1) |
-      (isSprintingBit << 2) |
-      (hasBackpackBit << 3) |
-      (isSpawnProtectedBit << 4) |
-      (inCombatBit << 5);
+    const hasQuiverBit = p.hasQuiver ? 1 : 0;
+    const bowDrawing = isBowDrawing(p, now);
+    const bowReloading = isBowReloading(p, now);
+    const bowChargeQuant = bowDrawing ? Math.round(computeBowCharge(p, now) * 7) & 7 : 0;
+    const quiverFill = getPlayerQuiverFillLevel(p) & 3;
+    const flags = isSwinging | ((p.swingHand & 1) << 1) | (isSprintingBit << 2) | (hasBackpackBit << 3) | (isSpawnProtectedBit << 4) | (inCombatBit << 5) | (hasQuiverBit << 6) | ((bowDrawing ? 1 : 0) << 7);
     const hpPct = p.isDead
       ? 0
       : Math.max(1, Math.min(100, Math.round((p.hp / p.maxHp) * 100)));
@@ -608,8 +604,8 @@ export function encodePlayerBinarySnapshot(
     buf.writeFloatLE(p.y, offset + 6);
     buf.writeInt16LE(angleQuantized, offset + 10);
     buf.writeUInt16LE(heldNetId, offset + 12);
-    buf.writeUInt8(p.activeSlot & 7, offset + 14);
-    buf.writeUInt8(p.colorIndex & 7, offset + 15);
+    buf.writeUInt8((p.activeSlot & 7) | (quiverFill << 3) | (bowChargeQuant << 5), offset + 14);
+    buf.writeUInt8((p.colorIndex & 7) | ((bowReloading ? 1 : 0) << 3), offset + 15);
     buf.writeUInt8(flags, offset + 16);
     buf.writeUInt8(hpPct, offset + 17);
   }
@@ -651,6 +647,11 @@ export function decodeBinarySnapshotToJson(frame: Buffer): Record<string, unknow
         hasBackpack: ((flags >> 3) & 1) === 1,
         isSpawnProtected: ((flags >> 4) & 1) === 1,
         inCombat: ((flags >> 5) & 1) === 1,
+        hasQuiver: ((flags >> 6) & 1) === 1,
+        isBowDrawing: ((flags >> 7) & 1) === 1,
+        quiverFill: (frame.readUInt8(off + 14) >> 3) & 3,
+        bowCharge: ((frame.readUInt8(off + 14) >> 5) & 7) / 7,
+        isBowReloading: ((frame.readUInt8(off + 15) >> 3) & 1) === 1,
         hpPct: frame.readUInt8(off + 17)
       });
     }

@@ -26,7 +26,9 @@ import type { BlueprintService, BlueprintSlotSummary } from '../BlueprintService
 import type { CombatService } from '../CombatService.js';
 import type { FarmingService } from '../FarmingService.js';
 import type { PirateBoatService } from '../PirateBoatService.js';
+import type { ProjectileService } from '../ProjectileService.js';
 import type { SeashellService } from '../SeashellService.js';
+import type { NpcTribeService } from '../npcs/NpcTribeService.js';
 import type { SeededWorld } from '../SeededWorld.js';
 import type { SpatialGrid } from '../SpatialGrid.js';
 import type { SurvivalService } from '../SurvivalService.js';
@@ -68,6 +70,8 @@ export interface WorldRoomContext {
   readonly blueprintService: BlueprintService;
   readonly pirateBoatService: PirateBoatService;
   readonly seashellService: SeashellService;
+  readonly projectileService: ProjectileService;
+  readonly npcTribeService: NpcTribeService;
 
   readonly playersById: Map<string, ActiveWorldPlayer>;
   readonly playersByShortId: Map<number, ActiveWorldPlayer>;

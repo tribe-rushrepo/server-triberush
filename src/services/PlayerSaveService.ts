@@ -18,6 +18,8 @@ export type PersistenceMode = 'supabase_service_role' | 'supabase_anon_warning' 
 export interface CompactInventorySave {
   bp: boolean; // Has Leather Backpack equipped (unlocks 32 slots)
   s: Array<[number, ItemId, number]>; // [slotIndex, itemId, count]
+  qv?: boolean; // Has Leather Back Quiver equipped (2 dedicated Arrow stacks)
+  qs?: Array<[number, number]>; // [quiverSlotIndex (0|1), arrowCount]
 }
 
 export interface SavedPlayerWorldState {
@@ -153,7 +155,9 @@ export function isPersistableAccount(ownerId: string): boolean {
 export function encodeCompactInventory(
   inventory: ReadonlyArray<InventorySlotItem | null>,
   unlockedSlots: number,
-  hasBackpack: boolean
+  hasBackpack: boolean,
+  hasQuiver: boolean = false,
+  quiverSlots?: ReadonlyArray<InventorySlotItem | null>
 ): CompactInventorySave | null {
   const cap = Math.min(MAX_SAVED_SLOTS, Math.max(CONFIG.INVENTORY_UNLOCKED_SLOTS, unlockedSlots));
   const tuples: Array<[number, ItemId, number]> = [];
@@ -169,13 +173,24 @@ export function encodeCompactInventory(
     tuples.push([i, def.id, clampedCount]);
   }
 
-  if (!hasBackpack && tuples.length === 0) {
+  const qTuples: Array<[number, number]> = [];
+  if (hasQuiver && Array.isArray(quiverSlots)) {
+    const arrowMax = getItemDef('arrow')?.maxStack ?? CONFIG.MAX_STACK_SIZE;
+    for (let qi = 0; qi < CONFIG.QUIVER_SLOTS; qi++) {
+      const qs = quiverSlots[qi];
+      if (!qs || qs.itemId !== 'arrow' || qs.count <= 0) continue;
+      qTuples.push([qi, Math.min(arrowMax, Math.floor(qs.count))]);
+    }
+  }
+
+  if (!hasBackpack && !hasQuiver && tuples.length === 0) {
     return null;
   }
 
   return {
     bp: Boolean(hasBackpack),
-    s: tuples
+    s: tuples,
+    ...(hasQuiver ? { qv: true, ...(qTuples.length > 0 ? { qs: qTuples } : {}) } : {})
   };
 }
 
@@ -185,14 +200,18 @@ export function decodeCompactInventory(
   hasBackpack: boolean;
   unlockedSlots: number;
   inventory: Array<InventorySlotItem | null>;
+  hasQuiver: boolean;
+  quiverSlots: [InventorySlotItem | null, InventorySlotItem | null];
 } | null {
   if (!raw || typeof raw !== 'object') return null;
   const obj = raw as Partial<CompactInventorySave>;
   const hasBackpack = Boolean(obj.bp);
+  const hasQuiver = Boolean(obj.qv);
   const unlockedSlots = hasBackpack
     ? CONFIG.INVENTORY_TOTAL_SLOTS
     : CONFIG.INVENTORY_UNLOCKED_SLOTS;
   const inventory: Array<InventorySlotItem | null> = Array(CONFIG.INVENTORY_TOTAL_SLOTS).fill(null);
+  const quiverSlots: [InventorySlotItem | null, InventorySlotItem | null] = [null, null];
 
   if (Array.isArray(obj.s)) {
     for (const entry of obj.s) {
@@ -217,7 +236,18 @@ export function decodeCompactInventory(
     }
   }
 
-  return { hasBackpack, unlockedSlots, inventory };
+  if (hasQuiver && Array.isArray(obj.qs)) {
+    const arrowMax = getItemDef('arrow')?.maxStack ?? CONFIG.MAX_STACK_SIZE;
+    for (const qEntry of obj.qs) {
+      if (!Array.isArray(qEntry) || qEntry.length < 2) continue;
+      const [qIdx, count] = qEntry;
+      if (!Number.isInteger(qIdx) || qIdx < 0 || qIdx >= CONFIG.QUIVER_SLOTS) continue;
+      if (typeof count !== 'number' || !Number.isFinite(count) || count <= 0) continue;
+      quiverSlots[qIdx] = { itemId: 'arrow', count: Math.min(arrowMax, Math.floor(count)) };
+    }
+  }
+
+  return { hasBackpack, unlockedSlots, inventory, hasQuiver, quiverSlots };
 }
 
 function isMissingPlayerStateColError(err: { code?: string; message?: string } | null): boolean {

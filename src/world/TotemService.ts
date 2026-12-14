@@ -289,7 +289,9 @@ export class TotemService {
       nextRequirements: null,
       nextSizeTiles: null,
       dormantOwnerId: totem.dormantOwnerId ?? null,
-      dormantExpiresAt: totem.dormantExpiresAt ?? null
+      dormantExpiresAt: totem.dormantExpiresAt ?? null,
+      ...(totem.isNpcTribe ? { isNpcTribe: true, npcClanId: totem.npcClanId ?? 'fang' } : {}),
+      ...(totem.spawnProtectedUntil ? { spawnProtectedUntil: totem.spawnProtectedUntil } : {})
     };
   }
 }

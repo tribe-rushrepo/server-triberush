@@ -193,6 +193,8 @@ export async function dispatchClientMessage(
           activeSlot: res.player.activeSlot,
           unlockedSlots: res.player.unlockedSlots,
           hasBackpack: res.player.hasBackpack,
+          hasQuiver: Boolean(res.player.hasQuiver),
+          quiverSlots: res.player.quiverSlots ?? [null, null],
           inventory: res.player.inventory.slice(0, res.player.unlockedSlots),
           hp: Math.round(res.player.hp),
           maxHp: res.player.maxHp,
@@ -240,6 +242,10 @@ export async function dispatchClientMessage(
     }
     case 'SWING': {
       worldRoom.handleSwing(playerId, msg.angle);
+      return;
+    }
+    case 'BOW_ACTION': {
+      sendNoticeIfError(ctx, worldRoom.handleBowAction(playerId, msg.action, msg.angle));
       return;
     }
     case 'SELECT_SLOT': {

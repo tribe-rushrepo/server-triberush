@@ -17,6 +17,7 @@ import type {
 import { getWatchtowerLadderPoints } from '../terrain/islandArchipelago.js';
 import { MUSHROOM_KIND_TO_ITEM } from '../terrain/mushroomWorldGen.js';
 import { BUSH_FRUIT_ITEMS, type WorldRoomContext } from './roomContext.js';
+import { addArrowsToQuiverFirst, handleDropQuiverSlotCore, handleEquipQuiverCore, handleMoveQuiverSlotCore } from './BowAndQuiverHandler.js';
 
 export function addItemToSlotsCore(
   slots: Array<InventorySlotItem | null>,
@@ -135,15 +136,8 @@ export function spawnGroundDropCore(
   }
 
   const drop: WorldGroundDrop = {
-    id: ctx.nextDropId(),
-    itemId,
-    count,
-    x,
-    y,
-    originX: Math.round(originX),
-    originY: Math.round(originY),
-    spawnedAt: Date.now(),
-    ...(droppedByPlayer ? { droppedByPlayer: true } : {})
+    id: ctx.nextDropId(), itemId, count, x, y, originX: Math.round(originX), originY: Math.round(originY),
+    spawnedAt: Date.now(), ...(droppedByPlayer ? { droppedByPlayer: true } : {})
   };
   ctx.groundDrops.set(drop.id, drop);
   ctx.emitRosterEvent({ type: 'DROP_SPAWNED', drop });
@@ -270,24 +264,14 @@ export function handlePickupOrHarvestCore(
       continue;
     }
 
-    const leftover = ctx.addItemToSlots(
-      player.inventory,
-      player.unlockedSlots,
-      drop.itemId,
-      drop.count
-    );
+    const toInvCount = drop.itemId === 'arrow' && player.hasQuiver ? addArrowsToQuiverFirst(player, drop.count) : drop.count;
+    const leftover = toInvCount > 0 ? ctx.addItemToSlots(player.inventory, player.unlockedSlots, drop.itemId, toInvCount) : 0;
 
     if (leftover === 0) {
-      ctx.groundDrops.delete(drop.id);
-      pickedCount += drop.count;
-      ctx.emitRosterEvent({
-        type: 'DROP_COLLECTED',
-        dropId: drop.id,
-        collectorShortId: player.shortId
-      });
+      ctx.groundDrops.delete(drop.id); pickedCount += drop.count;
+      ctx.emitRosterEvent({ type: 'DROP_COLLECTED', dropId: drop.id, collectorShortId: player.shortId });
     } else if (leftover < drop.count) {
-      pickedCount += drop.count - leftover;
-      drop.count = leftover;
+      pickedCount += drop.count - leftover; drop.count = leftover;
       ctx.emitRosterEvent({ type: 'DROP_UPDATED', drop });
     }
   }
@@ -347,13 +331,14 @@ export function handleDropHeldItemCore(
   ctx: WorldRoomContext,
   playerId: string,
   dropAll: boolean = false,
-  source: 'inventory' | 'chest' = 'inventory',
+  source: 'inventory' | 'chest' | 'quiver' = 'inventory',
   explicitSlot?: number,
   chestId?: number,
   explicitCount?: number
 ): { ok: boolean; drop?: WorldGroundDrop; error?: string } {
   const player = ctx.playersById.get(playerId);
   if (!player || player.isDead) return { ok: false };
+  if (source === 'quiver') return handleDropQuiverSlotCore(ctx, player, explicitSlot ?? 0, dropAll, explicitCount);
 
   let slotArr: Array<InventorySlotItem | null>;
   let targetSlot: number;
@@ -444,14 +429,24 @@ export function handleDropHeldItemCore(
 export function handleMoveSlotCore(
   ctx: WorldRoomContext,
   playerId: string,
-  fromSource: 'inventory' | 'chest',
+  fromSource: 'inventory' | 'chest' | 'quiver',
   fromSlot: number,
-  toSource: 'inventory' | 'chest',
+  toSource: 'inventory' | 'chest' | 'quiver',
   toSlot: number,
   chestId?: number
 ): { ok: boolean; error?: string } {
   const player = ctx.playersById.get(playerId);
   if (!player || player.isDead) return { ok: false, error: 'Player not available.' };
+  if (fromSource === 'quiver' || toSource === 'quiver') {
+    let chestForQ: WorldPlacedChest | undefined;
+    if (fromSource === 'chest' || toSource === 'chest') {
+      if (typeof chestId !== 'number') return { ok: false, error: 'Missing chestId.' };
+      chestForQ = ctx.placedChests.get(chestId);
+      if (!chestForQ || Math.hypot(chestForQ.x - player.x, chestForQ.y - player.y) > CONFIG.CHEST_INTERACT_RADIUS) return { ok: false, error: 'Chest not reachable.' };
+      if (!ctx.tribeManager.canAccessChest(player, chestForQ, ctx.playersById).allowed) return { ok: false, error: 'Chest locked.' };
+    }
+    return handleMoveQuiverSlotCore(ctx, player, fromSource, fromSlot, toSource, toSlot, chestForQ);
+  }
 
   if (fromSource === 'inventory' && (fromSlot < 0 || fromSlot >= player.unlockedSlots)) {
     return { ok: false, error: 'Cannot move locked Backpack slots.' };
@@ -581,7 +576,8 @@ export function handleCraftItemCore(
   for (const cost of recipe.costs) {
     ctx.deductPlayerItem(player, cost.itemId, cost.count);
   }
-  ctx.addItemToSlots(player.inventory, player.unlockedSlots, itemDef.id, recipe.outputCount);
+  const overflowCraft = itemDef.id === 'arrow' && player.hasQuiver ? addArrowsToQuiverFirst(player, recipe.outputCount) : recipe.outputCount;
+  if (overflowCraft > 0) ctx.addItemToSlots(player.inventory, player.unlockedSlots, itemDef.id, overflowCraft);
   player.urgentInventorySaveAt = Date.now() + 1500;
   ctx.syncPlayerInventory(player);
   return { ok: true };
@@ -591,7 +587,7 @@ export function handleEquipHeldItemCore(
   ctx: WorldRoomContext,
   playerId: string,
   explicitSlot?: number
-): { ok: boolean; equippedKind?: 'backpack'; error?: string } {
+): { ok: boolean; equippedKind?: 'backpack' | 'quiver'; error?: string } {
   const player = ctx.playersById.get(playerId);
   if (!player || player.isDead) return { ok: false, error: 'Player not available.' };
 
@@ -632,7 +628,7 @@ export function handleEquipHeldItemCore(
     });
     return { ok: true, equippedKind: 'backpack' };
   }
-
+  if (itemDef.equippable.kind === 'quiver') return handleEquipQuiverCore(ctx, player, targetSlot);
   return { ok: false };
 }
 

@@ -62,6 +62,8 @@ export function joinPlayerCore(
     hasBackpack: boolean;
     unlockedSlots: number;
     inventory: Array<InventorySlotItem | null>;
+    hasQuiver?: boolean;
+    quiverSlots?: [InventorySlotItem | null, InventorySlotItem | null];
   } | null,
   restoredPlayerState?: SavedPlayerWorldState | null
 ): { ok: boolean; player?: ActiveWorldPlayer; error?: string } {
@@ -193,6 +195,8 @@ export function joinPlayerCore(
       ? restoredInventory.unlockedSlots
       : CONFIG.INVENTORY_UNLOCKED_SLOTS,
     hasBackpack: restoredInventory ? restoredInventory.hasBackpack : false,
+    hasQuiver: Boolean(restoredInventory?.hasQuiver),
+    quiverSlots: restoredInventory?.quiverSlots ? [restoredInventory.quiverSlots[0] ? { ...restoredInventory.quiverSlots[0] } : null, restoredInventory.quiverSlots[1] ? { ...restoredInventory.quiverSlots[1] } : null] : [null, null],
     inventory: restoredInventory
       ? Array.from({ length: CONFIG.INVENTORY_TOTAL_SLOTS }, (_, idx) => {
           const slot = restoredInventory.inventory[idx];
@@ -444,26 +448,15 @@ export function stepPlayersAndWorldCore(
     activePlayersScratch.push(p);
     const surv = ctx.survivalService.stepPlayerSurvival(p, dt, now, shelterFn);
     if (surv.damageEvent) {
-      ctx.combatService.applyEnvironmentalDamage(
-        surv.damageEvent.player,
-        surv.damageEvent.damage,
-        surv.damageEvent.cause,
-        {
-          onSpawnDrop: (itemId, count, ox, oy) => ctx.spawnGroundDrop(itemId, count, ox, oy),
-          onBroadcastProximityEvent: (x, y, payload) =>
-            ctx.broadcastProximityEvent(x, y, payload),
-          onBroadcastGlobalEvent: (payload) => ctx.emitRosterEvent(payload),
-          onSendPlayerEvent: (pid, payload) => ctx.emitPlayerEvent(pid, payload),
-          onSyncInventory: (v) => ctx.syncPlayerInventory(v),
-          onPlayerDied: (victim) => {
-            ctx.clearPlayerInventoryPersistence(victim.id);
-            ctx.clearSessionResume(victim.id);
-          }
-        }
-      );
-    } else if (surv.vitalsChanged && serverTick % 8 === 0) {
-      ctx.syncPlayerVitals(p);
-    }
+      ctx.combatService.applyEnvironmentalDamage(surv.damageEvent.player, surv.damageEvent.damage, surv.damageEvent.cause, {
+        onSpawnDrop: (itemId, count, ox, oy) => ctx.spawnGroundDrop(itemId, count, ox, oy),
+        onBroadcastProximityEvent: (x, y, payload) => ctx.broadcastProximityEvent(x, y, payload),
+        onBroadcastGlobalEvent: (payload) => ctx.emitRosterEvent(payload),
+        onSendPlayerEvent: (pid, payload) => ctx.emitPlayerEvent(pid, payload),
+        onSyncInventory: (v) => ctx.syncPlayerInventory(v),
+        onPlayerDied: (victim) => { ctx.clearPlayerInventoryPersistence(victim.id); ctx.clearSessionResume(victim.id); }
+      });
+    } else if (surv.vitalsChanged && serverTick % 8 === 0) { ctx.syncPlayerVitals(p); }
 
     if (p.isDead) {
       if (p.seatedBenchId) clearSeatedBenchForPlayer(ctx, p, false);
@@ -688,6 +681,8 @@ export function stepPlayersAndWorldCore(
     }
   });
 
+  ctx.projectileService.step(ctx, dt, now);
+  ctx.npcTribeService.step(ctx, dt, now);
   stepAdminLimitlessWorldCore(ctx, dt, now);
 
   if (serverTick % 20 === 0 && hasPlayerEventCb) {

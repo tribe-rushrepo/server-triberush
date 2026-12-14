@@ -106,5 +106,53 @@ export const WEAPON_ITEMS: readonly Omit<ItemDefinition, 'netId'>[] = [
       outputCount: 1,
       station: 'hand'
     }
+  },
+  {
+    id: 'wooden_bow',
+    name: 'Hunting Bow',
+    category: 'Weapons',
+    maxStack: 1,
+    iconKey: 'wooden-bow',
+    handStyle: 'bow_draw',
+    trailTheme: 'wood',
+    toolTier: 2,
+    combat: {
+      cooldownMs: 580,
+      durationMs: 300,
+      reach: 860,
+      treeDmg: 0,
+      bushDmg: 0,
+      rockDmg: 0,
+      combatDmg: 32,
+      knockback: 340
+    },
+    recipe: {
+      costs: [
+        { itemId: 'stick', count: 6 },
+        { itemId: 'rope', count: 1 },
+        { itemId: 'wood', count: 5 },
+        { itemId: 'fiber', count: 5 },
+        { itemId: 'stone', count: 1 }
+      ],
+      outputCount: 1,
+      station: 'hand'
+    }
+  },
+  {
+    id: 'arrow',
+    name: 'Arrow',
+    category: 'Weapons',
+    maxStack: 32,
+    iconKey: 'arrow',
+    handStyle: 'held_item',
+    recipe: {
+      costs: [
+        { itemId: 'stick', count: 2 },
+        { itemId: 'feather', count: 1 },
+        { itemId: 'coal', count: 1 }
+      ],
+      outputCount: 4,
+      station: 'hand'
+    }
   }
 ];

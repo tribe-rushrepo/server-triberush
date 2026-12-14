@@ -407,6 +407,9 @@ export interface WorldPlacedTotem {
   lastDamagedAt: number;
   dormantOwnerId?: string | null;
   dormantExpiresAt?: number | null;
+  isNpcTribe?: boolean;
+  npcClanId?: 'fang' | 'ward' | 'sun' | 'iron';
+  spawnProtectedUntil?: number;
 }
 
 export interface BrokenTotemCollapseZone {
@@ -623,6 +626,11 @@ export interface ActiveWorldPlayer {
   activeSlot: number;
   unlockedSlots: number;
   hasBackpack: boolean;
+  hasQuiver?: boolean;
+  quiverSlots?: [InventorySlotItem | null, InventorySlotItem | null];
+  bowChargeStartedAt?: number;
+  bowReloadUntil?: number;
+  bowLastFiredAt?: number;
   inventory: Array<InventorySlotItem | null>;
   hp: number;
   maxHp: number;

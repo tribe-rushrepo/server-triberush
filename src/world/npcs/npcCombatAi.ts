@@ -1,0 +1,336 @@
+import { CONFIG } from '../../config/index.js';
+import type { ActiveWorldPlayer, WorldPlacedTotem } from '../../models/types.js';
+import {
+  findOccludingWallOrClosedGate,
+  getClosedWallGateHalfExtents,
+  getWallHalfExtents
+} from '../handlers/StructureWallOcclusionHelper.js';
+import { startBrokenTotemCollapseCore } from '../handlers/TotemLifecycleHandler.js';
+import type { WorldRoomContext } from '../handlers/roomContext.js';
+import {
+  BINARY_PACKET_NPC_SNAPSHOT,
+  NPC_SNAPSHOT_HEADER_BYTES,
+  NPC_SNAPSHOT_STRIDE,
+  type NpcTribeCamp,
+  type WorldNpcEntity
+} from './npcTribeTypes.js';
+
+export function isInsidePlayerSafeSpawn(x: number, y: number, extraBuffer = 180): boolean {
+  return (
+    Math.hypot(x - CONFIG.SPAWN_CENTER, y - CONFIG.SPAWN_CENTER) <=
+    CONFIG.SPAWN_CLEARING_RADIUS + extraBuffer
+  );
+}
+
+export function stepSingleNpcAi(
+  ctx: WorldRoomContext,
+  campsById: Map<number, NpcTribeCamp>,
+  npc: WorldNpcEntity,
+  dt: number,
+  now: number,
+  kbDecay: number
+): void {
+  npc.kbVx *= kbDecay;
+  npc.kbVy *= kbDecay;
+  if (Math.hypot(npc.kbVx, npc.kbVy) < 4) { npc.kbVx = 0; npc.kbVy = 0; }
+
+  const spotRadius = npc.isRaider ? CONFIG.NPC_RAID_PLAYER_SPOT_RADIUS : CONFIG.NPC_TRIBE_AGGRO_RADIUS;
+  let targetPlayer: ActiveWorldPlayer | null = null;
+  if (npc.aggroPlayerId) {
+    const existing = ctx.playersById.get(npc.aggroPlayerId);
+    if (
+      existing &&
+      !existing.isDead &&
+      now >= existing.spawnProtectedUntil &&
+      !isInsidePlayerSafeSpawn(existing.x, existing.y, 140) &&
+      Math.hypot(existing.x - npc.homeX, existing.y - npc.homeY) <= (npc.isRaider ? 1100 : CONFIG.NPC_TRIBE_LEASH_RADIUS)
+    ) {
+      targetPlayer = existing;
+    } else {
+      npc.aggroPlayerId = null;
+    }
+  }
+  if (!targetPlayer) {
+    let bestD = spotRadius;
+    for (const p of ctx.playersById.values()) {
+      if (p.isDead || now < p.spawnProtectedUntil) continue;
+      if (isInsidePlayerSafeSpawn(p.x, p.y, 140)) continue;
+      const d = Math.hypot(p.x - npc.x, p.y - npc.y);
+      if (d <= bestD) { bestD = d; targetPlayer = p; }
+    }
+    if (targetPlayer) npc.aggroPlayerId = targetPlayer.id;
+  }
+
+  let moveX = 0;
+  let moveY = 0;
+  let speed = npc.role === 'bow' ? 148 : 168;
+
+  if (targetPlayer) {
+    if (now < npc.spawnProtectedUntil) npc.spawnProtectedUntil = 0;
+    if (npc.campId !== null) {
+      const camp = campsById.get(npc.campId);
+      if (camp) camp.lastCombatAt = now;
+    }
+    const dx = targetPlayer.x - npc.x;
+    const dy = targetPlayer.y - npc.y;
+    const dist = Math.hypot(dx, dy);
+    npc.angle = Math.atan2(dy, dx);
+
+    if (npc.role === 'bow') {
+      if (dist < 210) { moveX = -dx / Math.max(1, dist); moveY = -dy / Math.max(1, dist); }
+      else if (dist > 390) { moveX = dx / Math.max(1, dist); moveY = dy / Math.max(1, dist); }
+      if (dist <= 520 && now >= npc.bowReloadUntil) {
+        if (npc.bowChargeStartedAt <= 0) npc.bowChargeStartedAt = now;
+        const charge = Math.min(1, (now - npc.bowChargeStartedAt) / 900);
+        speed *= Math.max(0.52, 0.86 - 0.34 * charge);
+        if (charge >= 1) {
+          npc.bowChargeStartedAt = 0;
+          npc.bowReloadUntil = now + 900;
+          ctx.projectileService.spawnArrow(
+            ctx,
+            {
+              ownerId: `npc_${npc.id}`,
+              ownerShortId: 0,
+              ownerTribeId: npc.campId !== null ? `npc_tribe_${npc.campId}` : `npc_raid_${npc.raidId}`,
+              ownerName: `[${npc.clanTag}] Archer`,
+              isNpc: true,
+              npcClanId: npc.clanId,
+              x: npc.x + Math.cos(npc.angle) * 32,
+              y: npc.y + Math.sin(npc.angle) * 32,
+              angle: npc.angle,
+              charge: 0.72
+            },
+            now
+          );
+        }
+      } else {
+        npc.bowChargeStartedAt = 0;
+      }
+    } else {
+      const desiredRange = npc.role === 'spear' ? 118 : 76;
+      if (dist > desiredRange - 10) { moveX = dx / Math.max(1, dist); moveY = dy / Math.max(1, dist); }
+      if (dist <= desiredRange + 14 && now - npc.lastAttackAt >= (npc.role === 'spear' ? 780 : 680)) {
+        npc.lastAttackAt = now;
+        npc.swingUntil = now + 300;
+        applyNpcMeleeHitPlayer(ctx, npc, targetPlayer, now);
+      }
+    }
+  } else if (npc.isRaider && npc.targetTotemId !== null) {
+    const totem = ctx.placedTotems.get(npc.targetTotemId);
+    if (totem) {
+      const dx = totem.x - npc.x;
+      const dy = totem.y - npc.y;
+      const dist = Math.hypot(dx, dy);
+      npc.angle = Math.atan2(dy, dx);
+      const attackDist = npc.role === 'bow' ? 280 : 88;
+      if (dist > attackDist) { moveX = dx / Math.max(1, dist); moveY = dy / Math.max(1, dist); }
+      if (now - npc.lastAttackAt >= 900) tryRaiderSiegeStrike(ctx, npc, totem, now);
+    }
+  } else {
+    npc.bowChargeStartedAt = 0;
+    npc.patrolAngle += npc.patrolSpeed * dt;
+    const tx = npc.homeX + Math.cos(npc.patrolAngle) * npc.patrolRadius;
+    const ty = npc.homeY + Math.sin(npc.patrolAngle) * npc.patrolRadius;
+    const dx = tx - npc.x;
+    const dy = ty - npc.y;
+    const d = Math.hypot(dx, dy);
+    if (d > 8) { moveX = dx / d; moveY = dy / d; speed = 92; npc.angle = Math.atan2(dy, dx); }
+  }
+
+  const totalVx = moveX * speed + npc.kbVx;
+  const totalVy = moveY * speed + npc.kbVy;
+  npc.isMoving = Math.hypot(moveX, moveY) > 0.08;
+  if (totalVx !== 0 || totalVy !== 0) {
+    const nextX = npc.x + totalVx * dt;
+    const nextY = npc.y + totalVy * dt;
+    if (!isInsidePlayerSafeSpawn(nextX, nextY, 160)) {
+      const res = ctx.world.resolvePlayerPosition(nextX, nextY, npc.radius);
+      npc.x = res.x;
+      npc.y = res.y;
+    }
+  }
+}
+
+function applyNpcMeleeHitPlayer(
+  ctx: WorldRoomContext,
+  npc: WorldNpcEntity,
+  victim: ActiveWorldPlayer,
+  now: number
+): void {
+  if (victim.isDead || now < victim.spawnProtectedUntil) return;
+  if (victim.isAdmin && victim.hasLimitless && victim.limitlessActive && victim.infinityActive) {
+    ctx.broadcastProximityEvent(victim.x, victim.y, {
+      type: 'LIMITLESS_FX',
+      kind: 'infinity_deflect',
+      casterShortId: victim.shortId,
+      x: Math.round(victim.x),
+      y: Math.round(victim.y),
+      angle: Number(Math.atan2(npc.y - victim.y, npc.x - victim.x).toFixed(3))
+    });
+    return;
+  }
+  const dmg = npc.role === 'sword' ? 14 : 11;
+  const dx = victim.x - npc.x;
+  const dy = victim.y - npc.y;
+  const d = Math.max(1, Math.hypot(dx, dy));
+  victim.hp = Math.max(0, victim.hp - dmg);
+  victim.lastDamagedAt = now;
+  victim.combatUntil = now + CONFIG.COMBAT_MODE_MS;
+  victim.kbVx = (dx / d) * 230;
+  victim.kbVy = (dy / d) * 230;
+
+  ctx.broadcastProximityEvent(victim.x, victim.y, {
+    type: 'PLAYER_HIT',
+    targetShortId: victim.shortId,
+    attackerShortId: 0,
+    damage: dmg,
+    hp: victim.hp,
+    maxHp: victim.maxHp,
+    dirX: Number((dx / d).toFixed(3)),
+    dirY: Number((dy / d).toFixed(3)),
+    weaponId: npc.role === 'sword' ? 'wooden_sword' : 'wooden_spear',
+    attackerCombatRemainingMs: 0,
+    targetCombatRemainingMs: CONFIG.COMBAT_MODE_MS
+  });
+
+  if (victim.hp <= 0) {
+    const label = `[${npc.clanTag}] ${npc.role === 'sword' ? 'Swordsman' : 'Spearman'}`;
+    ctx.combatService.handlePlayerDeath(victim, null, `Defeated by ${label}`, {
+      onSpawnDrop: (itemId, count, ox, oy) => ctx.spawnGroundDrop(itemId, count, ox, oy),
+      onBroadcastProximityEvent: (x, y, payload) => ctx.broadcastProximityEvent(x, y, payload),
+      onBroadcastGlobalEvent: (payload) => ctx.emitRosterEvent(payload),
+      onSendPlayerEvent: (pid, payload) => ctx.emitPlayerEvent(pid, payload),
+      onSyncInventory: (v) => ctx.syncPlayerInventory(v),
+      onPlayerDied: (v) => {
+        ctx.clearPlayerInventoryPersistence(v.id);
+        ctx.clearSessionResume(v.id);
+      }
+    });
+  } else {
+    ctx.syncPlayerInventory(victim);
+  }
+}
+
+function tryRaiderSiegeStrike(
+  ctx: WorldRoomContext,
+  npc: WorldNpcEntity,
+  totem: WorldPlacedTotem,
+  now: number
+): void {
+  const siegeDmg = npc.role === 'bow' ? 8 : 18;
+  const occ = findOccludingWallOrClosedGate(
+    npc.x, npc.y, totem.x, totem.y,
+    ctx.placedWalls.values(), ctx.placedStructures.values()
+  );
+  if (occ) {
+    if (occ.kind === 'wall') {
+      const w = occ.wall;
+      const { halfW, halfH } = getWallHalfExtents(w);
+      const cx = Math.max(w.x - halfW, Math.min(npc.x, w.x + halfW));
+      const cy = Math.max(w.y - halfH, Math.min(npc.y, w.y + halfH));
+      if (Math.hypot(cx - npc.x, cy - npc.y) <= (npc.role === 'bow' ? 300 : 112)) {
+        npc.lastAttackAt = now;
+        npc.swingUntil = now + 280;
+        w.hp = Math.max(0, w.hp - siegeDmg);
+        w.lastDamagedAt = now;
+        const destroyed = w.hp <= 0;
+        if (destroyed) {
+          ctx.placedWalls.delete(w.id);
+          ctx.world.removeBoxCollider('wall', w.id, w.x, w.y, halfW, halfH);
+          ctx.spawnGroundDrop('wood', 3, w.x, w.y);
+          ctx.markWorldStateDirty();
+        }
+        const payload = { type: 'WALL_HIT', id: w.id, hp: w.hp, maxHp: w.maxHp, destroyed };
+        if (destroyed) ctx.emitRosterEvent(payload);
+        else ctx.broadcastProximityEvent(w.x, w.y, payload);
+      }
+      return;
+    }
+    const gate = occ.structure;
+    const { halfW, halfH } = getClosedWallGateHalfExtents(gate);
+    const cx = Math.max(gate.x - halfW, Math.min(npc.x, gate.x + halfW));
+    const cy = Math.max(gate.y - halfH, Math.min(npc.y, gate.y + halfH));
+    if (Math.hypot(cx - npc.x, cy - npc.y) <= (npc.role === 'bow' ? 300 : 112)) {
+      npc.lastAttackAt = now;
+      npc.swingUntil = now + 280;
+      gate.hp = Math.max(0, gate.hp - siegeDmg);
+      gate.lastDamagedAt = now;
+      const destroyed = gate.hp <= 0;
+      if (destroyed) {
+        ctx.removeStructureEntity(gate);
+        ctx.spawnGroundDrop('wood', 6, gate.x, gate.y);
+        ctx.markWorldStateDirty();
+      }
+      const payload = { type: 'STRUCTURE_HIT', id: gate.id, hp: gate.hp, maxHp: gate.maxHp, destroyed };
+      if (destroyed) ctx.emitRosterEvent(payload);
+      else ctx.broadcastProximityEvent(gate.x, gate.y, payload);
+    }
+    return;
+  }
+
+  const dist = Math.hypot(totem.x - npc.x, totem.y - npc.y);
+  if (dist <= (npc.role === 'bow' ? 320 : 105)) {
+    npc.lastAttackAt = now;
+    npc.swingUntil = now + 280;
+    totem.hp = Math.max(0, totem.hp - siegeDmg);
+    totem.lastDamagedAt = now;
+    const destroyed = totem.hp <= 0;
+    if (destroyed) {
+      ctx.placedTotems.delete(totem.id);
+      ctx.world.removeSolidCollider('totem', totem.id, totem.x, totem.y, totem.radius);
+      startBrokenTotemCollapseCore(ctx, totem, now);
+      ctx.markWorldStateDirty();
+    }
+    const payload = { type: 'TOTEM_HIT', id: totem.id, hp: totem.hp, maxHp: totem.maxHp, destroyed };
+    if (destroyed) ctx.emitRosterEvent(payload);
+    else ctx.broadcastProximityEvent(totem.x, totem.y, payload);
+  }
+}
+
+export function encodeNpcBinaryFrame(
+  near: ReadonlyArray<WorldNpcEntity>,
+  serverTick: number,
+  now: number
+): Buffer {
+  const count = Math.min(CONFIG.NPC_TRIBE_MAX_STREAM_PER_VIEWER, near.length);
+  const buf = Buffer.allocUnsafe(NPC_SNAPSHOT_HEADER_BYTES + count * NPC_SNAPSHOT_STRIDE);
+
+  buf.writeUInt8(BINARY_PACKET_NPC_SNAPSHOT, 0);
+  buf.writeUInt8(count, 1);
+  buf.writeUInt16LE(serverTick & 0xffff, 2);
+
+  for (let i = 0; i < count; i++) {
+    const n = near[i];
+    const off = NPC_SNAPSHOT_HEADER_BYTES + i * NPC_SNAPSHOT_STRIDE;
+    const bowCharge =
+      n.role === 'bow' && n.bowChargeStartedAt > 0
+        ? Math.max(0, Math.min(1, (now - n.bowChargeStartedAt) / 900))
+        : 0;
+    const bowChargeQuant = Math.round(bowCharge * 7) & 7;
+    const packedMeta =
+      (n.clanCode & 3) |
+      ((n.roleCode & 3) << 2) |
+      (bowChargeQuant << 4) |
+      (n.isRaider ? 128 : 0);
+    const angleQuant = Math.max(-32767, Math.min(32767, Math.round((n.angle / Math.PI) * 32767)));
+    const hpPct = Math.max(1, Math.min(100, Math.round((n.hp / n.maxHp) * 100)));
+    const flags =
+      (now < n.swingUntil ? 1 : 0) |
+      (n.isMoving ? 2 : 0) |
+      (n.aggroPlayerId ? 4 : 0) |
+      (now < n.spawnProtectedUntil ? 8 : 0) |
+      (bowCharge > 0.02 ? 16 : 0) |
+      (now < n.bowReloadUntil ? 32 : 0);
+
+    buf.writeUInt16LE(n.id, off);
+    buf.writeUInt8(packedMeta, off + 2);
+    buf.writeFloatLE(n.x, off + 3);
+    buf.writeFloatLE(n.y, off + 7);
+    buf.writeInt16LE(angleQuant, off + 11);
+    buf.writeUInt8(hpPct, off + 13);
+    buf.writeUInt8(flags, off + 14);
+    buf.writeUInt8(0, off + 15);
+    buf.writeUInt16LE(0, off + 16);
+  }
+  return buf;
+}

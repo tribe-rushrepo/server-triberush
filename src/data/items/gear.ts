@@ -22,6 +22,26 @@ export const GEAR_ITEMS: readonly Omit<ItemDefinition, 'netId'>[] = [
     }
   },
   {
+    id: 'arrow_quiver',
+    name: 'Leather Back Quiver',
+    category: 'Gear',
+    maxStack: 1,
+    iconKey: 'arrow-quiver',
+    handStyle: 'held_item',
+    equippable: {
+      kind: 'quiver',
+      extraSlots: 2
+    },
+    recipe: {
+      costs: [
+        { itemId: 'leather', count: 10 },
+        { itemId: 'rope', count: 1 }
+      ],
+      outputCount: 1,
+      station: 'hand'
+    }
+  },
+  {
     id: 'world_map',
     name: 'World Map',
     category: 'Gear',

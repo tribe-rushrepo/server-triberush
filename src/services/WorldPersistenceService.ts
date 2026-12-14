@@ -161,8 +161,10 @@ export function serializeWorldRoom(
   now: number = Date.now()
 ): PersistedWorldRow {
   const meta = room.getPersistenceMeta();
+  const isNpcTag = (tid: string | null | undefined): boolean => Boolean(tid && tid.startsWith('npc_tribe_'));
   const chests: PersistedChestRecord[] = [];
   for (const c of room.placedChests.values()) {
+    if (isNpcTag(c.ownerTribeId)) continue;
     chests.push({
       id: c.id, x: c.x, y: c.y, radius: c.radius,
       ...(c.variant ? { variant: c.variant } : {}),
@@ -195,18 +197,18 @@ export function serializeWorldRoom(
         lastDeployAt: room.blueprintService.getLastDeployTimestamp(tribeId)
       })),
       offlineSoloOwners: Array.from(meta.offlineSoloOwners.entries()),
-      totems: Array.from(room.placedTotems.values()).map((t) => ({
+      totems: Array.from(room.placedTotems.values()).filter((t) => !t.isNpcTribe).map((t) => ({
         ...t,
         huntCounts: { ...t.huntCounts }
       })),
       brokenTotemZones: Array.from(room.brokenTotemZones.values()).map((z) => ({ ...z })),
-      walls: Array.from(room.placedWalls.values()).map((w) => ({ ...w })),
-      structures: Array.from(room.placedStructures.values()).map((s) => ({ ...s })),
+      walls: Array.from(room.placedWalls.values()).filter((w) => !isNpcTag(w.tribeId)).map((w) => ({ ...w })),
+      structures: Array.from(room.placedStructures.values()).filter((s) => !isNpcTag(s.tribeId)).map((s) => ({ ...s })),
       chests,
-      torches: Array.from(room.placedTorches.values()).map((t) => ({ ...t })),
+      torches: Array.from(room.placedTorches.values()).filter((t) => !isNpcTag(t.ownerTribeId)).map((t) => ({ ...t })),
       drops,
       farmland: room.farmingService.serializeAll(),
-      floorTiles: Array.from(room.placedFloorTiles.values()).map((ft) => ({ ...ft })),
+      floorTiles: Array.from(room.placedFloorTiles.values()).filter((ft) => !isNpcTag(ft.tribeId)).map((ft) => ({ ...ft })),
       boats: Array.from(room.placedBoats.values()).map((b) => ({
         ...b,
         helmPlayerId: null,

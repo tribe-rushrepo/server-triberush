@@ -1,5 +1,6 @@
 import { CONFIG } from '../config/index.js';
 import type { ActiveWorldPlayer } from '../models/types.js';
+import { computeBowMovementMultiplier } from './handlers/BowAndQuiverHandler.js';
 
 export interface SurvivalDamageEvent {
   player: ActiveWorldPlayer;
@@ -37,9 +38,10 @@ export class SurvivalService {
     const prevHgr = Math.round(p.hunger);
     const hasSpawnGrace = now < p.spawnProtectedUntil;
 
+    const bowMove = computeBowMovementMultiplier(p, now);
     const isMoving = Math.abs(p.moveX) > 0.01 || Math.abs(p.moveY) > 0.01;
     const activelySprinting =
-      p.isSprinting && !p.isExhausted && isMoving && p.stamina > 0;
+      bowMove.allowSprint && p.isSprinting && !p.isExhausted && isMoving && p.stamina > 0;
 
     // 1. Stamina (Sprinting vs Recovery)
     if (activelySprinting) {
@@ -94,9 +96,9 @@ export class SurvivalService {
       p.hp = Math.min(p.maxHp, p.hp + CONFIG.CAMPFIRE_HEAL_PER_SEC);
     }
 
-    const effectiveBaseSpeed = activelySprinting
-      ? CONFIG.PLAYER_SPRINT_SPEED
-      : CONFIG.PLAYER_WALK_SPEED;
+    const effectiveBaseSpeed =
+      (activelySprinting ? CONFIG.PLAYER_SPRINT_SPEED : CONFIG.PLAYER_WALK_SPEED) *
+      bowMove.speedMult;
 
     const vitalsChanged =
       Math.round(p.hp) !== prevHp ||

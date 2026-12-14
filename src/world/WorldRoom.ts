@@ -11,7 +11,10 @@ import { BlueprintService } from './BlueprintService.js';
 import { CombatService } from './CombatService.js';
 import { FarmingService } from './FarmingService.js';
 import { PirateBoatService } from './PirateBoatService.js';
+import { ProjectileService } from './ProjectileService.js';
 import { SeashellService } from './SeashellService.js';
+import { NpcTribeService } from './npcs/NpcTribeService.js';
+import { clearBowStateForPlayer, handleBowActionCore } from './handlers/BowAndQuiverHandler.js';
 import { SeededWorld } from './SeededWorld.js';
 import { SpatialGrid } from './SpatialGrid.js';
 import { SurvivalService } from './SurvivalService.js';
@@ -69,16 +72,12 @@ export interface WorldPersistenceCounters {
 }
 
 export class WorldRoom {
-  public readonly world: SeededWorld;
-  public readonly tribeManager: TribeManager;
-  public readonly survivalService: SurvivalService;
-  public readonly combatService: CombatService;
-  public readonly farmingService: FarmingService;
-  public readonly animalService: AnimalService;
-  public readonly totemService: TotemService;
-  public readonly blueprintService: BlueprintService;
-  public readonly pirateBoatService: PirateBoatService;
-  public readonly seashellService: SeashellService;
+  public readonly world: SeededWorld; public readonly tribeManager: TribeManager;
+  public readonly survivalService: SurvivalService; public readonly combatService: CombatService;
+  public readonly farmingService: FarmingService; public readonly animalService: AnimalService;
+  public readonly totemService: TotemService; public readonly blueprintService: BlueprintService;
+  public readonly pirateBoatService: PirateBoatService; public readonly seashellService: SeashellService;
+  public readonly projectileService: ProjectileService; public readonly npcTribeService: NpcTribeService;
 
   private readonly spatialGrid: SpatialGrid;
   private readonly playersById: Map<string, ActiveWorldPlayer> = new Map();
@@ -131,17 +130,13 @@ export class WorldRoom {
   private readonly lifecycleHooks: LifecycleHooks;
 
   constructor(seed: number = CONFIG.WORLD_SEED, blueprintStoragePath: string | null = null) {
-    this.world = new SeededWorld(seed, CONFIG.WORLD_SIZE);
-    this.spatialGrid = new SpatialGrid(CONFIG.WORLD_SIZE);
-    this.tribeManager = new TribeManager();
-    this.survivalService = new SurvivalService();
-    this.combatService = new CombatService();
-    this.farmingService = new FarmingService();
-    this.animalService = new AnimalService(this.world);
-    this.totemService = new TotemService();
-    this.blueprintService = new BlueprintService(blueprintStoragePath);
-    this.pirateBoatService = new PirateBoatService();
-    this.seashellService = new SeashellService(this.world);
+    this.world = new SeededWorld(seed, CONFIG.WORLD_SIZE); this.spatialGrid = new SpatialGrid(CONFIG.WORLD_SIZE);
+    this.tribeManager = new TribeManager(); this.survivalService = new SurvivalService();
+    this.combatService = new CombatService(); this.farmingService = new FarmingService();
+    this.animalService = new AnimalService(this.world); this.totemService = new TotemService();
+    this.blueprintService = new BlueprintService(blueprintStoragePath); this.pirateBoatService = new PirateBoatService();
+    this.seashellService = new SeashellService(this.world); this.projectileService = new ProjectileService();
+    this.npcTribeService = new NpcTribeService();
     this.blueprintService.onMarkTribeVaultDirty = () => this.onMarkWorldDirty?.();
 
     this.ctx = {
@@ -156,6 +151,8 @@ export class WorldRoom {
       blueprintService: this.blueprintService,
       pirateBoatService: this.pirateBoatService,
       seashellService: this.seashellService,
+      projectileService: this.projectileService,
+      npcTribeService: this.npcTribeService,
       playersById: this.playersById,
       playersByShortId: this.playersByShortId,
       groundDrops: this.groundDrops,
@@ -266,6 +263,7 @@ export class WorldRoom {
     };
     this.spawnDailySeashells();
   }
+  public spawnDailyNpcTribes(chanceOverride?: number) { return this.npcTribeService.rollDailyNpcTribeSpawns(this.ctx, this.dayNumber, Date.now(), chanceOverride); }
 
   public spawnDailySeashells(chanceOverride?: number): number {
     return this.seashellService.spawnDailyShellsForDay(
@@ -421,6 +419,8 @@ export class WorldRoom {
     this.world.regenerateWithSeed(nextSeed);
     this.animalService.regenerate();
     this.seashellService.rebuildBeachSlots();
+    this.projectileService.clear();
+    this.npcTribeService.clear();
     this.spawnDailySeashells();
     this.onMarkWorldDirty?.();
   }
@@ -447,7 +447,7 @@ export class WorldRoom {
   public joinPlayer(
     profile: PlayerProfileData,
     preferredColorIndex?: number,
-    restoredInventory?: { hasBackpack: boolean; unlockedSlots: number; inventory: Array<InventorySlotItem | null> } | null,
+    restoredInventory?: { hasBackpack: boolean; unlockedSlots: number; inventory: Array<InventorySlotItem | null>; hasQuiver?: boolean; quiverSlots?: [InventorySlotItem | null, InventorySlotItem | null] } | null,
     restoredPlayerState?: SavedPlayerWorldState | null
   ) {
     return joinPlayerCore(this.ctx, this.lifecycleHooks, profile, preferredColorIndex, restoredInventory, restoredPlayerState);
@@ -483,6 +483,7 @@ export class WorldRoom {
     if (!player || player.isDead) return { ok: false };
     if (!Number.isInteger(slot) || slot < 0 || slot >= CONFIG.HOTBAR_SLOTS) return { ok: false };
     player.activeSlot = slot;
+    clearBowStateForPlayer(player);
     return { ok: true, slot };
   }
 
@@ -495,6 +496,7 @@ export class WorldRoom {
   }
 
   public handleSwing(playerId: string, angle?: number, clayRollOverride?: number) { return handleSwingCore(this.ctx, playerId, angle, clayRollOverride); }
+  public handleBowAction(playerId: string, action: 'start' | 'release' | 'cancel', angle?: number) { return handleBowActionCore(this.ctx, playerId, action, angle); }
   public handleFeedStructure(playerId: string, structureId: number) { return handleFeedStructureCore(this.ctx, playerId, structureId); }
   public handleCookMeat(playerId: string, structureId: number, rawItemId: ItemId, cookAll = false) { return handleCookMeatCore(this.ctx, playerId, structureId, rawItemId, cookAll); }
   public handleFarmHarvest(playerId: string, x: number, y: number) {
@@ -506,8 +508,8 @@ export class WorldRoom {
   public handleToggleWallGate(playerId: string, structureId: number) { return this.dirtyIfOk(this.farmingService.handleToggleWallGate(this.ctx, playerId, structureId)); }
   public handleSitBench(playerId: string, structureId: number) { return handleSitBenchCore(this.ctx, playerId, structureId); }
   public handlePickupOrHarvest(playerId: string) { return handlePickupOrHarvestCore(this.ctx, playerId); }
-  public handleDropHeldItem(playerId: string, dropAll = false, source: 'inventory' | 'chest' = 'inventory', explicitSlot?: number, chestId?: number, explicitCount?: number) { const res = handleDropHeldItemCore(this.ctx, playerId, dropAll, source, explicitSlot, chestId, explicitCount); if (res.ok && source === 'chest') this.onMarkWorldDirty?.(); return res; }
-  public handleMoveSlot(playerId: string, fromSource: 'inventory' | 'chest', fromSlot: number, toSource: 'inventory' | 'chest', toSlot: number, chestId?: number) { const res = handleMoveSlotCore(this.ctx, playerId, fromSource, fromSlot, toSource, toSlot, chestId); if (res.ok && (fromSource === 'chest' || toSource === 'chest')) this.onMarkWorldDirty?.(); return res; }
+  public handleDropHeldItem(playerId: string, dropAll = false, source: 'inventory' | 'chest' | 'quiver' = 'inventory', explicitSlot?: number, chestId?: number, explicitCount?: number) { const res = handleDropHeldItemCore(this.ctx, playerId, dropAll, source, explicitSlot, chestId, explicitCount); if (res.ok && source === 'chest') this.onMarkWorldDirty?.(); return res; }
+  public handleMoveSlot(playerId: string, fromSource: 'inventory' | 'chest' | 'quiver', fromSlot: number, toSource: 'inventory' | 'chest' | 'quiver', toSlot: number, chestId?: number) { const res = handleMoveSlotCore(this.ctx, playerId, fromSource, fromSlot, toSource, toSlot, chestId); if (res.ok && (fromSource === 'chest' || toSource === 'chest')) this.onMarkWorldDirty?.(); return res; }
   public handleCraftItem(playerId: string, recipeItemId: ItemId) { return handleCraftItemCore(this.ctx, playerId, recipeItemId); }
   public handleEquipHeldItem(playerId: string, explicitSlot?: number) { return handleEquipHeldItemCore(this.ctx, playerId, explicitSlot); }
   public handleUseOrPlaceItem(playerId: string, targetX?: number, targetY?: number, orientation?: WallOrientation, rotationQuarter?: RotationQuarter) { const res = handleUseOrPlaceItemCore(this.ctx, playerId, targetX, targetY, orientation, rotationQuarter); if (res.ok && res.action !== 'healed') this.onMarkWorldDirty?.(); return res; }
@@ -642,7 +644,7 @@ export class WorldRoom {
     while (this.tickAccumulator >= CONFIG.DAY_CYCLE_TICKS) {
       this.tickAccumulator -= CONFIG.DAY_CYCLE_TICKS;
       this.dayNumber += 1;
-      this.spawnDailySeashells(); this.farmingService.onNewDayDawn(this.ctx, this.dayNumber - 1, this.dayNumber, now);
+      this.spawnDailySeashells(); this.farmingService.onNewDayDawn(this.ctx, this.dayNumber - 1, this.dayNumber, now); this.npcTribeService.onNewDayDawn(this.ctx, this.dayNumber, now);
     }
     const currCycle = this.getDayCycleSnapshot();
     if (currCycle.phase !== prevPhase || currCycle.dayNumber !== prevDay || now - this.lastDaySyncBroadcastAt >= 10000) {
@@ -650,6 +652,7 @@ export class WorldRoom {
       this.onBroadcastRosterEvent?.({ type: 'DAY_CYCLE_SYNC', dayCycle: currCycle });
     }
 
+    if (this.serverTick >= 40 && !this.npcTribeService.hasRolledInitialSpawns) this.npcTribeService.rollDailyNpcTribeSpawns(this.ctx, this.dayNumber, now);
     stepPlayersAndWorldCore(this.ctx, dt, now, this.serverTick, Boolean(this.onSendPlayerEvent));
 
     if (this.serverTick % 20 === 0) {
@@ -668,6 +671,8 @@ export class WorldRoom {
       this.onBroadcastBinarySnapshot(viewer.id, this.encodeBinarySnapshot(viewer, nearby, now));
       const animalFrame = this.animalService.encodeBinaryAnimalSnapshot(viewer.x, viewer.y, this.serverTick, now);
       this.onBroadcastBinarySnapshot(viewer.id, animalFrame);
+      const npcFrame = this.npcTribeService.encodeBinaryNpcSnapshot(viewer.x, viewer.y, this.serverTick, now);
+      this.onBroadcastBinarySnapshot(viewer.id, npcFrame);
     }
   }
 

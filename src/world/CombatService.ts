@@ -251,6 +251,21 @@ export class CombatService {
       victim.unlockedSlots = CONFIG.INVENTORY_UNLOCKED_SLOTS;
       droppedStacks += 1;
     }
+    if (victim.hasQuiver) {
+      if (victim.quiverSlots) {
+        for (let qi = 0; qi < victim.quiverSlots.length; qi++) {
+          const qs = victim.quiverSlots[qi];
+          if (qs && qs.count > 0) {
+            callbacks.onSpawnDrop(qs.itemId, qs.count, victim.x, victim.y);
+            victim.quiverSlots[qi] = null;
+            droppedStacks += 1;
+          }
+        }
+      }
+      callbacks.onSpawnDrop('arrow_quiver', 1, victim.x, victim.y);
+      victim.hasQuiver = false;
+      droppedStacks += 1;
+    }
     return droppedStacks;
   }
 
@@ -271,6 +286,8 @@ export class CombatService {
     victim.moveY = 0;
     victim.kbVx = 0;
     victim.kbVy = 0;
+    victim.bowChargeStartedAt = 0;
+    victim.bowReloadUntil = 0;
     if (victim.polearmStanceActive) {
       victim.polearmStanceActive = false;
       victim.polearmComboStage = 0;
