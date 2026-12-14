@@ -9,7 +9,6 @@ import type {
   WorldPlacedStructure,
   WorldPlacedTotem
 } from '../../models/types.js';
-import { isStrictLandGrassPoint } from '../terrain/islandArchipelago.js';
 import { snapTileCenter, type WorldRoomContext } from './roomContext.js';
 
 export function floorTileKey(gx: number, gy: number): string {
@@ -210,7 +209,7 @@ export function placeFloorTileCore(
   if (ctx.placedFloorTiles.has(key)) {
     return { ok: false, error: 'A floor tile is already placed on this square.' };
   }
-  if (!isStrictLandGrassPoint(gx, gy, ctx.world.size, 0.015) || ctx.world.overlapsWaterOrMud(gx, gy, 24)) {
+  if (ctx.world.overlapsWaterOrMud(gx, gy, 24)) {
     return { ok: false, error: 'Cannot place floor tiles on water, mud, or ocean.' };
   }
   if (ctx.farmingService.tiles.has(key)) {

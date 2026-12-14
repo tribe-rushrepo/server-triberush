@@ -4,6 +4,7 @@ import { CONFIG } from '../src/config/index.js';
 import { getClientCatalogPayload, getItemDef } from '../src/data/items/index.js';
 import { hydrateWorldRoomFromRow, serializeWorldRoom } from '../src/services/WorldPersistenceService.js';
 import { WorldRoom } from '../src/world/WorldRoom.js';
+import { ARCHIPELAGO_ISLANDS, classifyArchipelagoPoint } from '../src/world/terrain/islandArchipelago.js';
 import { floorTileKey } from '../src/world/handlers/BenchAndFloorHandler.js';
 import { snapGridLine, snapTileCenter } from '../src/world/handlers/roomContext.js';
 
@@ -403,4 +404,81 @@ test('Phase 23: Flying birds can soar over Townhall/Huts but NEVER land inside o
   sparrow.fleeUntil = 0;
   room.stepSimulation(0.05);
   assert.equal(sparrow.isAirborne, true, 'Grounded bird caught inside Townhall must take off immediately');
+});
+
+test('Phase 23: Floor tiles allowed on dry beach sand, strictly blocked on ocean/water/mud', () => {
+  const { room, ctx, chief } = createHarness();
+  const main = ARCHIPELAGO_ISLANDS[0];
+  let sandX = 0;
+  let sandY = 0;
+  let seaX = 0;
+  let seaY = 0;
+  for (let dx = Math.round(main.rx * 0.72); dx <= Math.round(main.rx * 1.35); dx += 64) {
+    const px = snapTileCenter(main.cx + dx);
+    const py = snapTileCenter(main.cy);
+    const info = classifyArchipelagoPoint(px, py, ctx.world.size);
+    const isWaterOrMud = ctx.world.overlapsWaterOrMud(px, py, 24);
+    if (!sandX && info.zone === 'beach_sand' && !isWaterOrMud && !ctx.world.overlapsAnySolid(px, py, 48)) {
+      sandX = px;
+      sandY = py;
+    }
+    if (sandX && !seaX && info.isSeawater) {
+      seaX = px;
+      seaY = py;
+      break;
+    }
+  }
+  assert.ok(sandX > 0 && seaX > 0, `Expected dry beach sand and seawater coordinates, got sand=${sandX} sea=${seaX}`);
+
+  // Place Pole Banners near sand & near shoreline so both spots are inside claimed territory
+  chief.inventory[0] = { itemId: 'blueprint', count: 1 };
+  chief.inventory[1] = { itemId: 'wood', count: 64 };
+  chief.inventory[2] = { itemId: 'rope', count: 32 };
+  chief.inventory[3] = { itemId: 'stone', count: 64 };
+  chief.inventory[4] = { itemId: 'wool', count: 32 };
+  chief.activeSlot = 0;
+  chief.x = sandX - 64;
+  chief.y = sandY;
+  const banRes = room.handleBlueprintPlaceBuild(chief.id, 'pole_banner', snapGridLine(sandX - 64), snapGridLine(sandY));
+  assert.equal(banRes.ok, true, `Beach Pole Banner failed: ${banRes.error}`);
+
+  // Laying Wooden Tile on dry beach sand MUST succeed!
+  chief.x = sandX;
+  chief.y = sandY;
+  const sandTileRes = room.handleBlueprintPlaceBuild(chief.id, 'wooden_tile', sandX, sandY);
+  assert.equal(sandTileRes.ok, true, `Floor tile on dry beach sand failed: ${sandTileRes.error}`);
+
+  // Laying Stone Tile on seawater/ocean (using banner just inland of shoreline) MUST be blocked!
+  const shoreBannerX = snapGridLine(seaX - 256);
+  chief.x = shoreBannerX;
+  chief.y = seaY;
+  const banShore = room.handleBlueprintPlaceBuild(chief.id, 'pole_banner', shoreBannerX, snapGridLine(seaY));
+  if (banShore.ok) {
+    chief.x = seaX - 64;
+    chief.y = seaY;
+    const seaTileRes = room.handleBlueprintPlaceBuild(chief.id, 'stone_tile', seaX, seaY);
+    assert.equal(seaTileRes.ok, false, 'Floor tile on ocean/water must be blocked');
+    assert.match(seaTileRes.error || '', /water, mud, or ocean/i);
+  }
+
+  // Laying Stone Tile on mud patch MUST be blocked!
+  const mud = ctx.world.mudPatches.find(
+    (m) =>
+      !ctx.world.overlapsWaterOrMud(snapGridLine(m.x - 256), snapGridLine(m.y), 48) &&
+      !ctx.world.overlapsAnySolid(snapGridLine(m.x - 256), snapGridLine(m.y), 48)
+  );
+  assert.ok(mud, 'Expected at least one mud patch with clear ground nearby');
+  const mx = snapTileCenter(mud.x);
+  const my = snapTileCenter(mud.y);
+  const bmx = snapGridLine(mud.x - 256);
+  const bmy = snapGridLine(mud.y);
+  chief.x = bmx;
+  chief.y = bmy;
+  const banMud = room.handleBlueprintPlaceBuild(chief.id, 'pole_banner', bmx, bmy);
+  assert.equal(banMud.ok, true, `Mud Pole Banner failed: ${banMud.error}`);
+  chief.x = mx;
+  chief.y = my;
+  const mudTileRes = room.handleBlueprintPlaceBuild(chief.id, 'stone_tile', mx, my);
+  assert.equal(mudTileRes.ok, false, 'Floor tile on mud must be blocked');
+  assert.match(mudTileRes.error || '', /water, mud, or ocean/i);
 });
