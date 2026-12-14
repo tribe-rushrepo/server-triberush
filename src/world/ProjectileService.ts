@@ -77,9 +77,8 @@ export class ProjectileService {
   ): ActiveArrowProjectile {
     const c = Math.max(0, Math.min(1, params.charge));
     const speed = CONFIG.BOW_QUICK_SPEED + (CONFIG.BOW_FULL_SPEED - CONFIG.BOW_QUICK_SPEED) * c;
-    const damage = Math.round(
-      CONFIG.BOW_QUICK_DAMAGE + (CONFIG.BOW_FULL_DAMAGE - CONFIG.BOW_QUICK_DAMAGE) * c
-    );
+    const rawDamage = CONFIG.BOW_QUICK_DAMAGE + (CONFIG.BOW_FULL_DAMAGE - CONFIG.BOW_QUICK_DAMAGE) * c;
+    const damage = Math.round(params.isNpc ? rawDamage * 0.68 : rawDamage);
     const knockback = Math.round(
       CONFIG.BOW_QUICK_KNOCKBACK + (CONFIG.BOW_FULL_KNOCKBACK - CONFIG.BOW_QUICK_KNOCKBACK) * c
     );
@@ -325,13 +324,14 @@ export class ProjectileService {
 
     if (hit.kind === 'wall') {
       const wall = ctx.placedWalls.get(hit.wallId);
+      let wallChip = 0;
       if (
         wall &&
         (arrow.isNpc ||
           (wall.ownerId !== arrow.ownerId && (!arrow.ownerTribeId || wall.tribeId !== arrow.ownerTribeId)))
       ) {
-        const chip = Math.round(4 + arrow.charge * 4);
-        wall.hp = Math.max(0, wall.hp - chip);
+        wallChip = Math.round(5 + arrow.charge * 5);
+        wall.hp = Math.max(0, wall.hp - wallChip);
         wall.lastDamagedAt = now;
         const destroyed = wall.hp <= 0;
         if (destroyed) {
@@ -346,19 +346,20 @@ export class ProjectileService {
         if (destroyed) ctx.emitRosterEvent(payload);
         else ctx.broadcastProximityEvent(wall.x, wall.y, payload);
       }
-      this.emitArrowHit(ctx, arrow, hit.x, hit.y, 'wall', true);
+      this.emitArrowHit(ctx, arrow, hit.x, hit.y, 'wall', true, wallChip);
       return;
     }
 
     if (hit.kind === 'structure') {
       const s = ctx.placedStructures.get(hit.structureId);
+      let structChip = 0;
       if (
         s &&
         (arrow.isNpc ||
           (s.ownerId !== arrow.ownerId && (!arrow.ownerTribeId || s.tribeId !== arrow.ownerTribeId)))
       ) {
-        const chip = Math.round(4 + arrow.charge * 4);
-        s.hp = Math.max(0, s.hp - chip);
+        structChip = Math.round(5 + arrow.charge * 5);
+        s.hp = Math.max(0, s.hp - structChip);
         s.lastDamagedAt = now;
         const destroyed = s.hp <= 0;
         if (destroyed) {
@@ -371,7 +372,7 @@ export class ProjectileService {
         if (destroyed) ctx.emitRosterEvent(payload);
         else ctx.broadcastProximityEvent(s.x, s.y, payload);
       }
-      this.emitArrowHit(ctx, arrow, hit.x, hit.y, 'structure', true);
+      this.emitArrowHit(ctx, arrow, hit.x, hit.y, 'structure', true, structChip);
       return;
     }
 
@@ -497,9 +498,15 @@ export class ProjectileService {
           type: 'ANIMAL_HIT',
           id: animal.id,
           kind: animal.kind,
+          attackerShortId: arrow.ownerShortId,
           damage: arrow.damage,
           hp: animal.hp,
           maxHp: animal.maxHp,
+          x: Math.round(animal.x),
+          y: Math.round(animal.y),
+          dirX: Number(dirX.toFixed(3)),
+          dirY: Number(dirY.toFixed(3)),
+          weaponId: 'wooden_bow',
           killed
         });
       }

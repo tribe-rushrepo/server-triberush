@@ -290,8 +290,8 @@ export const CONFIG = {
   // Phase 24: Revamped Bow, Anti-Spam Reload, Progressive Slowdown, Back Quiver, NPC Tribes & Raids
   BOW_FULL_CHARGE_MS: 1050,
   BOW_RELOAD_MS: 580,
-  BOW_QUICK_DAMAGE: 12,
-  BOW_FULL_DAMAGE: 32,
+  BOW_QUICK_DAMAGE: 16,
+  BOW_FULL_DAMAGE: 42,
   BOW_QUICK_SPEED: 620,
   BOW_FULL_SPEED: 1080,
   BOW_QUICK_RANGE: 420,

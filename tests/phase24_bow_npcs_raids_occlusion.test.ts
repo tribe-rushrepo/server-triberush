@@ -146,10 +146,10 @@ test('Phase 24: Bow anti-spam 580ms reload lock, progressive charge slowdown (10
   assert.ok(slow0.speedMult > slow50.speedMult && slow50.speedMult > slow100.speedMult);
   assert.ok(Math.abs(slow100.speedMult - 0.48) < 0.02);
 
-  // Release at 100% charge -> 32 DMG, consumes 1 arrow from Quiver, triggers 580ms reload lock!
+  // Release at 100% charge -> 42 DMG, consumes 1 arrow from Quiver, triggers 580ms reload lock!
   const rel = handleBowActionCore(ctx, shooter.id, 'release', 0, t0 + CONFIG.BOW_FULL_CHARGE_MS);
   assert.equal(rel.ok, true);
-  assert.equal(rel.damage, 32);
+  assert.equal(rel.damage, 42);
   assert.equal(countPlayerTotalArrows(shooter), 9);
 
   // Anti-spam check: trying to start next shot during 580ms reload MUST be blocked!
@@ -157,21 +157,21 @@ test('Phase 24: Bow anti-spam 580ms reload lock, progressive charge slowdown (10
   assert.equal(spamTry.ok, false);
   assert.equal(computeBowMovementMultiplier(shooter, t0 + CONFIG.BOW_FULL_CHARGE_MS + 200).speedMult, 0.92);
 
-  // Step projectile simulation -> arrow hits target for full 32 DMG
+  // Step projectile simulation -> arrow hits target for full 42 DMG
   for (let i = 0; i < 15; i++) {
     ctx.spatialGrid.clear();
     ctx.spatialGrid.insert(shooter);
     ctx.spatialGrid.insert(target);
     ctx.projectileService.step(ctx, 0.05, t0 + CONFIG.BOW_FULL_CHARGE_MS + i * 50);
   }
-  assert.equal(target.hp, 68);
+  assert.equal(target.hp, 58);
 
-  // After 580ms reload completes, quick shot works & deals ~12 DMG
+  // After 580ms reload completes, quick shot works & deals ~16 DMG
   const tAfterReload = t0 + CONFIG.BOW_FULL_CHARGE_MS + CONFIG.BOW_RELOAD_MS + 10;
   assert.equal(handleBowActionCore(ctx, shooter.id, 'start', 0, tAfterReload).ok, true);
   const quickRel = handleBowActionCore(ctx, shooter.id, 'release', 0, tAfterReload + 20);
   assert.equal(quickRel.ok, true);
-  assert.ok((quickRel.damage || 0) <= 14);
+  assert.ok((quickRel.damage || 0) >= 16 && (quickRel.damage || 0) <= 18);
 });
 
 test('Phase 24: Structure Wall-Occlusion Fix prevents melee swings from hitting Huts behind Walls or closed Wall Gates', () => {
