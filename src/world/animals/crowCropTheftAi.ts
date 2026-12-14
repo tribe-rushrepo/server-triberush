@@ -2,9 +2,11 @@ import type {
   CropKind,
   ItemId,
   WorldAnimalEntity,
-  WorldFarmlandTile
+  WorldFarmlandTile,
+  WorldPlacedStructure
 } from '../../models/types.js';
 import type { SeededWorld } from '../SeededWorld.js';
+import { isPointInsideEnclosedStructure } from '../handlers/BoxHutInteriorHelper.js';
 import { isStrictLandGrassPoint } from '../terrain/islandArchipelago.js';
 import type { AnimalStepCallbacks } from './animalConfig.js';
 
@@ -19,7 +21,11 @@ const CROP_TO_STOLEN: Record<CropKind, { ripeItem: ItemId; seedItem: ItemId }> =
   potato: { ripeItem: 'potato', seedItem: 'potato_seed' }
 };
 
-function pickCrowEscapeSpot(world: SeededWorld, a: WorldAnimalEntity): { x: number; y: number } {
+function pickCrowEscapeSpot(
+  world: SeededWorld,
+  a: WorldAnimalEntity,
+  placedStructures?: ReadonlyMap<number, WorldPlacedStructure>
+): { x: number; y: number } {
   const pad = 260;
   let destX = Math.max(pad, Math.min(world.size - pad, a.x + 850));
   let destY = Math.max(pad, Math.min(world.size - pad, a.y));
@@ -31,7 +37,8 @@ function pickCrowEscapeSpot(world: SeededWorld, a: WorldAnimalEntity): { x: numb
     if (
       isStrictLandGrassPoint(cx, cy, world.size, 0.02) &&
       !world.overlapsWaterOrMud(cx, cy, 32) &&
-      !world.overlapsAnySolid(cx, cy, 24)
+      !world.overlapsAnySolid(cx, cy, 24) &&
+      !isPointInsideEnclosedStructure(placedStructures, cx, cy, 24)
     ) {
       destX = cx;
       destY = cy;
@@ -57,9 +64,10 @@ export function tryStepCrowCropRaiding(params: {
   now: number;
   farmlandTiles?: ReadonlyMap<string, WorldFarmlandTile>;
   claimedFarmKeys?: Set<string>;
+  placedStructures?: ReadonlyMap<number, WorldPlacedStructure>;
   callbacks?: AnimalStepCallbacks;
 }): boolean {
-  const { world, animal: a, dt, now, farmlandTiles, claimedFarmKeys, callbacks } = params;
+  const { world, animal: a, dt, now, farmlandTiles, claimedFarmKeys, placedStructures, callbacks } = params;
   if (!farmlandTiles || farmlandTiles.size === 0) return false;
   if (now < a.fleeUntil || (a.stealCooldownUntil && now < a.stealCooldownUntil)) {
     a.targetFarmKey = null;
@@ -96,10 +104,10 @@ export function tryStepCrowCropRaiding(params: {
   const dy = tile.gy - a.y;
   const dist = Math.hypot(dx, dy);
 
-  // 1. Fly in from afar until landing near the crop patch
-  if (dist > 82) {
-    const nx = dx / dist;
-    const ny = dy / dist;
+  // 1. Fly in from afar (or stay airborne while passing over any roofed house!) until clear to land near the crop patch
+  if (dist > 82 || isPointInsideEnclosedStructure(placedStructures, a.x, a.y, 20)) {
+    const nx = dx / Math.max(1, dist);
+    const ny = dy / Math.max(1, dist);
     a.isAirborne = true;
     a.isMoving = true;
     a.angle = Math.atan2(ny, nx);
@@ -145,7 +153,7 @@ export function tryStepCrowCropRaiding(params: {
 
   a.carriedItemId = stolenItemId;
   a.carriedItemCount = 1;
-  const dest = pickCrowEscapeSpot(world, a);
+  const dest = pickCrowEscapeSpot(world, a, placedStructures);
   a.dropOffX = dest.x;
   a.dropOffY = dest.y;
   a.isAirborne = true;

@@ -2,9 +2,11 @@ import { CONFIG } from '../../config/index.js';
 import type {
   ActiveWorldPlayer,
   ItemId,
-  WorldAnimalEntity
+  WorldAnimalEntity,
+  WorldPlacedStructure
 } from '../../models/types.js';
 import type { SeededWorld } from '../SeededWorld.js';
+import { isPointInsideEnclosedStructure } from '../handlers/BoxHutInteriorHelper.js';
 import {
   SHALLOW_SEA_MAX_RATIO,
   classifyArchipelagoPoint
@@ -45,8 +47,10 @@ function advanceShoreAnimal(
   a: WorldAnimalEntity,
   vx: number,
   vy: number,
-  dt: number
+  dt: number,
+  placedStructures?: ReadonlyMap<number, WorldPlacedStructure>
 ): boolean {
+  const isShoreBird = a.kind === 'seagull' || a.kind === 'sandpiper';
   const totalVx = vx + a.kbVx;
   const totalVy = vy + a.kbVy;
   if (totalVx === 0 && totalVy === 0) return false;
@@ -54,6 +58,13 @@ function advanceShoreAnimal(
   const candX = a.x + totalVx * dt;
   const candY = a.y + totalVy * dt;
   const resolved = world.resolvePlayerPosition(candX, candY, a.radius);
+  if (isShoreBird && isPointInsideEnclosedStructure(placedStructures, resolved.x, resolved.y, 14)) {
+    const backAng = Math.atan2(a.homeY - a.y, a.homeX - a.x);
+    a.angle = backAng;
+    a.wanderTargetX = a.homeX;
+    a.wanderTargetY = a.homeY;
+    return false;
+  }
   if (world.size >= 50000) {
     const info = classifyArchipelagoPoint(resolved.x, resolved.y, world.size);
     if (info.isSeawater || info.radialRatio > 0.985) {
@@ -111,9 +122,10 @@ export function stepBeachWildlifeEntity(params: {
   dt: number;
   now: number;
   activePlayers: ReadonlyArray<ActiveWorldPlayer>;
+  placedStructures?: ReadonlyMap<number, WorldPlacedStructure>;
   callbacks?: AnimalStepCallbacks;
 }): boolean {
-  const { world, animal: a, dt, now, activePlayers, callbacks } = params;
+  const { world, animal: a, dt, now, activePlayers, placedStructures, callbacks } = params;
 
   // 1. Stationary Spiny Sea Urchin (only moves if knocked back slightly)
   if (a.kind === 'urchin') {
@@ -125,8 +137,8 @@ export function stepBeachWildlifeEntity(params: {
   if (a.kind === 'seagull') {
     if (a.carriedItemId && (a.carriedItemCount || 0) > 0) {
       const flightEndAt = a.stealFlightEndAt || now;
-      if (now >= flightEndAt) {
-        // 5-second getaway complete! Land right here on the beach/island and drop/hold the item
+      if (now >= flightEndAt && !isPointInsideEnclosedStructure(placedStructures, a.x, a.y, 22)) {
+        // 5-second getaway complete! Land right here on clear beach/island outside structures and drop the item
         const itemId = a.carriedItemId;
         const count = a.carriedItemCount || 1;
         a.carriedItemId = null;
@@ -188,6 +200,7 @@ export function stepBeachWildlifeEntity(params: {
       for (let i = 0; i < activePlayers.length; i++) {
         const p = activePlayers[i];
         if (p.isDead || p.aboardBoatId || now < p.spawnProtectedUntil) continue;
+        if (isPointInsideEnclosedStructure(placedStructures, p.x, p.y, 8)) continue;
         const d = Math.hypot(p.x - a.x, p.y - a.y);
         if (d > bestDist) continue;
         let hasStealable = false;
@@ -225,7 +238,12 @@ export function stepBeachWildlifeEntity(params: {
               const candX = Math.max(240, Math.min(world.size - 240, a.x + Math.cos(ang) * 760));
               const candY = Math.max(240, Math.min(world.size - 240, a.y + Math.sin(ang) * 760));
               const info = classifyArchipelagoPoint(candX, candY, world.size);
-              if (!info.isSeawater && info.radialRatio <= 0.98 && !world.overlapsAnySolid(candX, candY, 26)) {
+              if (
+                !info.isSeawater &&
+                info.radialRatio <= 0.98 &&
+                !world.overlapsAnySolid(candX, candY, 26) &&
+                !isPointInsideEnclosedStructure(placedStructures, candX, candY, 24)
+              ) {
                 destX = candX;
                 destY = candY;
                 break;
@@ -237,7 +255,7 @@ export function stepBeachWildlifeEntity(params: {
             return true;
           }
         } else {
-          a.isAirborne = dist > 140;
+          a.isAirborne = dist > 140 || isPointInsideEnclosedStructure(placedStructures, a.x, a.y, 20);
           a.isMoving = true;
           const nx = dx / dist;
           const ny = dy / dist;
@@ -252,12 +270,19 @@ export function stepBeachWildlifeEntity(params: {
 
   // 3. Seagull & Shore Sandpiper Coastal Flight / Roam Loop
   if (a.kind === 'seagull' || a.kind === 'sandpiper') {
+    if (!a.isAirborne && isPointInsideEnclosedStructure(placedStructures, a.x, a.y, 12)) {
+      a.isAirborne = true;
+      a.isMoving = true;
+      a.birdPhaseUntil = now + 3000;
+      pickBeachWaypoint(world, a, 240, 480);
+      return true;
+    }
     if (now < a.fleeUntil) {
       a.isAirborne = false;
       a.isMoving = true;
       a.angle = Math.atan2(a.fleeDirY, a.fleeDirX);
       const spd = now - a.lastDamagedAt >= 180 ? a.fleeSpeed : 0;
-      return advanceShoreAnimal(world, a, a.fleeDirX * spd, a.fleeDirY * spd, dt);
+      return advanceShoreAnimal(world, a, a.fleeDirX * spd, a.fleeDirY * spd, dt, placedStructures);
     }
 
     if (!a.birdPhaseUntil || a.birdPhaseUntil <= 0) {
@@ -282,7 +307,8 @@ export function stepBeachWildlifeEntity(params: {
         now >= a.birdPhaseUntil &&
         !landInfo.isSeawater &&
         landInfo.radialRatio <= 0.982 &&
-        !world.overlapsAnySolid(a.x, a.y, 20)
+        !world.overlapsAnySolid(a.x, a.y, 20) &&
+        !isPointInsideEnclosedStructure(placedStructures, a.x, a.y, 22)
       ) {
         a.isAirborne = false;
         a.isMoving = false;
@@ -307,7 +333,7 @@ export function stepBeachWildlifeEntity(params: {
     a.isMoving = true;
     a.angle = Math.atan2(a.fleeDirY, a.fleeDirX);
     const spd = now - a.lastDamagedAt >= 200 ? a.fleeSpeed : 0;
-    return advanceShoreAnimal(world, a, a.fleeDirX * spd, a.fleeDirY * spd, dt);
+    return advanceShoreAnimal(world, a, a.fleeDirX * spd, a.fleeDirY * spd, dt, placedStructures);
   }
 
   const dxW = a.wanderTargetX - a.x;
@@ -321,7 +347,8 @@ export function stepBeachWildlifeEntity(params: {
       a,
       (dxW / dW) * a.roamSpeed,
       (dyW / dW) * a.roamSpeed,
-      dt
+      dt,
+      placedStructures
     );
   }
 
@@ -332,5 +359,5 @@ export function stepBeachWildlifeEntity(params: {
     const maxStep = a.kind === 'starfish' ? 55 : a.kind === 'turtle' ? 140 : 185;
     pickBeachWaypoint(world, a, 32, maxStep);
   }
-  return advanceShoreAnimal(world, a, 0, 0, dt);
+  return advanceShoreAnimal(world, a, 0, 0, dt, placedStructures);
 }

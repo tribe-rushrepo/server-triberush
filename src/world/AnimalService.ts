@@ -6,7 +6,8 @@ import type {
   DayPhaseName,
   WorldAnimalEntity,
   WorldFarmlandTile,
-  WorldGroundDrop
+  WorldGroundDrop,
+  WorldPlacedStructure
 } from '../models/types.js';
 import type { SeededWorld } from './SeededWorld.js';
 import {
@@ -316,6 +317,7 @@ export class AnimalService {
       playersById?: ReadonlyMap<string, ActiveWorldPlayer>;
       groundDrops?: ReadonlyMap<number, WorldGroundDrop>;
       farmlandTiles?: ReadonlyMap<string, WorldFarmlandTile>;
+      placedStructures?: ReadonlyMap<number, WorldPlacedStructure>;
       callbacks?: AnimalStepCallbacks;
     }
   ): void {
@@ -402,7 +404,7 @@ export class AnimalService {
       const prevAx = a.x;
       const prevAy = a.y;
       if (isBeachWildlifeSpecies(a.kind)) {
-        if (stepBeachWildlifeEntity({ world: this.world, animal: a, dt, now, activePlayers, callbacks: stepCtx?.callbacks })) {
+        if (stepBeachWildlifeEntity({ world: this.world, animal: a, dt, now, activePlayers, placedStructures: stepCtx?.placedStructures, callbacks: stepCtx?.callbacks })) {
           applyLimitlessInfinityToAnimalStep(a, prevAx, prevAy, activePlayers);
           anyMoved = true;
         }
@@ -413,7 +415,7 @@ export class AnimalService {
         const moved = stepPredatorOrBirdEntity({
           world: this.world, animal: a, dt, now, dayPhase, activePlayers,
           playersById: stepCtx?.playersById, groundDrops: stepCtx?.groundDrops, claimedDropIds,
-          farmlandTiles: stepCtx?.farmlandTiles, claimedFarmKeys, callbacks: stepCtx?.callbacks
+          farmlandTiles: stepCtx?.farmlandTiles, claimedFarmKeys, placedStructures: stepCtx?.placedStructures, callbacks: stepCtx?.callbacks
         });
         if (moved) {
           applyLimitlessInfinityToAnimalStep(a, prevAx, prevAy, activePlayers);

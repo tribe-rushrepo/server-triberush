@@ -19,6 +19,45 @@ export function isIndoorAllowedInBoxHut(kind: StructureKind): boolean {
 }
 
 /**
+ * Checks whether a world point `(x, y)` lies inside (or within `pad` of) any enclosed
+ * roofed structure (`townhall`, `hut_box`, `hut`, `dock_hut`). Used to ensure flying
+ * birds can soar over roofs freely but NEVER land inside or walk into houses.
+ */
+export function isPointInsideEnclosedStructure(
+  structures: ReadonlyMap<number, WorldPlacedStructure> | undefined,
+  x: number,
+  y: number,
+  pad = 0
+): boolean {
+  if (!structures || structures.size === 0) return false;
+  for (const s of structures.values()) {
+    if (s.kind === 'townhall') {
+      const dx = x - s.x;
+      const dy = y - s.y;
+      const rot = (s.rotationQuarter ?? 0) & 3;
+      const lx = rot === 1 ? dy : rot === 2 ? -dx : rot === 3 ? -dy : dx;
+      const ly = rot === 1 ? -dx : rot === 2 ? -dy : rot === 3 ? dx : dy;
+      if (Math.abs(lx) <= 224 + pad && Math.abs(ly) <= 192 + pad) return true;
+    } else if (s.kind === 'hut_box') {
+      if (Math.abs(x - s.x) <= 96 + pad && Math.abs(y - s.y) <= 96 + pad) return true;
+    } else if (s.kind === 'hut') {
+      const r = 96 + pad;
+      const dx = x - s.x;
+      const dy = y - s.y;
+      if (dx * dx + dy * dy <= r * r) return true;
+    } else if (s.kind === 'dock_hut') {
+      const dx = x - s.x;
+      const dy = y - s.y;
+      const rot = (s.rotationQuarter ?? 0) & 3;
+      const lx = rot === 1 ? dy : rot === 2 ? -dx : rot === 3 ? -dy : dx;
+      const ly = rot === 1 ? -dx : rot === 2 ? -dy : rot === 3 ? dx : dy;
+      if (lx >= -152 - pad && lx <= 20 + pad && ly >= -146 - pad && ly <= 118 + pad) return true;
+    }
+  }
+  return false;
+}
+
+/**
  * Checks whether a small item/furniture box fits cleanly inside the playable room of a
  * 3x3 Timber Box Hut (`hut_box`) OR 7x6 Grand Townhall (`townhall`).
  */

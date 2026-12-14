@@ -602,6 +602,7 @@ export function stepPlayersAndWorldCore(
     playersById: ctx.playersById,
     groundDrops: ctx.groundDrops,
     farmlandTiles: ctx.farmingService.tiles,
+    placedStructures: ctx.placedStructures,
     callbacks: {
       onPredatorAttackPlayer: (predator, victim, damage, causeText) => {
         if (victim.limitlessActive && victim.infinityActive && !victim.isDead) {

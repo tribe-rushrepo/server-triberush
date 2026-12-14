@@ -4,9 +4,11 @@ import type {
   DayPhaseName,
   WorldAnimalEntity,
   WorldFarmlandTile,
-  WorldGroundDrop
+  WorldGroundDrop,
+  WorldPlacedStructure
 } from '../../models/types.js';
 import type { SeededWorld } from '../SeededWorld.js';
+import { isPointInsideEnclosedStructure } from '../handlers/BoxHutInteriorHelper.js';
 import { isStrictLandGrassPoint } from '../terrain/islandArchipelago.js';
 import type { AnimalStepCallbacks } from './animalConfig.js';
 import { tryStepCrowCropRaiding } from './crowCropTheftAi.js';
@@ -74,27 +76,33 @@ function advanceGroundedAnimal(
   a: WorldAnimalEntity,
   vx: number,
   vy: number,
-  dt: number
+  dt: number,
+  placedStructures?: ReadonlyMap<number, WorldPlacedStructure>
 ): boolean {
+  const isBird = a.kind === 'sparrow' || a.kind === 'crow';
   const totalVx = vx + a.kbVx;
   const totalVy = vy + a.kbVy;
   if (totalVx === 0 && totalVy === 0) return false;
 
+  const isBlocked = (px: number, py: number): boolean =>
+    pointHitsWater(world, px, py) ||
+    (isBird && isPointInsideEnclosedStructure(placedStructures, px, py, 14));
+
   const candX = a.x + totalVx * dt;
   const candY = a.y + totalVy * dt;
   const resolved = world.resolvePlayerPosition(candX, candY, a.radius);
-  if (!pointHitsWater(world, resolved.x, resolved.y)) {
+  if (!isBlocked(resolved.x, resolved.y)) {
     a.x = resolved.x;
     a.y = resolved.y;
     return true;
   }
-  // Deflect smoothly around shoreline
+  // Deflect smoothly around shoreline or enclosed structure doorways
   const baseAngle = Math.atan2(totalVy, totalVx);
-  for (const offset of [0.85, -0.85, 1.45, -1.45]) {
+  for (const offset of [0.85, -0.85, 1.45, -1.45, 2.3, -2.3]) {
     const altX = a.x + Math.cos(baseAngle + offset) * Math.hypot(totalVx, totalVy) * dt;
     const altY = a.y + Math.sin(baseAngle + offset) * Math.hypot(totalVx, totalVy) * dt;
     const altRes = world.resolvePlayerPosition(altX, altY, a.radius);
-    if (!pointHitsWater(world, altRes.x, altRes.y)) {
+    if (!isBlocked(altRes.x, altRes.y)) {
       a.x = altRes.x;
       a.y = altRes.y;
       a.angle = baseAngle + offset;
@@ -170,6 +178,7 @@ export function stepPredatorOrBirdEntity(params: {
   claimedDropIds?: Set<number>;
   farmlandTiles?: ReadonlyMap<string, WorldFarmlandTile>;
   claimedFarmKeys?: Set<string>;
+  placedStructures?: ReadonlyMap<number, WorldPlacedStructure>;
   callbacks?: AnimalStepCallbacks;
 }): boolean {
   const {
@@ -184,6 +193,7 @@ export function stepPredatorOrBirdEntity(params: {
     claimedDropIds,
     farmlandTiles,
     claimedFarmKeys,
+    placedStructures,
     callbacks
   } = params;
 
@@ -374,6 +384,15 @@ export function stepPredatorOrBirdEntity(params: {
       const dy = a.dropOffY - a.y;
       const dist = Math.hypot(dx, dy);
       if (dist <= 26) {
+        if (isPointInsideEnclosedStructure(placedStructures, a.x, a.y, 22)) {
+          // Never land inside/on a roofed structure: fly past it first!
+          const escapeAng = a.angle;
+          a.dropOffX = Math.max(260, Math.min(world.size - 260, a.x + Math.cos(escapeAng) * 320));
+          a.dropOffY = Math.max(260, Math.min(world.size - 260, a.y + Math.sin(escapeAng) * 320));
+          a.x += Math.cos(escapeAng) * CROW_THIEF_FLY_SPEED * dt;
+          a.y += Math.sin(escapeAng) * CROW_THIEF_FLY_SPEED * dt;
+          return true;
+        }
         const stolenItem = a.carriedItemId;
         const stolenCount = a.carriedItemCount || 1;
         a.carriedItemId = null;
@@ -410,6 +429,7 @@ export function stepPredatorOrBirdEntity(params: {
         for (const d of groundDrops.values()) {
           if (!d.droppedByPlayer) continue;
           if (claimedDropIds?.has(d.id)) continue;
+          if (isPointInsideEnclosedStructure(placedStructures, d.x, d.y, 12)) continue;
           const dist = Math.hypot(d.x - a.x, d.y - a.y);
           if (dist < bestDist) {
             bestDist = dist;
@@ -421,8 +441,21 @@ export function stepPredatorOrBirdEntity(params: {
         }
       }
 
-      if (targetDrop) {
+      if (targetDrop && !isPointInsideEnclosedStructure(placedStructures, targetDrop.x, targetDrop.y, 12)) {
         claimedDropIds?.add(targetDrop.id);
+        const overHouse = isPointInsideEnclosedStructure(placedStructures, a.x, a.y, 20);
+        if (overHouse) {
+          // Stay soaring over the roof until clear of the house!
+          const dx = targetDrop.x - a.x;
+          const dy = targetDrop.y - a.y;
+          const dist = Math.max(1, Math.hypot(dx, dy));
+          a.isAirborne = true;
+          a.isMoving = true;
+          a.angle = Math.atan2(dy, dx);
+          a.x += (dx / dist) * CROW_FLY_SPEED * dt;
+          a.y += (dy / dist) * CROW_FLY_SPEED * dt;
+          return true;
+        }
         a.isAirborne = false; // Crow lands and walks toward the dropped item!
         const dx = targetDrop.x - a.x;
         const dy = targetDrop.y - a.y;
@@ -448,7 +481,8 @@ export function stepPredatorOrBirdEntity(params: {
             if (
               isStrictLandGrassPoint(cx, cy, world.size, 0.02) &&
               !world.overlapsWaterOrMud(cx, cy, 32) &&
-              !world.overlapsAnySolid(cx, cy, 24)
+              !world.overlapsAnySolid(cx, cy, 24) &&
+              !isPointInsideEnclosedStructure(placedStructures, cx, cy, 24)
             ) {
               destX = cx;
               destY = cy;
@@ -475,7 +509,8 @@ export function stepPredatorOrBirdEntity(params: {
           a,
           nx * CROW_WALK_TO_DROP_SPEED,
           ny * CROW_WALK_TO_DROP_SPEED,
-          dt
+          dt,
+          placedStructures
         );
       }
     }
@@ -489,11 +524,21 @@ export function stepPredatorOrBirdEntity(params: {
         now,
         farmlandTiles,
         claimedFarmKeys,
+        placedStructures,
         callbacks
       })
     ) {
       return true;
     }
+  }
+
+  // Safety: if a grounded bird ever ends up inside a newly built structure, take off immediately!
+  if (!a.isAirborne && isPointInsideEnclosedStructure(placedStructures, a.x, a.y, 12)) {
+    a.isAirborne = true;
+    a.isMoving = true;
+    a.birdPhaseUntil = now + 3200;
+    pickRoamWaypoint(world, a, 320, 560);
+    return true;
   }
 
   // 4c. Startled low-flutter flee when recently struck on the ground (remains huntable!)
@@ -503,7 +548,7 @@ export function stepPredatorOrBirdEntity(params: {
     a.angle = Math.atan2(a.fleeDirY, a.fleeDirX);
     const vx = now - a.lastDamagedAt >= 180 ? a.fleeDirX * 168 : 0;
     const vy = now - a.lastDamagedAt >= 180 ? a.fleeDirY * 168 : 0;
-    return advanceGroundedAnimal(world, a, vx, vy, dt);
+    return advanceGroundedAnimal(world, a, vx, vy, dt, placedStructures);
   }
 
   if (!a.birdPhaseUntil || a.birdPhaseUntil <= 0) {
@@ -530,7 +575,8 @@ export function stepPredatorOrBirdEntity(params: {
       now >= a.birdPhaseUntil &&
       isStrictLandGrassPoint(a.x, a.y, world.size, 0.02) &&
       !world.overlapsWaterOrMud(a.x, a.y, 26) &&
-      !world.overlapsAnySolid(a.x, a.y, 20)
+      !world.overlapsAnySolid(a.x, a.y, 20) &&
+      !isPointInsideEnclosedStructure(placedStructures, a.x, a.y, 22)
     ) {
       a.isAirborne = false;
       a.isMoving = false;
@@ -556,12 +602,12 @@ export function stepPredatorOrBirdEntity(params: {
   if (dG > 14 && now >= a.wanderWaitUntil) {
     a.angle = Math.atan2(dyG, dxG);
     a.isMoving = true;
-    return advanceGroundedAnimal(world, a, (dxG / dG) * a.roamSpeed, (dyG / dG) * a.roamSpeed, dt);
+    return advanceGroundedAnimal(world, a, (dxG / dG) * a.roamSpeed, (dyG / dG) * a.roamSpeed, dt, placedStructures);
   }
   a.isMoving = false;
   if (now >= a.wanderWaitUntil) {
     a.wanderWaitUntil = now + 950 + Math.floor(Math.random() * 1450);
     pickRoamWaypoint(world, a, 48, 140);
   }
-  return advanceGroundedAnimal(world, a, 0, 0, dt);
+  return advanceGroundedAnimal(world, a, 0, 0, dt, placedStructures);
 }

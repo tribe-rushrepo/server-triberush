@@ -349,3 +349,42 @@ test('Phase 23: Connected Wooden Tile (2 wood) & Stone Tile (2 stone) uncapped p
     assert.equal(r.ok, true, `Uncapped composter #${k} failed: ${r.error}`);
   }
 });
+
+test('Phase 23: Flying birds can soar over Townhall/Huts but NEVER land inside or enter enclosed structures', () => {
+  const { room, ctx, chief, clearX, clearY } = createHarness();
+  chief.inventory[0] = { itemId: 'blueprint', count: 1 };
+  chief.inventory[1] = { itemId: 'wood', count: 64 };
+  chief.inventory[2] = { itemId: 'wood', count: 64 };
+  chief.inventory[3] = { itemId: 'wood', count: 32 };
+  chief.inventory[4] = { itemId: 'stone', count: 64 };
+  chief.inventory[5] = { itemId: 'stone', count: 64 };
+  chief.inventory[6] = { itemId: 'rope', count: 50 };
+  chief.activeSlot = 0;
+
+  const thRes = room.handleBlueprintPlaceBuild(chief.id, 'townhall', snapTileCenter(clearX), snapGridLine(clearY), undefined, 0);
+  assert.equal(thRes.ok, true, thRes.error);
+  const townhall = thRes.structure!;
+
+  const sparrow = ctx.animalService.animals.find((a) => a.kind === 'sparrow' && !a.isDead)!;
+  assert.ok(sparrow, 'Expected a sparrow in world');
+  sparrow.x = townhall.x;
+  sparrow.y = townhall.y;
+  sparrow.isAirborne = true;
+  sparrow.birdPhaseUntil = Date.now() - 1000;
+  sparrow.wanderTargetX = townhall.x + 420;
+  sparrow.wanderTargetY = townhall.y;
+  chief.x = townhall.x;
+  chief.y = townhall.y;
+
+  // Stepping simulation while sparrow is directly over Townhall must keep it airborne (flying OVER roof, never landing inside!)
+  room.stepSimulation(0.05);
+  assert.equal(sparrow.isAirborne, true, 'Airborne bird over Townhall must NOT land inside the structure');
+
+  // If a grounded bird somehow ends up inside a structure, it immediately lifts off instead of staying trapped indoors
+  sparrow.x = townhall.x;
+  sparrow.y = townhall.y;
+  sparrow.isAirborne = false;
+  sparrow.fleeUntil = 0;
+  room.stepSimulation(0.05);
+  assert.equal(sparrow.isAirborne, true, 'Grounded bird caught inside Townhall must take off immediately');
+});
