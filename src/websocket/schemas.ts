@@ -392,6 +392,11 @@ export const ClientMessageSchema = z.discriminatedUnion('type', [
 
 export type ClientMessage = z.infer<typeof ClientMessageSchema>;
 
-export const SsoExchangeSchema = z.object({
-  code: z.string().trim().min(16).max(256)
-});
+export const SsoExchangeSchema = z
+  .object({
+    code: z.string().trim().min(16).max(256).optional(),
+    hubToken: z.string().trim().min(20).max(2048).optional()
+  })
+  .refine((v) => Boolean(v.code || v.hubToken), {
+    message: 'Either SSO code or Hub token is required.'
+  });

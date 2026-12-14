@@ -104,14 +104,17 @@ async function main() {
     }
 
     try {
-      const result = await tribeRushAuthService.exchangeSsoCode(parsed.data.code);
+      const result = parsed.data.hubToken
+        ? await tribeRushAuthService.exchangeHubToken(parsed.data.hubToken)
+        : await tribeRushAuthService.exchangeSsoCode(parsed.data.code!);
       return reply.send({
         success: true,
         token: result.token,
         player: result.player
       });
     } catch (err: any) {
-      return reply.status(401).send({ error: err?.message || 'SSO handoff failed.' });
+      const status = typeof err?.statusCode === 'number' ? err.statusCode : 401;
+      return reply.status(status).send({ error: err?.message || 'SSO handoff failed.' });
     }
   });
 

@@ -91,42 +91,60 @@ export class TribeRushAuthService {
     };
   }
 
-  public async exchangeSsoCode(
-    code: string
-  ): Promise<{ success: boolean; token: string; player: PlayerProfileData }> {
-    const hubUrl = `${CONFIG.HUB_AUTH_API_URL}/api/auth/sso-exchange`;
-    let hubPlayer: PlayerProfileData | null = null;
-
-    try {
-      const res = await fetch(hubUrl, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ code }),
-        signal: AbortSignal.timeout(5000)
-      });
-      const data = (await res.json().catch(() => null)) as any;
-      if (!res.ok || !data?.player?.id) {
-        throw new Error(data?.error || 'SSO code rejected by Marble Games Hub.');
+  private async fetchHubJsonWithRetry(
+    url: string,
+    init: RequestInit,
+    maxAttempts = 2
+  ): Promise<{ ok: boolean; status: number; data: any; rawText: string }> {
+    let lastErr: unknown = null;
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      try {
+        const res = await fetch(url, {
+          ...init,
+          headers: {
+            Accept: 'application/json',
+            'User-Agent': 'TribeRush-Server/1.0',
+            ...(init.headers as Record<string, string> | undefined)
+          },
+          signal: AbortSignal.timeout(15_000)
+        });
+        const rawText = await res.text().catch(() => '');
+        let data: any = null;
+        try {
+          data = rawText ? JSON.parse(rawText) : null;
+        } catch {
+          data = null;
+        }
+        const transient = res.status === 502 || res.status === 503 || res.status === 504;
+        if (transient && attempt < maxAttempts) {
+          await new Promise((r) => setTimeout(r, 900));
+          continue;
+        }
+        return { ok: res.ok, status: res.status, data, rawText };
+      } catch (err) {
+        lastErr = err;
+        if (attempt < maxAttempts) {
+          await new Promise((r) => setTimeout(r, 900));
+          continue;
+        }
       }
-      hubPlayer = {
-        id: String(data.player.id),
-        username: String(data.player.username || 'Explorer'),
-        elo: CONFIG.DEFAULT_ELO,
-        earnedTitle: data.player.earnedTitle ?? null,
-        isAdmin: Boolean(data.player.isAdmin),
-        isBanned: Boolean(data.player.isBanned),
-        banReason: data.player.banReason || null
-      };
-    } catch (err: any) {
-      throw new Error(err?.message || 'Failed to verify SSO handoff with Marble Games Hub.');
     }
+    const msg = lastErr instanceof Error ? lastErr.message : 'Hub request timed out.';
+    const wrapped = new Error(`Could not reach Marble Games Hub (${msg}).`) as Error & { statusCode?: number };
+    wrapped.statusCode = 502;
+    throw wrapped;
+  }
 
+  private async finalizeHubAuthPlayer(hubPlayer: PlayerProfileData): Promise<{
+    success: boolean;
+    token: string;
+    player: PlayerProfileData;
+  }> {
     if (hubPlayer.isBanned) {
       throw new Error(
         `Your account is suspended. Reason: ${hubPlayer.banReason || 'Violation of rules'}`
       );
     }
-
     const synced = await this.upsertFederatedProfile(hubPlayer);
     if (synced.isBanned) {
       throw new Error(
@@ -134,11 +152,93 @@ export class TribeRushAuthService {
       );
     }
     const token = this.generateToken(synced.id, synced.username);
-    return {
-      success: true,
-      token,
-      player: synced
-    };
+    return { success: true, token, player: synced };
+  }
+
+  public async exchangeSsoCode(
+    code: string
+  ): Promise<{ success: boolean; token: string; player: PlayerProfileData }> {
+    const hubUrl = `${CONFIG.HUB_AUTH_API_URL}/api/auth/sso-exchange`;
+    const res = await this.fetchHubJsonWithRetry(
+      hubUrl,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code })
+      },
+      2
+    );
+    if (!res.ok || !res.data?.player?.id) {
+      console.warn(
+        `[TRIBERUSH-AUTH] Hub SSO exchange failed (HTTP ${res.status}) at ${hubUrl}: ${res.rawText.slice(0, 180)}`
+      );
+      const err = new Error(
+        res.data?.error || `Marble Games Hub rejected SSO (HTTP ${res.status}). Please launch again from the Hub.`
+      ) as Error & { statusCode?: number };
+      err.statusCode = res.status >= 500 ? 502 : 401;
+      throw err;
+    }
+    return this.finalizeHubAuthPlayer({
+      id: String(res.data.player.id),
+      username: String(res.data.player.username || 'Explorer'),
+      elo: CONFIG.DEFAULT_ELO,
+      earnedTitle: res.data.player.earnedTitle ?? null,
+      isAdmin: Boolean(res.data.player.isAdmin),
+      isBanned: Boolean(res.data.player.isBanned),
+      banReason: res.data.player.banReason || null
+    });
+  }
+
+  public async exchangeHubToken(
+    hubToken: string
+  ): Promise<{ success: boolean; token: string; player: PlayerProfileData }> {
+    const hubMeUrl = `${CONFIG.HUB_AUTH_API_URL}/api/auth/me`;
+    try {
+      const res = await this.fetchHubJsonWithRetry(
+        hubMeUrl,
+        { method: 'GET', headers: { Authorization: `Bearer ${hubToken}` } },
+        2
+      );
+      if (res.ok && res.data?.player?.id) {
+        return this.finalizeHubAuthPlayer({
+          id: String(res.data.player.id),
+          username: String(res.data.player.username || 'Explorer'),
+          elo: CONFIG.DEFAULT_ELO,
+          earnedTitle: res.data.player.earnedTitle ?? null,
+          isAdmin: Boolean(res.data.player.isAdmin),
+          isBanned: Boolean(res.data.player.isBanned),
+          banReason: res.data.player.banReason || null
+        });
+      }
+      if (res.status === 401 || res.status === 403) {
+        throw new Error(res.data?.error || 'Hub session expired. Please relaunch from Marble Games Hub.');
+      }
+      console.warn(
+        `[TRIBERUSH-AUTH] Hub /api/auth/me returned HTTP ${res.status}, trying local HMAC verification.`
+      );
+    } catch (err: any) {
+      if (err?.statusCode !== 502 && !/Could not reach Marble Games Hub/i.test(String(err?.message || ''))) {
+        throw err;
+      }
+      console.warn(`[TRIBERUSH-AUTH] Hub /api/auth/me unreachable, trying local HMAC verification.`);
+    }
+
+    // Fallback: verify signed Hub token locally with shared JWT_SECRET
+    const verified = this.verifyToken(hubToken);
+    if (!verified) {
+      throw new Error('Could not verify Marble Games Hub session. Please launch again from the Hub.');
+    }
+    const existing = await this.getPlayerByIdAsync(verified.playerId, verified.username, true);
+    if (!existing) {
+      throw new Error('Failed to load survivor profile.');
+    }
+    if (existing.isBanned) {
+      throw new Error(
+        `Your account is suspended. Reason: ${existing.banReason || 'Violation of rules'}`
+      );
+    }
+    const token = this.generateToken(existing.id, existing.username);
+    return { success: true, token, player: existing };
   }
 
   public async upsertFederatedProfile(identity: {

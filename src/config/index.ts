@@ -33,7 +33,7 @@ export const CONFIG = {
   HUB_AUTH_API_URL: (
     process.env.HUB_AUTH_API_URL ||
     (process.env.NODE_ENV === 'production'
-      ? 'https://backend-roullete-service.onrender.com'
+      ? 'https://gamelister-backend.onrender.com'
       : 'http://localhost:3002')
   )
     .trim()
