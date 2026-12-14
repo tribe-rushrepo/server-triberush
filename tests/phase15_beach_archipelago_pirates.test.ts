@@ -473,7 +473,7 @@ describe('Phase 15: The Beach, Archipelago & Pirate Seas', () => {
     assert.equal(dockRes.structure?.tilesW, 5);
     assert.equal(dockRes.structure?.tilesH, 5);
 
-    // Verify strict 3 Pirate Boats per Tribe cap (crafting 1, 2, 3 succeeds; crafting a 4th in the same Tribe is blocked!)
+    // Verify strict 2 Pirate Boats per Tribe cap (crafting 1, 2 succeeds; crafting a 3rd in the same Tribe is blocked!)
     const stockBoatMats = () => {
       captain.inventory[1] = { itemId: 'stone', count: 100 };
       captain.inventory[2] = { itemId: 'wood', count: 200 };
@@ -484,17 +484,14 @@ describe('Phase 15: The Beach, Archipelago & Pirate Seas', () => {
     captain.x = shoreX + 80;
     captain.y = shoreY - 520;
     stockBoatMats();
-    assert.equal(room.handleBlueprintPlaceBuild(captain.id, 'pirate_boat', shoreX + 420, shoreY - 520).ok, true, 'Boat 1/3');
+    assert.equal(room.handleBlueprintPlaceBuild(captain.id, 'pirate_boat', shoreX + 420, shoreY - 520).ok, true, 'Boat 1/2');
     captain.y = shoreY;
     stockBoatMats();
-    assert.equal(room.handleBlueprintPlaceBuild(captain.id, 'pirate_boat', shoreX + 420, shoreY).ok, true, 'Boat 2/3');
+    assert.equal(room.handleBlueprintPlaceBuild(captain.id, 'pirate_boat', shoreX + 420, shoreY).ok, true, 'Boat 2/2');
     captain.y = shoreY + 520;
     stockBoatMats();
-    assert.equal(room.handleBlueprintPlaceBuild(captain.id, 'pirate_boat', shoreX + 420, shoreY + 520).ok, true, 'Boat 3/3');
-    captain.y = shoreY + 1040;
-    stockBoatMats();
-    const fourthBoat = room.handleBlueprintPlaceBuild(captain.id, 'pirate_boat', shoreX + 420, shoreY + 1040);
-    assert.equal(fourthBoat.ok, false, 'Must block crafting a 4th Pirate Boat in the same Tribe (3/3 cap)');
+    const thirdBoat = room.handleBlueprintPlaceBuild(captain.id, 'pirate_boat', shoreX + 420, shoreY + 520);
+    assert.equal(thirdBoat.ok, false, 'Must block crafting a 3rd Pirate Boat in the same Tribe (2/2 cap)');
 
     // Verify Watchtower is climbable on top (walk-up rear ladder + [F] instant climb/descend + parapet guardrails)
     captain.inventory[1] = { itemId: 'stone', count: 30 };
