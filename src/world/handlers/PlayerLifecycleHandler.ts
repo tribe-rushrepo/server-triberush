@@ -72,6 +72,8 @@ export function joinPlayerCore(
   const existing = ctx.playersById.get(profile.id);
   if (existing) {
     existing.isAdmin = Boolean(profile.isAdmin);
+    existing.canUseAdminCmds = Boolean(profile.canUseAdminCmds);
+    existing.hasFrostPolearm = Boolean(profile.hasFrostPolearm);
     existing.hasLimitless = Boolean(profile.isAdmin && profile.hasLimitless);
     existing.hasAdminKitsuneMask = Boolean(profile.isAdmin && profile.hasAdminKitsuneMask);
     existing.equippedMaskId = sanitizeRestoredMaskForPlayer(existing.equippedMaskId, existing.isAdmin, Boolean(existing.hasAdminKitsuneMask));

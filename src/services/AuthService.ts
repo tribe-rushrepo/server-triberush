@@ -277,7 +277,8 @@ export class TribeRushAuthService {
               ? 'AEON'
               : existing.earned_title || null;
 
-          // Sticky Tribe Rush ban: Hub SSO login can NEVER unban an account banned in Tribe Rush!
+          // Sticky Tribe Rush flags: Hub SSO login must NEVER wipe SQL-granted is_admin or bans!
+          const stickyAdmin = Boolean(existing.is_admin || identity.isAdmin);
           const stickyBanned = Boolean(existing.is_banned || identity.isBanned);
           const stickyBanReason = existing.is_banned
             ? existing.ban_reason || identity.banReason || 'Banned by Admin'
@@ -287,7 +288,7 @@ export class TribeRushAuthService {
             .from('triberush_profiles')
             .update({
               username: identity.username,
-              is_admin: Boolean(identity.isAdmin),
+              is_admin: stickyAdmin,
               earned_title: updatedTitle,
               is_banned: stickyBanned,
               ban_reason: stickyBanReason,
@@ -347,7 +348,7 @@ export class TribeRushAuthService {
       ? {
           ...existingMem,
           username: identity.username,
-          isAdmin: resolvedIsAdmin,
+          isAdmin: Boolean(existingMem.isAdmin || resolvedIsAdmin),
           hasFrostPolearm: existingMem.hasFrostPolearm || resolvedHasPolearm,
           canUseAdminCmds: existingMem.canUseAdminCmds || resolvedCanUseAdminCmds,
           earnedTitle:
