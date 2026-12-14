@@ -12,7 +12,7 @@ import type {
   WorldPlacedWall
 } from '../../models/types.js';
 import { placeBuildableEntityCore } from './BuildingHandler.js';
-import { canStructureCoexistInsideBoxHut } from './BoxHutInteriorHelper.js';
+import { canStructureCoexistInsideBoxHut, doesWallOverlapAnyStructure } from './BoxHutInteriorHelper.js';
 import { findFloorTileByIdCore, getEffectiveStructureTiles, releaseSeatedPlayersOnBench } from './BenchAndFloorHandler.js';
 import { removePoleBannerCore } from './PoleBannerHandler.js';
 import {
@@ -444,7 +444,8 @@ export function handleBlueprintMoveEntityCore(
     ctx.world.removeBoxCollider('wall', wall.id, wall.x, wall.y, oldHalfW, oldHalfH);
     if (
       ctx.world.overlapsWaterOrMud(placeX, placeY, 16) ||
-      ctx.world.overlapsAnySolid(placeX, placeY, 12)
+      ctx.world.overlapsAnySolid(placeX, placeY, 12) ||
+      doesWallOverlapAnyStructure(ctx.placedStructures, placeX, placeY, nextOri, wall.length)
     ) {
       ctx.world.addBoxCollider({
         kind: 'wall',

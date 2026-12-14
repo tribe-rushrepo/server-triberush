@@ -10,7 +10,7 @@ import { snapGridLine, snapTileCenter, type WorldRoomContext } from './roomConte
 import { placePoleBannerCore } from './PoleBannerHandler.js';
 import { isBucketItem, isHoeItem, isPickaxeItem, isShovelItem } from '../FarmingService.js';
 import { getStructurePlacementSpec, isMultiTileStructureKind } from './StructurePlacementMeta.js';
-import { canStructureCoexistInsideBoxHut } from './BoxHutInteriorHelper.js';
+import { canStructureCoexistInsideBoxHut, doesWallOverlapAnyStructure } from './BoxHutInteriorHelper.js';
 import { getEffectiveStructureTiles, placeFloorTileCore } from './BenchAndFloorHandler.js';
 import {
   findActiveCollapseZoneForPlayer,
@@ -512,6 +512,9 @@ export function placeBuildableEntityCore(
     }
     if (ctx.world.overlapsAnySolid(placeX, placeY, 12)) {
       return { ok: false, error: 'Blocked by tree, rock, or structure.' };
+    }
+    if (doesWallOverlapAnyStructure(ctx.placedStructures, placeX, placeY, wallOri, length)) {
+      return { ok: false, error: 'Cannot build walls inside a structure.' };
     }
 
     onConsumeCost();

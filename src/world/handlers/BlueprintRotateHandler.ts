@@ -1,6 +1,7 @@
 import { CONFIG } from '../../config/index.js';
 import type { RotationQuarter, WallOrientation } from '../../models/types.js';
 import { getEffectiveStructureTiles, releaseSeatedPlayersOnBench } from './BenchAndFloorHandler.js';
+import { doesWallOverlapAnyStructure } from './BoxHutInteriorHelper.js';
 import { snapGridLine, snapTileCenter, type WorldRoomContext } from './roomContext.js';
 
 export function handleBlueprintRotateEntityCore(
@@ -142,6 +143,9 @@ export function handleBlueprintRotateEntityCore(
   );
   if (wallClaims.length > 0 && !wallClaim) {
     return { ok: false, error: 'Rotated wall would extend outside Tribe territory.' };
+  }
+  if (doesWallOverlapAnyStructure(ctx.placedStructures, wall.x, wall.y, nextOri, wall.length)) {
+    return { ok: false, error: 'Rotated wall would intersect a structure.' };
   }
   const oldHalfW = wall.orientation === 'h' ? wall.length / 2 : wall.thickness / 2;
   const oldHalfH = wall.orientation === 'h' ? wall.thickness / 2 : wall.length / 2;

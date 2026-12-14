@@ -200,10 +200,26 @@ test('Phase 23: 7x6 Townhall recipe, hollow walkable interior with 3&4 doorway, 
   assert.equal(signRes.ok, true, signRes.error);
   assert.equal(barrel.signItemId, 'wheat');
 
-  // 4. Place 2-tile Bench Chair INSIDE the Townhall, rotate 2x1 -> 1x2, and test 2-player sitting + auto-stand!
+  // 4. Place 2-tile Bench Chair in the OUTER CORNER of the 7x6 Townhall (-160, -160) & verify walls CANNOT be placed inside hallway!
+  chief.x = townhall.x - 128;
+  chief.y = townhall.y - 128;
+  chief.inventory[1] = { itemId: 'wood', count: 64 };
+  chief.inventory[3] = { itemId: 'stone', count: 20 };
+  const cornerBenchRes = room.handleBlueprintPlaceBuild(chief.id, 'bench_chair', snapGridLine(townhall.x - 160), snapTileCenter(townhall.y - 160), undefined, 0);
+  assert.equal(cornerBenchRes.ok, true, `Corner Bench inside Townhall failed: ${cornerBenchRes.error}`);
+  const wallInsideHall = room.handleBlueprintPlaceBuild(chief.id, 'wooden_wall', snapGridLine(townhall.x), snapGridLine(townhall.y), 'h', 0);
+  assert.equal(wallInsideHall.ok, false, 'Wall inside Townhall hallway must be blocked');
+  assert.match(wallInsideHall.error || '', /inside a structure/i);
+  const wall1x1InsideHall = room.handleBlueprintPlaceBuild(chief.id, 'wooden_wall_1x1', snapTileCenter(townhall.x - 64), snapGridLine(townhall.y), 'h', 0);
+  assert.equal(wall1x1InsideHall.ok, false, '1x1 Wall inside Townhall hallway must be blocked');
+  chief.x = townhall.x + 256;
+  chief.y = townhall.y;
+  const wallFlushOutside = room.handleBlueprintPlaceBuild(chief.id, 'wooden_wall', snapGridLine(townhall.x + 224), snapGridLine(townhall.y), 'v', 0);
+  assert.equal(wallFlushOutside.ok, true, `Exterior flush wall beside Townhall should remain allowed: ${wallFlushOutside.error}`);
+
+  // Also test rotatable Bench Chair & 2-player sitting inside Townhall
   chief.x = townhall.x + 64;
   chief.y = townhall.y;
-  chief.inventory[3] = { itemId: 'stone', count: 20 };
   const benchRes = room.handleBlueprintPlaceBuild(chief.id, 'bench_chair', snapGridLine(townhall.x + 64), snapTileCenter(townhall.y - 64), undefined, 0);
   assert.equal(benchRes.ok, true, `Bench inside Townhall failed: ${benchRes.error}`);
   const bench = benchRes.structure!;

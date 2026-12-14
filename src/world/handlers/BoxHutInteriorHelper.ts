@@ -71,8 +71,8 @@ export function isRectInsideBoxHutInterior(
   if (hut.kind !== 'hut_box' && hut.kind !== 'townhall') return false;
   if (hut.kind === 'townhall') {
     const isV = ((hut.rotationQuarter ?? 0) & 1) === 1;
-    const limitX = isV ? 174 : 206;
-    const limitY = isV ? 206 : 174;
+    const limitX = isV ? 192 : 224;
+    const limitY = isV ? 224 : 192;
     return (
       Math.abs(px - hut.x) + halfW <= limitX &&
       Math.abs(py - hut.y) + halfH <= limitY
@@ -82,6 +82,30 @@ export function isRectInsideBoxHutInterior(
     Math.abs(px - hut.x) + halfW <= 96 &&
     Math.abs(py - hut.y) + halfH <= 96
   );
+}
+
+/**
+ * Returns true if a wall segment centered at `(placeX, placeY)` would cross into
+ * the interior of any placed structure (`townhall`, `hut_box`, `hut`, `dock_hut`, etc.),
+ * while still allowing walls flush along the exterior perimeter grid line.
+ */
+export function doesWallOverlapAnyStructure(
+  structures: ReadonlyMap<number, Pick<WorldPlacedStructure, 'x' | 'y' | 'tilesW' | 'tilesH'>>,
+  placeX: number,
+  placeY: number,
+  wallOri: 'h' | 'v',
+  length: number
+): boolean {
+  const spanX = wallOri === 'h' ? length / 2 - 4 : 2;
+  const spanY = wallOri === 'v' ? length / 2 - 4 : 2;
+  for (const s of structures.values()) {
+    const sHalfW = ((s.tilesW || 2) * 64) / 2 - 4;
+    const sHalfH = ((s.tilesH || 2) * 64) / 2 - 4;
+    if (Math.abs(placeX - s.x) < spanX + sHalfW && Math.abs(placeY - s.y) < spanY + sHalfH) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /**
