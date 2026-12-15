@@ -345,6 +345,10 @@ export const M82ReloadSchema = z.object({
   type: z.literal('M82_RELOAD')
 });
 
+export const GrabStruggleSchema = z.object({
+  type: z.literal('GRAB_STRUGGLE')
+});
+
 export const FarmHarvestSchema = z.object({
   type: z.literal('FARM_HARVEST'),
   targetX: z.number().finite(),
@@ -430,7 +434,8 @@ export const ClientMessageSchema = z.discriminatedUnion('type', [
   EquipCosmeticSchema,
   UnequipCosmeticSchema,
   M82FireSchema,
-  M82ReloadSchema
+  M82ReloadSchema,
+  GrabStruggleSchema
 ]);
 
 export type ClientMessage = z.infer<typeof ClientMessageSchema>;

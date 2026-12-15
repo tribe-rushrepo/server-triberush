@@ -1,4 +1,5 @@
 import { getItemNetId } from '../../data/items/index.js';
+import { PHASE28_ANIMAL_SPECIES } from './phase28AnimalCatalog.js';
 import {
   ANIMAL_KIND_TO_CODE,
   type ActiveWorldPlayer,
@@ -211,7 +212,8 @@ export const ANIMAL_SPECIES: Record<AnimalKind, AnimalSpeciesSpec> = {
     meatMin: 0,
     meatMax: 0,
     leatherChance: 0
-  }
+  },
+  ...PHASE28_ANIMAL_SPECIES
 };
 
 export interface AnimalCombatCallbacks {
@@ -241,6 +243,24 @@ export interface AnimalStepCallbacks {
     seagull: WorldAnimalEntity,
     victim: ActiveWorldPlayer
   ) => { itemId: ItemId; count: number } | null;
+  onGrabBiteStart?: (
+    predator: WorldAnimalEntity,
+    victim: ActiveWorldPlayer,
+    dps: number
+  ) => void;
+  onGrabBitePulse?: (
+    predator: WorldAnimalEntity,
+    victim: ActiveWorldPlayer,
+    progress: number,
+    dps: number
+  ) => void;
+  onApplyVenom?: (
+    victim: ActiveWorldPlayer,
+    durationMs: number,
+    tickDamage: number,
+    sourceName: string
+  ) => void;
+  onRemoveGroundDrop?: (dropId: number) => void;
 }
 
 export function encodeBinaryAnimalSnapshotBuffer(

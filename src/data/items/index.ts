@@ -1,6 +1,11 @@
 import { BUILDABLE_ITEMS } from './buildables.js';
 import { COOK_INPUT_COST_MAP, FOOD_ITEMS, RAW_TO_COOKED_MEAT } from './food.js';
 import { GEAR_ITEMS } from './gear.js';
+import {
+  PHASE28_FOOD_ITEMS,
+  PHASE28_RESOURCE_ITEMS,
+  PHASE28_WEAPON_ITEMS
+} from './phase28Items.js';
 import { RESOURCE_ITEMS } from './resources.js';
 import { TOOL_ITEMS } from './tools.js';
 import type { ClientCatalogItem, ItemDefinition } from './types.js';
@@ -42,7 +47,10 @@ const RAW_ALL_ITEMS: readonly Omit<ItemDefinition, 'netId'>[] = [
   ...WEAPON_ITEMS,
   ...BUILDABLE_ITEMS,
   ...GEAR_ITEMS,
-  ...ADMIN_WEAPON_ITEMS
+  ...ADMIN_WEAPON_ITEMS,
+  ...PHASE28_RESOURCE_ITEMS,
+  ...PHASE28_FOOD_ITEMS,
+  ...PHASE28_WEAPON_ITEMS
 ];
 
 export const ALL_ITEMS: readonly ItemDefinition[] = RAW_ALL_ITEMS.map((item, idx) => ({

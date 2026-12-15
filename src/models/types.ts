@@ -49,93 +49,13 @@ export interface WorldFarmlandTile {
   wateredUntil: number;
   createdAt: number;
 }
-export type AnimalKind =
-  | 'pig'
-  | 'cow'
-  | 'chicken'
-  | 'duck'
-  | 'sheep'
-  | 'wolf'
-  | 'lion'
-  | 'sparrow'
-  | 'crow'
-  | 'crab'
-  | 'starfish'
-  | 'turtle'
-  | 'urchin'
-  | 'seagull'
-  | 'sandpiper';
-export const ANIMAL_KIND_TO_CODE: Record<AnimalKind, number> = {
-  pig: 0,
-  cow: 1,
-  chicken: 2,
-  duck: 3,
-  sheep: 4,
-  wolf: 5,
-  lion: 6,
-  sparrow: 7,
-  crow: 8,
-  crab: 9,
-  starfish: 10,
-  turtle: 11,
-  urchin: 12,
-  seagull: 13,
-  sandpiper: 14
-};
-export type ItemId = string;
-
-export interface WorldAnimalEntity {
-  id: number;
-  kind: AnimalKind;
-  x: number;
-  y: number;
-  homeX: number;
-  homeY: number;
-  homeRadius: number;
-  homeWaterKind?: 'pond' | 'lake' | 'sea_cove';
-  homeWaterId?: number;
-  radius: number;
-  angle: number;
-  hp: number;
-  maxHp: number;
-  roamSpeed: number;
-  fleeSpeed: number;
-  wanderTargetX: number;
-  wanderTargetY: number;
-  wanderWaitUntil: number;
-  fleeUntil: number;
-  fleeDirX: number;
-  fleeDirY: number;
-  kbVx: number;
-  kbVy: number;
-  isMoving: boolean;
-  isDead: boolean;
-  respawnAt: number | null;
-  lastDamagedAt: number;
-  // Phase 13 Predator & Bird state
-  isHiddenByCycle?: boolean;
-  isAirborne?: boolean;
-  birdPhaseUntil?: number;
-  aggroTargetId?: string | null;
-  lionSneakReady?: boolean;
-  lionSpotted?: boolean;
-  nextAttackAt?: number;
-  attackAnimUntil?: number;
-  targetDropId?: number | null;
-  targetFarmKey?: string | null;
-  cropPeckUntil?: number;
-  carriedItemId?: ItemId | null;
-  carriedItemCount?: number;
-  dropOffX?: number;
-  dropOffY?: number;
-  stealCooldownUntil?: number;
-  // Phase 15 Beach Wildlife extensions
-  sizeVariant?: 0 | 1 | 2; // 0 = 1.0x adult, 1 = 0.72x juvenile, 2 = 1.28x elder (Turtle pods!)
-  stealFlightEndAt?: number; // Seagull 5-second getaway timer
-  // Phase 19 Limitless Unlimited Void paralysis & amp
-  domainParalyzedUntil?: number;
-  domainDamageAmpUntil?: number;
-}
+import type { AnimalKind, ItemId, WorldAnimalEntity } from './animalTypes.js';
+export {
+  ANIMAL_KIND_TO_CODE,
+  type AnimalKind,
+  type ItemId,
+  type WorldAnimalEntity
+} from './animalTypes.js';
 
 export interface InventorySlotItem {
   itemId: ItemId;
@@ -163,10 +83,11 @@ export interface WorldLakeNode {
   id: number;
   x: number;
   y: number;
-  outerRadius: number; // Shallows (0.65x speed)
+  outerRadius: number; // Shallows (0.65x speed) or Frozen Ice (1.08x)
   innerRadius: number; // Deep center (0.50x speed)
   rotation: number;
   variant: 0 | 1 | 2;
+  lakeType?: 'duck' | 'crocodile' | 'frozen';
 }
 
 export interface WorldMudNode {
@@ -210,6 +131,7 @@ export interface WorldTreeNode {
   maxHp: number;
   logDrops: 3 | 4 | 6;
   destroyedAt: number | null;
+  isSnow?: boolean;
 }
 
 export interface WorldRockNode {
@@ -226,6 +148,7 @@ export interface WorldRockNode {
   hp: number;
   maxHp: number;
   destroyedAt: number | null;
+  isSnow?: boolean;
 }
 
 export interface WorldBushNode {
@@ -242,6 +165,7 @@ export interface WorldBushNode {
   hp: number;
   maxHp: number;
   destroyedAt: number | null;
+  isSnow?: boolean;
 }
 
 export interface WorldFlowerNode {
@@ -638,6 +562,11 @@ export interface ActiveWorldPlayer {
   bowLastFiredAt?: number;
   m82Ammo?: number;
   m82LastShotAt?: number;
+  grabbedByAnimalId?: number | null;
+  grabImmunityUntil?: number;
+  venomUntil?: number;
+  venomNextTickAt?: number;
+  venomSourceName?: string | null;
   m82ReloadingUntil?: number;
   inventory: Array<InventorySlotItem | null>;
   hp: number;

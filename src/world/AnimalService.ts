@@ -18,6 +18,9 @@ import {
 } from './animals/animalConfig.js';
 import { isBeachWildlifeSpecies, stepBeachWildlifeEntity } from './animals/beachWildlifeAi.js';
 import { stepPredatorOrBirdEntity } from './animals/predatorAndBirdAi.js';
+import { handleAnimalKillDrops } from './animals/animalDeathDrops.js';
+import { isPhase28Species } from './animals/phase28AnimalCatalog.js';
+import { stepPhase28WildlifeEntity } from './animals/phase28Ai.js';
 import { applyLimitlessInfinityToAnimalStep } from './handlers/AdminLimitlessInfinityHelper.js';
 import { spawnInitialWildlifeEntities } from './animals/animalSpawner.js';
 import { classifyArchipelagoPoint, isStrictLandGrassPoint } from './terrain/islandArchipelago.js';
@@ -198,20 +201,32 @@ export class AnimalService {
       animal.kbVx = nx * kbSpeed;
       animal.kbVy = ny * kbSpeed;
 
-      if (animal.kind === 'wolf' || animal.kind === 'lion') {
+      const isRetaliatory =
+        animal.kind === 'wolf' ||
+        animal.kind === 'lion' ||
+        animal.kind === 'polar_bear' ||
+        animal.kind === 'snow_leopard' ||
+        animal.kind === 'wolverine' ||
+        animal.kind === 'walrus' ||
+        animal.kind === 'crocodile' ||
+        animal.kind === 'cobra' ||
+        animal.kind === 'tiger' ||
+        animal.kind === 'panther' ||
+        animal.kind === 'bear';
+      if (isRetaliatory) {
         animal.aggroTargetId = attacker.id;
-        if (animal.kind === 'lion') {
+        if (animal.kind === 'lion' || animal.kind === 'tiger') {
           animal.lionSneakReady = false;
           animal.lionSpotted = true;
         }
         animal.angle = Math.atan2(-ny, -nx);
-      } else {
+      } else if (animal.kind !== 'ant_mound') {
         animal.fleeUntil = now + ANIMAL_FLEE_DURATION_MS;
         animal.fleeDirX = nx;
         animal.fleeDirY = ny;
         animal.angle = Math.atan2(ny, nx);
       }
-      animal.isMoving = true;
+      animal.isMoving = animal.kind !== 'ant_mound';
 
       const killed = animal.hp <= 0;
       hits += 1;
@@ -226,78 +241,22 @@ export class AnimalService {
       });
 
       if (killed) {
-        animal.isDead = true; animal.respawnAt = now + ANIMAL_RESPAWN_MS;
+        animal.isDead = true;
+        animal.respawnAt = animal.despawnAt ? null : now + ANIMAL_RESPAWN_MS;
         animal.fleeUntil = 0; animal.isMoving = false; animal.isAirborne = false;
         animal.aggroTargetId = null; animal.lionSneakReady = false; animal.lionSpotted = false;
+        animal.grabTargetPlayerId = null; animal.grabTargetAnimalId = null;
         animal.kbVx = 0; animal.kbVy = 0;
 
-        if (animal.carriedItemId && (animal.carriedItemCount || 0) > 0) {
-          callbacks.onSpawnDrop(
-            animal.carriedItemId,
-            animal.carriedItemCount || 1,
-            animal.x,
-            animal.y
-          );
-          animal.carriedItemId = null;
-          animal.carriedItemCount = 0;
-        }
-        animal.targetDropId = null;
-
-        const spec = ANIMAL_SPECIES[animal.kind];
-        if (spec.meatMax > 0 && spec.meatItem) {
-          const meatCount =
-            spec.meatMin +
-            Math.floor(Math.random() * (spec.meatMax - spec.meatMin + 1));
-          callbacks.onSpawnDrop(spec.meatItem, meatCount, animal.x, animal.y);
-        }
-
-        if (animal.kind === 'sheep') {
-          callbacks.onSpawnDrop('wool', Math.random() < 0.5 ? 1 : 2, animal.x, animal.y);
-        }
-
-        if (spec.leatherChance > 0) {
-          const roll =
-            typeof leatherRollOverride === 'number' ? leatherRollOverride : Math.random();
-          if (roll < spec.leatherChance) {
-            const leatherCount = Math.random() < 0.5 ? 1 : 2;
-            callbacks.onSpawnDrop('leather', leatherCount, animal.x, animal.y);
-          }
-        }
-
-        const fRoll =
-          typeof featherRollOverride === 'number' ? featherRollOverride : Math.random();
-        if (animal.kind === 'chicken') {
-          if (fRoll < CONFIG.CHICKEN_FEATHER_DROP_CHANCE) {
-            const featherCount = 2 + Math.floor(Math.random() * 3); // 2-4 feathers (90%)
-            callbacks.onSpawnDrop('feather', featherCount, animal.x, animal.y);
-          }
-        } else if (animal.kind === 'duck') {
-          if (fRoll < CONFIG.DUCK_FEATHER_DROP_CHANCE) {
-            const featherCount = 2 + Math.floor(Math.random() * 3); // 2-4 feathers (90%)
-            callbacks.onSpawnDrop('feather', featherCount, animal.x, animal.y);
-          }
-        } else if (animal.kind === 'sparrow') {
-          if (fRoll < CONFIG.SPARROW_FEATHER_DROP_CHANCE) {
-            const featherCount = 2 + Math.floor(Math.random() * 2); // 2-3 feathers (95%)
-            callbacks.onSpawnDrop('feather', featherCount, animal.x, animal.y);
-          }
-        } else if (animal.kind === 'crow') {
-          if (fRoll < CONFIG.CROW_FEATHER_DROP_CHANCE) {
-            const featherCount = 4 + Math.floor(Math.random() * 3); // 4-6 feathers (100%)
-            callbacks.onSpawnDrop('feather', featherCount, animal.x, animal.y);
-          }
-        } else if (animal.kind === 'seagull') {
-          if (fRoll < CONFIG.SEAGULL_FEATHER_DROP_CHANCE) {
-            const featherCount = 3 + Math.floor(Math.random() * 4); // 3-6 feathers (90%)
-            callbacks.onSpawnDrop('feather', featherCount, animal.x, animal.y);
-          }
-        } else if (animal.kind === 'sandpiper') {
-          if (fRoll < CONFIG.SANDPIPER_FEATHER_DROP_CHANCE) {
-            const featherCount = 2 + Math.floor(Math.random() * 3); // 2-4 feathers (90%)
-            callbacks.onSpawnDrop('feather', featherCount, animal.x, animal.y);
-          }
-        }
-
+        handleAnimalKillDrops({
+          animal,
+          attacker,
+          callbacks,
+          now,
+          leatherRollOverride,
+          featherRollOverride,
+          onSpawnAntSwarm: (mound, killer, ts) => this.spawnAngryAntSwarm(mound, killer, ts)
+        });
         callbacks.onAnimalKilled?.(attacker, animal.kind);
       }
     }
@@ -306,6 +265,27 @@ export class AnimalService {
       this.rebuildSpatialGrid();
     }
     return hits;
+  }
+
+  public spawnAngryAntSwarm(
+    mound: WorldAnimalEntity,
+    targetPlayer: ActiveWorldPlayer,
+    now: number = Date.now()
+  ): WorldAnimalEntity[] {
+    const spawned: WorldAnimalEntity[] = [];
+    const swarmCount = 14;
+    const rng = () => Math.random();
+    for (let i = 0; i < swarmCount; i++) {
+      const ang = (i / swarmCount) * Math.PI * 2 + (Math.random() - 0.5) * 0.25;
+      const dist = 16 + Math.random() * 22;
+      const ant = this.createAnimal('ant_swarm', mound.x + Math.cos(ang) * dist, mound.y + Math.sin(ang) * dist, mound.x, mound.y, 700, rng);
+      ant.aggroTargetId = targetPlayer.id;
+      ant.antColonyId = mound.id;
+      ant.despawnAt = now + 35_000;
+      spawned.push(ant);
+    }
+    this.rebuildSpatialGrid();
+    return spawned;
   }
 
   public step(
@@ -351,9 +331,9 @@ export class AnimalService {
       const isPhase13Species =
         a.kind === 'wolf' || a.kind === 'lion' || a.kind === 'sparrow' || a.kind === 'crow';
 
-      if (a.kind === 'wolf' || a.kind === 'lion') {
+      if (a.kind === 'wolf' || a.kind === 'lion' || a.kind === 'panther') {
         const shouldHide =
-          a.kind === 'wolf'
+          a.kind === 'wolf' || a.kind === 'panther'
             ? dayPhase !== 'NIGHTTIME'
             : dayPhase !== 'DAYTIME' && dayPhase !== 'SUNRISE';
         if (Boolean(a.isHiddenByCycle) !== shouldHide) {
@@ -361,10 +341,14 @@ export class AnimalService {
           if (shouldHide) {
             a.isHiddenByCycle = true;
             a.aggroTargetId = null;
+            a.grabTargetPlayerId = null;
             a.lionSneakReady = false;
             a.lionSpotted = false;
             a.isMoving = false;
             continue;
+          } else if (a.kind === 'panther') {
+            a.isHiddenByCycle = false;
+            a.lionSneakReady = true;
           }
         } else if (shouldHide) {
           continue;
@@ -416,6 +400,20 @@ export class AnimalService {
           world: this.world, animal: a, dt, now, dayPhase, activePlayers,
           playersById: stepCtx?.playersById, groundDrops: stepCtx?.groundDrops, claimedDropIds,
           farmlandTiles: stepCtx?.farmlandTiles, claimedFarmKeys, placedStructures: stepCtx?.placedStructures, callbacks: stepCtx?.callbacks
+        });
+        if (moved) {
+          applyLimitlessInfinityToAnimalStep(a, prevAx, prevAy, activePlayers);
+          anyMoved = true;
+        }
+        continue;
+      }
+
+      if (isPhase28Species(a.kind)) {
+        const moved = stepPhase28WildlifeEntity({
+          world: this.world, animal: a, allAnimals: this.animals, animalsById: this.animalsById,
+          dt, now, dayPhase, activePlayers, playersById: stepCtx?.playersById,
+          groundDrops: stepCtx?.groundDrops, callbacks: stepCtx?.callbacks,
+          onRemoveGroundDrop: stepCtx?.callbacks?.onRemoveGroundDrop
         });
         if (moved) {
           applyLimitlessInfinityToAnimalStep(a, prevAx, prevAy, activePlayers);
@@ -625,29 +623,23 @@ export class AnimalService {
   private respawnAnimal(a: WorldAnimalEntity, now: number, dayPhase: DayPhaseName = 'DAYTIME'): void {
     const spec = ANIMAL_SPECIES[a.kind];
     const scale = a.kind === 'turtle' ? (a.sizeVariant === 1 ? 0.72 : a.sizeVariant === 2 ? 1.28 : 1.0) : 1.0;
-    a.maxHp = Math.round(spec.maxHp * scale);
-    a.hp = a.maxHp;
-    a.isDead = false;
-    a.respawnAt = null;
-    a.fleeUntil = 0;
-    a.kbVx = 0;
-    a.kbVy = 0;
-    a.isMoving = false;
-    a.aggroTargetId = null;
-    a.lionSneakReady = false;
-    a.lionSpotted = false;
-    a.carriedItemId = null;
-    a.carriedItemCount = 0;
-    a.stealFlightEndAt = 0;
-    a.targetDropId = null;
-    if (a.kind === 'wolf') {
+    a.maxHp = Math.round(spec.maxHp * scale); a.hp = a.maxHp; a.isDead = false; a.respawnAt = null;
+    a.fleeUntil = 0; a.kbVx = 0; a.kbVy = 0; a.isMoving = false;
+    a.aggroTargetId = null; a.lionSneakReady = false; a.lionSpotted = false;
+    a.carriedItemId = null; a.carriedItemCount = 0; a.stealFlightEndAt = 0; a.targetDropId = null;
+    if (a.kind === 'wolf' || a.kind === 'panther') {
       a.isHiddenByCycle = dayPhase !== 'NIGHTTIME';
+      if (a.kind === 'panther') a.lionSneakReady = true;
     } else if (a.kind === 'lion') {
       a.isHiddenByCycle = dayPhase !== 'DAYTIME' && dayPhase !== 'SUNRISE';
+    } else if (a.kind === 'arctic_owl' || a.kind === 'arctic_tern') {
+      a.isAirborne = true; a.birdPhaseUntil = now + 5000 + Math.floor(Math.random() * 5000);
     } else if (a.kind === 'sparrow' || a.kind === 'crow' || a.kind === 'seagull' || a.kind === 'sandpiper') {
-      a.isAirborne = false;
-      a.birdPhaseUntil = now + 4500 + Math.floor(Math.random() * 3500);
+      a.isAirborne = false; a.birdPhaseUntil = now + 4500 + Math.floor(Math.random() * 3500);
     }
+    if (a.kind === 'ant_mound') a.storedFoodItems = [];
+    if (a.kind === 'tiger') a.lionSneakReady = true;
+    a.grabTargetPlayerId = null; a.grabTargetAnimalId = null; a.grabCooldownUntil = 0;
     a.wanderWaitUntil = now + 1500;
 
     const ang = Math.random() * Math.PI * 2;
@@ -655,35 +647,19 @@ export class AnimalService {
     const candX = a.homeX + Math.cos(ang) * d;
     const candY = a.homeY + Math.sin(ang) * d;
     if (a.kind === 'duck' && a.homeWaterKind && typeof a.homeWaterId === 'number') {
-      if (this.world.isPointInsideWaterBody(candX, candY, a.homeWaterKind, a.homeWaterId, 0.78)) {
-        a.x = candX;
-        a.y = candY;
-      } else {
-        a.x = a.homeX;
-        a.y = a.homeY;
-      }
+      const ok = this.world.isPointInsideWaterBody(candX, candY, a.homeWaterKind, a.homeWaterId, 0.78);
+      a.x = ok ? candX : a.homeX; a.y = ok ? candY : a.homeY;
     } else if (isBeachWildlifeSpecies(a.kind)) {
-      const resolved = this.world.resolvePlayerPosition(candX, candY, a.radius);
-      const info = classifyArchipelagoPoint(resolved.x, resolved.y, this.world.size);
-      if (!info.isSeawater && info.radialRatio <= 0.98) {
-        a.x = resolved.x;
-        a.y = resolved.y;
-      } else {
-        a.x = a.homeX;
-        a.y = a.homeY;
-      }
+      const res = this.world.resolvePlayerPosition(candX, candY, a.radius);
+      const info = classifyArchipelagoPoint(res.x, res.y, this.world.size);
+      const ok = !info.isSeawater && info.radialRatio <= 0.98;
+      a.x = ok ? res.x : a.homeX; a.y = ok ? res.y : a.homeY;
     } else {
-      const resolved = this.world.resolvePlayerPosition(candX, candY, a.radius);
-      if (isStrictLandGrassPoint(resolved.x, resolved.y, this.world.size, 0.02)) {
-        a.x = resolved.x;
-        a.y = resolved.y;
-      } else {
-        a.x = a.homeX;
-        a.y = a.homeY;
-      }
+      const res = this.world.resolvePlayerPosition(candX, candY, a.radius);
+      const ok = isStrictLandGrassPoint(res.x, res.y, this.world.size, 0.02);
+      a.x = ok ? res.x : a.homeX; a.y = ok ? res.y : a.homeY;
     }
-    a.wanderTargetX = a.x;
-    a.wanderTargetY = a.y;
+    a.wanderTargetX = a.x; a.wanderTargetY = a.y;
   }
 
   public encodeBinaryAnimalSnapshot(

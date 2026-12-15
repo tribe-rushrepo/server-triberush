@@ -13,6 +13,7 @@ import {
   DUCK_SPAWN_RATE,
   PIG_SPAWN_RATE
 } from './animalConfig.js';
+import { spawnPhase28WildlifeEntities } from './phase28Spawner.js';
 
 export type CreateAnimalFn = (
   kind: AnimalKind,
@@ -77,13 +78,15 @@ export function spawnInitialWildlifeEntities(
       y: p.y,
       radius: p.radius
     })),
-    ...world.lakes.map((l) => ({
-      kind: 'lake' as const,
-      id: l.id,
-      x: l.x,
-      y: l.y,
-      radius: l.outerRadius
-    }))
+    ...world.lakes
+      .filter((l) => l.lakeType !== 'crocodile' && l.lakeType !== 'frozen')
+      .map((l) => ({
+        kind: 'lake' as const,
+        id: l.id,
+        x: l.x,
+        y: l.y,
+        radius: l.outerRadius
+      }))
   ];
 
   let totalDucks = 0;
@@ -259,6 +262,7 @@ export function spawnInitialWildlifeEntities(
     };
 
     for (let islIdx = 0; islIdx < ARCHIPELAGO_ISLANDS.length; islIdx++) {
+      if (ARCHIPELAGO_ISLANDS[islIdx].biome === 'snow') continue;
       const isMain = ARCHIPELAGO_ISLANDS[islIdx].isMain;
       const crabCount = isMain ? 10 : 5;
       for (let c = 0; c < crabCount; c++) {
@@ -368,8 +372,8 @@ export function spawnInitialWildlifeEntities(
           }
         }
 
-        // Shallow-cove Mallard Ducks swimming along each outer island's calm turquoise shoreline
-        const duckTarget = Math.max(3, Math.round(4 * areaScale));
+        // Shallow-cove Mallard Ducks swimming along each outer Oak island's calm turquoise shoreline (strictly <= 6 per cove!)
+        const duckTarget = Math.min(ANIMAL_MAX_DUCKS, Math.max(3, Math.round(4 * areaScale)));
         for (let d = 0; d < duckTarget; d++) {
           for (let tries = 0; tries < 20; tries++) {
             const ang = rng() * Math.PI * 2;
@@ -387,4 +391,7 @@ export function spawnInitialWildlifeEntities(
       }
     }
   }
+
+  // 6. PHASE 28: 10 Snow Biome Species + 10 Server-Authoritative Oak Biome New Species
+  spawnPhase28WildlifeEntities(world, createAnimal);
 }

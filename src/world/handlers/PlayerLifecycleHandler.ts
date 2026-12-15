@@ -21,6 +21,7 @@ import {
 } from './AdminLimitlessHandler.js';
 import { isPlayerProtectedByInfinity } from './LimitlessDestructionHelper.js';
 import { clearSeatedBenchForPlayer, stepSeatedBenchPlayer } from './BenchAndFloorHandler.js';
+import { buildPhase28AnimalCallbacks, stepPlayerVenomAndGrabCore } from './Phase28CombatHandler.js';
 import { stripUnauthorizedBarrettFromInventory } from './AdminBarrettHandler.js';
 import { sanitizeRestoredMaskForPlayer } from './CosmeticSlotHandler.js';
 import {
@@ -572,6 +573,7 @@ export function stepPlayersAndWorldCore(
     if (p.pendingInputSeq !== undefined) {
       p.lastProcessedInputSeq = p.pendingInputSeq;
     }
+    stepPlayerVenomAndGrabCore(ctx, p, now);
     ctx.spatialGrid.insert(p);
   }
 
@@ -681,7 +683,8 @@ export function stepPlayersAndWorldCore(
           y: Math.round(victim.y)
         });
         return { itemId: stolenItemId, count: 1 };
-      }
+      },
+      ...buildPhase28AnimalCallbacks(ctx, now)
     }
   });
 

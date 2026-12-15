@@ -274,7 +274,9 @@ export const RAW_TO_COOKED_MEAT: Readonly<Record<string, string>> = {
   grain_rice: 'steamed_rice_bowl',
   corn: 'roasted_corn',
   potato: 'baked_potato',
-  flour: 'bread'
+  flour: 'bread',
+  raw_rabbit: 'cooked_rabbit',
+  raw_venison: 'cooked_venison'
 };
 
 export const COOK_INPUT_COST_MAP: Readonly<Record<string, number>> = {

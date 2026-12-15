@@ -188,8 +188,8 @@ describe('Phase 14: 6-Tier Tribe Hierarchy, Shared Totem Vault, Global Load Lock
       p.y = C;
     }
     totemRes.totem!.hp = 5;
-    raider.x = C;
-    raider.y = C + 36;
+    raider.x = totemRes.totem!.x;
+    raider.y = totemRes.totem!.y + 36;
     raider.inventory[0] = { itemId: 'wooden_sword', count: 1 };
     raider.activeSlot = 0;
     room.handleSwing(raider.id, -Math.PI / 2);

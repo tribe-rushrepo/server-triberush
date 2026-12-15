@@ -23,6 +23,7 @@ import {
   handleBarrettFireAsync,
   handleBarrettReloadAsync
 } from '../world/handlers/AdminBarrettHandler.js';
+import { handleGrabStruggleCore } from '../world/handlers/Phase28CombatHandler.js';
 import { packetRateGuard } from './packetRateGuard.js';
 import type { ClientMessage } from './schemas.js';
 
@@ -599,6 +600,11 @@ export async function dispatchClientMessage(
         authService: tribeRushAuthService
       });
       sendNoticeIfError(ctx, relRes);
+      return;
+    }
+    case 'GRAB_STRUGGLE': {
+      const p = worldRoom.getPlayer(playerId);
+      if (p) handleGrabStruggleCore(worldRoom.getRoomContext(), p);
       return;
     }
   }

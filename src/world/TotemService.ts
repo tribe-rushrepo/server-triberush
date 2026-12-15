@@ -35,7 +35,29 @@ export class TotemService {
       turtle: 0,
       urchin: 0,
       seagull: 0,
-      sandpiper: 0
+      sandpiper: 0,
+      polar_bear: 0,
+      polar_bear_cub: 0,
+      snow_leopard: 0,
+      arctic_owl: 0,
+      arctic_fox: 0,
+      penguin: 0,
+      arctic_rabbit: 0,
+      arctic_tern: 0,
+      wolverine: 0,
+      reindeer: 0,
+      walrus: 0,
+      crocodile: 0,
+      ant_mound: 0,
+      ant_swarm: 0,
+      cobra: 0,
+      rabbit: 0,
+      horse: 0,
+      peacock: 0,
+      tiger: 0,
+      deer: 0,
+      panther: 0,
+      bear: 0
     };
   }
 

@@ -3,6 +3,7 @@ import type {
   RockSizeTier,
   TreeKind,
   WorldBushNode,
+  WorldLakeNode,
   WorldRockNode,
   WorldTreeNode
 } from '../../models/types.js';
@@ -10,10 +11,16 @@ import {
   ARCHIPELAGO_ISLANDS,
   getNormalizedIslandRadialRatio
 } from './islandArchipelago.js';
-import { createSeededRng, type SolidCollider } from './terrainContours.js';
+import {
+  BAKED_LAKE_POLYGONS,
+  createSeededRng,
+  type SolidCollider,
+  type SpeedZone
+} from './terrainContours.js';
 
 export interface OuterIslandsPopulateTarget {
   readonly seed: number;
+  readonly lakes: WorldLakeNode[];
   readonly trees: WorldTreeNode[];
   readonly rocks: WorldRockNode[];
   readonly bushes: WorldBushNode[];
@@ -21,94 +28,155 @@ export interface OuterIslandsPopulateTarget {
   readonly rocksById: Map<number, WorldRockNode>;
   readonly bushesById: Map<number, WorldBushNode>;
   addSolidCollider(col: SolidCollider): void;
+  addSpeedZone(zone: SpeedZone): void;
   registerTreeBucket(node: WorldTreeNode, marginRadius: number): void;
   registerRockBucket(node: WorldRockNode, marginRadius: number): void;
   registerBushBucket(node: WorldBushNode, marginRadius: number): void;
+  overlapsWaterOrMud(x: number, y: number, padding?: number): boolean;
   overlapsAnySolid(x: number, y: number, minGapRadius: number): boolean;
 }
 
+const OAK_SNOW_TRUNK_BY_KIND: Record<0 | 1 | 2 | 3 | 4, number> = {
+  0: 29, 1: 35, 2: 26, 3: 28, 4: 30
+};
+const OAK_SNOW_CANOPY_BY_KIND: Record<0 | 1 | 2 | 3 | 4, number> = {
+  0: 118, 1: 138, 2: 102, 3: 114, 4: 120
+};
+const OAK_SNOW_HP_BY_KIND: Record<0 | 1 | 2 | 3 | 4, number> = {
+  0: 84, 1: 108, 2: 72, 3: 82, 4: 90
+};
+
 const COASTAL_TRUNK_BY_KIND: Record<5 | 6 | 7 | 8 | 9, number> = {
-  5: 25, // Fruiting Coconut Palm
-  6: 24, // Coastal Wind Palm
-  7: 27, // Pandanus Screw Pine
-  8: 29, // Coastal Sea Grape
-  9: 36  // Island Banyan Fig
+  5: 25, 6: 24, 7: 27, 8: 29, 9: 36
 };
-
 const COASTAL_CANOPY_BY_KIND: Record<5 | 6 | 7 | 8 | 9, number> = {
-  5: 112,
-  6: 108,
-  7: 104,
-  8: 116,
-  9: 138
+  5: 112, 6: 108, 7: 104, 8: 116, 9: 138
 };
-
 const COASTAL_HP_BY_KIND: Record<5 | 6 | 7 | 8 | 9, number> = {
-  5: 78,
-  6: 74,
-  7: 76,
-  8: 84,
-  9: 112
+  5: 78, 6: 74, 7: 76, 8: 84, 9: 112
 };
 
-const ROCK_RADIUS_BY_TIER: Record<RockSizeTier, number> = {
-  S: 34,
-  M: 62,
-  L: 106,
-  XL: 148
-};
-
-const ROCK_DROPS_BY_TIER: Record<RockSizeTier, 3 | 4 | 5 | 8> = {
-  S: 3,
-  M: 4,
-  L: 5,
-  XL: 8
-};
-
-const ROCK_HP_BY_TIER: Record<RockSizeTier, number> = {
-  S: 56,
-  M: 88,
-  L: 128,
-  XL: 185
-};
+const ROCK_RADIUS_BY_TIER: Record<RockSizeTier, number> = { S: 34, M: 62, L: 106, XL: 148 };
+const ROCK_DROPS_BY_TIER: Record<RockSizeTier, 3 | 4 | 5 | 8> = { S: 3, M: 4, L: 5, XL: 8 };
+const ROCK_HP_BY_TIER: Record<RockSizeTier, number> = { S: 56, M: 88, L: 128, XL: 185 };
 
 /**
- * Deterministic Outer-Island Generator (Matches Frontend 100% RNG call-for-call!).
- * Phase 16: Evenly populates ALL 9 outer exploration islands everywhere with all 5 new
- * island tree species (5..9), all 3 sculpted rock types (4..6) in S/M/L/XL tiers,
- * and the unified mainland berry bush pool (0..4) across every island.
+ * Deterministic Outer-Island & Snow Biome Generator (100% Backend <-> Frontend RNG parity).
+ * - Snow Biome islands (biome === 'snow'): Frozen Lakes, Snowy Stone & Coal Rocks,
+ *   Snow-capped reused Oak Trees (0..4), Snowy Blueberry & Bare Bushes (kind 3).
+ * - Outer Oak islands (biome === 'oak'): Crocodile or Duck Lakes, Coastal Trees (5..9),
+ *   Sculpted Rocks (4..6), and unified Berry Bushes (0..4).
  */
 export function populateArchipelagoOuterIslands(target: OuterIslandsPopulateTarget): void {
   const rng = createSeededRng((target.seed ^ 0x517cc1b7) >>> 0);
 
+  let nextLakeId = target.lakes.length > 0 ? target.lakes[target.lakes.length - 1].id + 1 : 1;
   let nextTreeId = target.trees.length > 0 ? target.trees[target.trees.length - 1].id + 1 : 1;
   let nextRockId = target.rocks.length > 0 ? target.rocks[target.rocks.length - 1].id + 1 : 1;
   let nextBushId = target.bushes.length > 0 ? target.bushes[target.bushes.length - 1].id + 1 : 1;
 
   for (let islIdx = 1; islIdx < ARCHIPELAGO_ISLANDS.length; islIdx++) {
     const isl = ARCHIPELAGO_ISLANDS[islIdx];
-    const areaScale = (isl.rx * isl.ry) / (9500 * 9500);
-
-    // 1. Sculpted Island Rocks (4=Black Basalt+Coal, 5=Limestone, 6=Ochre Granite) evenly everywhere
-    const targetRocks = Math.max(65, Math.round(220 * areaScale));
-    let placedRocks = 0;
-    for (let attempt = 0; attempt < targetRocks * 10 && placedRocks < targetRocks; attempt++) {
+    const isSnow = isl.biome === 'snow';
+    const areaScale = (isl.rx * isl.ry) / (11500 * 11500);
+    const cosR = Math.cos(isl.rotation || 0);
+    const sinR = Math.sin(isl.rotation || 0);
+    const sampleIslandPt = (maxRad: number): { x: number; y: number } => {
       const ang = rng() * Math.PI * 2;
-      const radFrac = Math.sqrt(rng()) * 0.94;
-      const x = Math.round(isl.cx + Math.cos(ang) * isl.rx * radFrac * 1.12);
-      const y = Math.round(isl.cy + Math.sin(ang) * isl.ry * radFrac * 1.12);
+      const radFrac = Math.sqrt(rng()) * maxRad;
+      const lx = Math.cos(ang) * isl.rx * radFrac * 1.12;
+      const ly = Math.sin(ang) * isl.ry * radFrac * 1.12;
+      return {
+        x: Math.round(isl.cx + lx * cosR - ly * sinR),
+        y: Math.round(isl.cy + lx * sinR + ly * cosR)
+      };
+    };
+
+    // 0. Frozen Lakes (Snow islands) & Crocodile / Duck Lakes (Outer Oak islands)
+    const desiredLakes = isSnow ? (areaScale > 1.45 ? 2 : 1) : 1;
+    let placedLakes = 0;
+    for (let attempt = 0; attempt < desiredLakes * 16 && placedLakes < desiredLakes; attempt++) {
+      const { x, y } = sampleIslandPt(0.56);
+      if (getNormalizedIslandRadialRatio(isl, x, y) > 0.56) continue;
+      const outerRadius = Math.round(520 + rng() * 210);
+      const innerRadius = Math.round(outerRadius * 0.58);
+      if (target.overlapsWaterOrMud(x, y, outerRadius + 360)) continue;
+      const rotation = Number((rng() * Math.PI * 2).toFixed(3));
+      const variant = Math.floor(rng() * 3) as 0 | 1 | 2;
+      const lakeType: 'duck' | 'crocodile' | 'frozen' = isSnow
+        ? 'frozen'
+        : isl.id % 2 === 0
+          ? 'crocodile'
+          : 'duck';
+      const lake: WorldLakeNode = {
+        id: nextLakeId++,
+        x,
+        y,
+        outerRadius,
+        innerRadius,
+        rotation,
+        variant,
+        lakeType
+      };
+      target.lakes.push(lake);
+      const lakeWorldRx = outerRadius * ((276 * 2.32) / 640);
+      const lakeWorldRy = outerRadius * ((248 * 2.32) / 640);
+      const lakePoly = BAKED_LAKE_POLYGONS[variant];
+      if (isSnow) {
+        target.addSpeedZone({
+          x,
+          y,
+          radius: Math.ceil(lakeWorldRx * 1.02),
+          rx: lakeWorldRx,
+          ry: lakeWorldRy,
+          rotation,
+          contour: lakePoly,
+          multiplier: 1.08
+        });
+      } else {
+        target.addSpeedZone({
+          x,
+          y,
+          radius: Math.ceil(lakeWorldRx * 1.04),
+          rx: lakeWorldRx,
+          ry: lakeWorldRy,
+          rotation,
+          contour: lakePoly,
+          multiplier: 0.65
+        });
+        target.addSpeedZone({
+          x,
+          y,
+          radius: Math.ceil(lakeWorldRx * 0.56),
+          rx: lakeWorldRx * 0.52,
+          ry: lakeWorldRy * 0.52,
+          rotation,
+          contour: lakePoly,
+          multiplier: 0.5
+        });
+      }
+      placedLakes++;
+    }
+
+    // 1. Rocks (Snowy Stone & Snowy Coal on Snow islands; Basalt/Limestone/Ochre on Oak)
+    const targetRocks = Math.min(180, Math.max(55, Math.round(130 * areaScale)));
+    let placedRocks = 0;
+    for (let attempt = 0; attempt < targetRocks * 8 && placedRocks < targetRocks; attempt++) {
+      const { x, y } = sampleIslandPt(0.94);
       const ratio = getNormalizedIslandRadialRatio(isl, x, y);
-      if (ratio > 0.95) continue;
+      if (ratio > 0.94) continue;
 
       const tierRoll = rng();
       const sizeTier: RockSizeTier =
         tierRoll < 0.28 ? 'S' : tierRoll < 0.62 ? 'M' : tierRoll < 0.86 ? 'L' : 'XL';
       const radius = ROCK_RADIUS_BY_TIER[sizeTier];
-
       const matRoll = rng();
       const kind: 4 | 5 | 6 = matRoll < 0.34 ? 4 : matRoll < 0.67 ? 5 : 6;
-      const hasCoal = kind === 4 || (kind === 6 && rng() < 0.25);
+      const hasCoal = isSnow
+        ? kind === 4 || rng() < 0.32
+        : kind === 4 || (kind === 6 && rng() < 0.25);
 
+      if (target.overlapsWaterOrMud(x, y, radius + 42)) continue;
       if (target.overlapsAnySolid(x, y, radius + 34)) continue;
 
       const rotation = Number((rng() * Math.PI * 2).toFixed(3));
@@ -126,7 +194,8 @@ export function populateArchipelagoOuterIslands(target: OuterIslandsPopulateTarg
         dropCount: ROCK_DROPS_BY_TIER[sizeTier],
         hp: maxHp,
         maxHp,
-        destroyedAt: null
+        destroyedAt: null,
+        ...(isSnow ? { isSnow: true } : {})
       };
       target.rocks.push(node);
       target.rocksById.set(node.id, node);
@@ -135,26 +204,32 @@ export function populateArchipelagoOuterIslands(target: OuterIslandsPopulateTarg
       placedRocks++;
     }
 
-    // 2. All 5 Island Tree Species (5..9) evenly everywhere across the entire island
-    const targetTrees = Math.max(180, Math.round(680 * areaScale));
+    // 2. Trees (Reused Oak Trees 0..4 with isSnow on Snow Biome; Coastal 5..9 on Oak islands)
+    const targetTrees = Math.min(440, Math.max(140, Math.round(340 * areaScale)));
     let placedTrees = 0;
-    for (let attempt = 0; attempt < targetTrees * 10 && placedTrees < targetTrees; attempt++) {
-      const ang = rng() * Math.PI * 2;
-      const radFrac = Math.sqrt(rng()) * 0.94;
-      const x = Math.round(isl.cx + Math.cos(ang) * isl.rx * radFrac * 1.12);
-      const y = Math.round(isl.cy + Math.sin(ang) * isl.ry * radFrac * 1.12);
+    for (let attempt = 0; attempt < targetTrees * 8 && placedTrees < targetTrees; attempt++) {
+      const { x, y } = sampleIslandPt(isSnow ? isl.greenRatio - 0.02 : 0.93);
       const ratio = getNormalizedIslandRadialRatio(isl, x, y);
-      if (ratio > 0.94) continue;
+      if (ratio > (isSnow ? isl.greenRatio - 0.02 : 0.93)) continue;
 
-      const kind = (5 + Math.floor(rng() * 5)) as 5 | 6 | 7 | 8 | 9;
+      const kind = isSnow
+        ? (Math.floor(rng() * 5) as 0 | 1 | 2 | 3 | 4)
+        : ((5 + Math.floor(rng() * 5)) as 5 | 6 | 7 | 8 | 9);
       const scale = Number((0.9 + rng() * 0.32).toFixed(3));
-      const trunkRadius = Math.round(COASTAL_TRUNK_BY_KIND[kind] * scale);
-      const canopyRadius = Math.round(COASTAL_CANOPY_BY_KIND[kind] * scale);
+      const trunkRadius = Math.round(
+        (isSnow ? OAK_SNOW_TRUNK_BY_KIND[kind as 0 | 1 | 2 | 3 | 4] : COASTAL_TRUNK_BY_KIND[kind as 5 | 6 | 7 | 8 | 9]) * scale
+      );
+      const canopyRadius = Math.round(
+        (isSnow ? OAK_SNOW_CANOPY_BY_KIND[kind as 0 | 1 | 2 | 3 | 4] : COASTAL_CANOPY_BY_KIND[kind as 5 | 6 | 7 | 8 | 9]) * scale
+      );
 
-      if (target.overlapsAnySolid(x, y, canopyRadius * 0.54)) continue;
+      if (target.overlapsWaterOrMud(x, y, trunkRadius + 48)) continue;
+      if (target.overlapsAnySolid(x, y, canopyRadius * 0.56)) continue;
 
       const rotation = Number((rng() * Math.PI * 2).toFixed(3));
-      const maxHp = COASTAL_HP_BY_KIND[kind];
+      const maxHp = isSnow
+        ? OAK_SNOW_HP_BY_KIND[kind as 0 | 1 | 2 | 3 | 4]
+        : COASTAL_HP_BY_KIND[kind as 5 | 6 | 7 | 8 | 9];
       const logDrops: 3 | 4 = rng() < 0.5 ? 3 : 4;
 
       const node: WorldTreeNode = {
@@ -169,7 +244,8 @@ export function populateArchipelagoOuterIslands(target: OuterIslandsPopulateTarg
         hp: maxHp,
         maxHp,
         logDrops,
-        destroyedAt: null
+        destroyedAt: null,
+        ...(isSnow ? { isSnow: true } : {})
       };
       target.trees.push(node);
       target.treesById.set(node.id, node);
@@ -178,21 +254,19 @@ export function populateArchipelagoOuterIslands(target: OuterIslandsPopulateTarg
       placedTrees++;
     }
 
-    // 3. Unified Berry Bushes (0..4) identical to the Center Mainland, evenly everywhere
-    const targetBushes = Math.max(110, Math.round(380 * areaScale));
+    // 3. Bushes (Snowy Blueberry & Snowy Bare Bushes on Snow islands; Unified 0..4 on Oak)
+    const targetBushes = Math.min(240, Math.max(85, Math.round(195 * areaScale)));
     let placedBushes = 0;
-    for (let attempt = 0; attempt < targetBushes * 8 && placedBushes < targetBushes; attempt++) {
-      const ang = rng() * Math.PI * 2;
-      const radFrac = Math.sqrt(rng()) * 0.95;
-      const x = Math.round(isl.cx + Math.cos(ang) * isl.rx * radFrac * 1.12);
-      const y = Math.round(isl.cy + Math.sin(ang) * isl.ry * radFrac * 1.12);
+    for (let attempt = 0; attempt < targetBushes * 7 && placedBushes < targetBushes; attempt++) {
+      const { x, y } = sampleIslandPt(isSnow ? isl.greenRatio - 0.015 : 0.94);
       const ratio = getNormalizedIslandRadialRatio(isl, x, y);
-      if (ratio > 0.95) continue;
+      if (ratio > (isSnow ? isl.greenRatio - 0.015 : 0.94)) continue;
 
-      const kind = Math.floor(rng() * 5) as BushKind;
+      const kind = (isSnow ? 3 : Math.floor(rng() * 5)) as BushKind; // kind 3 = Blueberry
       const radius = Math.round(33 + rng() * 14);
-      const spawnsFruit = rng() < 0.6;
+      const spawnsFruit = rng() < (isSnow ? 0.55 : 0.6);
       const stickDrops = (2 + Math.floor(rng() * 3)) as 2 | 3 | 4;
+      if (target.overlapsWaterOrMud(x, y, radius + 24)) continue;
       if (target.overlapsAnySolid(x, y, radius + 12)) continue;
 
       const rotation = Number((rng() * Math.PI * 2).toFixed(3));
@@ -209,7 +283,8 @@ export function populateArchipelagoOuterIslands(target: OuterIslandsPopulateTarg
         stickDrops,
         hp: 36,
         maxHp: 36,
-        destroyedAt: null
+        destroyedAt: null,
+        ...(isSnow ? { isSnow: true } : {})
       };
       target.bushes.push(node);
       target.bushesById.set(node.id, node);

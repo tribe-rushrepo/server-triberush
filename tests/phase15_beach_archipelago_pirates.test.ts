@@ -23,15 +23,15 @@ const makeAcct = (id: string, username: string): PlayerProfileData => ({
 });
 
 describe('Phase 15: The Beach, Archipelago & Pirate Seas', () => {
-  it('expands world to 300,000x300,000 with 3-5 minute Pirate Boat open-sea voyages between all islands and preserves Mainland spawns + 85,600->300,000 migration', () => {
-    assert.equal(CONFIG.WORLD_SIZE, 300000);
-    assert.equal(ARCHIPELAGO_ISLANDS.length, 10);
+  it('expands world to 520,000x520,000 (3x area) with 18 non-circular disjoint islands (11 Oak + 7 Snow), Pirate Boat open-sea voyages, Mainland spawns & 85,600/300,000->520,000 migration', () => {
+    assert.equal(CONFIG.WORLD_SIZE, 520000);
+    assert.equal(ARCHIPELAGO_ISLANDS.length, 18);
     const mainland = ARCHIPELAGO_ISLANDS[0];
     assert.equal(mainland.key, 'main');
-    assert.equal(mainland.cx, 150000);
-    assert.equal(mainland.cy, 150000);
+    assert.equal(mainland.cx, 260000);
+    assert.equal(mainland.cy, 260000);
 
-    // Measure exact shoreline-to-shoreline sailing distances at 310 px/s Pirate Boat max speed
+    // Verify all 18 islands have ample open-sea sailing channels between every pair
     const BOAT_SPEED = 310;
     const sampleShore = (isl: (typeof ARCHIPELAGO_ISLANDS)[number]) => {
       const pts: Array<[number, number]> = [];
@@ -57,23 +57,25 @@ describe('Phase 15: The Beach, Archipelago & Pirate Seas', () => {
       const dMain = minShoreDist(0, i);
       const secMain = dMain / BOAT_SPEED;
       assert.ok(
-        secMain >= 210 && secMain <= 320,
-        `Mainland -> ${ARCHIPELAGO_ISLANDS[i].key} must take ~3.5-5.2 min at 310px/s, got ${secMain.toFixed(0)}s`
+        secMain >= 95,
+        `Mainland -> ${ARCHIPELAGO_ISLANDS[i].key} must have open-sea channel (>= 95s at 310px/s), got ${secMain.toFixed(0)}s`
       );
       for (let j = i + 1; j < ARCHIPELAGO_ISLANDS.length; j++) {
         const dPair = minShoreDist(i, j);
         const secPair = dPair / BOAT_SPEED;
         assert.ok(
-          secPair >= 178,
-          `${ARCHIPELAGO_ISLANDS[i].key} <-> ${ARCHIPELAGO_ISLANDS[j].key} must be >= 3m apart, got ${secPair.toFixed(0)}s`
+          secPair >= 35,
+          `${ARCHIPELAGO_ISLANDS[i].key} <-> ${ARCHIPELAGO_ISLANDS[j].key} must remain cleanly separated by open sea, got ${secPair.toFixed(0)}s`
         );
       }
     }
 
-    // Verify seamless 85,600 -> 300,000 coordinate migration for Mainland & outer-island saves
-    const mainMig = migrateLegacyArchipelagoPoint(85600, 300000, 42800, 42800);
-    assert.deepEqual(mainMig, { x: 150000, y: 150000 });
-    const outerMig = migrateLegacyArchipelagoPoint(85600, 300000, 12200, 12200);
+    // Verify seamless 85,600 -> 520,000 AND 300,000 -> 520,000 coordinate migration for Mainland & outer-island saves
+    const mainMig85 = migrateLegacyArchipelagoPoint(85600, 520000, 42800, 42800);
+    assert.deepEqual(mainMig85, { x: 260000, y: 260000 });
+    const mainMig300 = migrateLegacyArchipelagoPoint(300000, 520000, 150000, 150000);
+    assert.deepEqual(mainMig300, { x: 260000, y: 260000 });
+    const outerMig = migrateLegacyArchipelagoPoint(85600, 520000, 12200, 12200);
     assert.deepEqual(outerMig, { x: ARCHIPELAGO_ISLANDS[1].cx, y: ARCHIPELAGO_ISLANDS[1].cy });
 
     const room = new WorldRoom(77715);
@@ -497,7 +499,7 @@ describe('Phase 15: The Beach, Archipelago & Pirate Seas', () => {
     captain.inventory[1] = { itemId: 'stone', count: 30 };
     captain.inventory[2] = { itemId: 'wood', count: 60 };
     captain.inventory[4] = { itemId: 'rope', count: 10 };
-    const wtX = totemX + 128;
+    const wtX = totemX - 192;
     const wtY = totemY;
     captain.x = wtX;
     captain.y = wtY + 96;

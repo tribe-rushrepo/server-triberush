@@ -233,6 +233,7 @@ describe('Phase 16: Pole Banner Outposts, Dense Island Flora, Unified Bushes & A
     ];
 
     for (let id = 1; id < ARCHIPELAGO_ISLANDS.length; id++) {
+      const isl = ARCHIPELAGO_ISLANDS[id];
       assert.ok(
         (treeCountByIsl.get(id) || 0) >= 160,
         `Outer island ${id} should be densely populated with trees, got ${treeCountByIsl.get(id)}`
@@ -240,7 +241,7 @@ describe('Phase 16: Pole Banner Outposts, Dense Island Flora, Unified Bushes & A
       assert.equal(
         treesByIsl.get(id)!.size,
         5,
-        `Outer island ${id} must contain all 5 island tree species (5..9)`
+        `Outer island ${id} must contain all 5 tree species`
       );
       assert.ok(
         (rockCountByIsl.get(id) || 0) >= 55,
@@ -249,19 +250,32 @@ describe('Phase 16: Pole Banner Outposts, Dense Island Flora, Unified Bushes & A
       assert.equal(
         rocksByIsl.get(id)!.size,
         3,
-        `Outer island ${id} must contain all 3 sculpted rock types (4..6)`
-      );
-      assert.equal(
-        bushesByIsl.get(id)!.size,
-        5,
-        `Outer island ${id} must contain all 5 unified bushes (0..4)`
+        `Outer island ${id} must contain all 3 sculpted rock types`
       );
       const presentAnimals = animalsByIsl.get(id)!;
-      for (const kind of expectedLandAndSeaAnimals) {
+      if (isl.biome === 'snow') {
         assert.ok(
-          presentAnimals.has(kind),
-          `Outer island ${id} (${ARCHIPELAGO_ISLANDS[id].name}) must spawn animal species '${kind}'`
+          bushesByIsl.get(id)!.has(3),
+          `Snow island ${id} must spawn snowy blueberry/bare bushes (kind 3)`
         );
+        for (const snowKind of ['polar_bear', 'snow_leopard', 'arctic_fox', 'penguin', 'arctic_rabbit', 'arctic_tern', 'wolverine', 'reindeer', 'walrus'] as const) {
+          assert.ok(
+            presentAnimals.has(snowKind),
+            `Snow island ${id} (${isl.name}) must spawn Snow Biome species '${snowKind}'`
+          );
+        }
+      } else {
+        assert.equal(
+          bushesByIsl.get(id)!.size,
+          5,
+          `Oak outer island ${id} must contain all 5 unified bushes (0..4)`
+        );
+        for (const kind of expectedLandAndSeaAnimals) {
+          assert.ok(
+            presentAnimals.has(kind),
+            `Oak outer island ${id} (${isl.name}) must spawn animal species '${kind}'`
+          );
+        }
       }
     }
   });

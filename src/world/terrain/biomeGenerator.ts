@@ -89,7 +89,8 @@ export function populateOakBiome(target: BiomeGeneratorTarget): void {
       outerRadius,
       innerRadius,
       rotation,
-      variant
+      variant,
+      lakeType: lakeId % 3 === 0 ? 'crocodile' : 'duck'
     };
     target.lakes.push(lake);
     const lakeWorldRx = outerRadius * ((276 * 2.32) / 640);
@@ -387,6 +388,7 @@ export function populateOakBiome(target: BiomeGeneratorTarget): void {
   if (isArchipelago) {
     populateArchipelagoOuterIslands({
       seed: target.seed,
+      lakes: target.lakes,
       trees: target.trees,
       rocks: target.rocks,
       bushes: target.bushes,
@@ -394,9 +396,11 @@ export function populateOakBiome(target: BiomeGeneratorTarget): void {
       rocksById: target.rocksById,
       bushesById: target.bushesById,
       addSolidCollider: (col) => target.addSolidCollider(col),
+      addSpeedZone: (zone) => target.addSpeedZone(zone),
       registerTreeBucket: (node, m) => target.registerTreeBucket(node, m),
       registerRockBucket: (node, m) => target.registerRockBucket(node, m),
       registerBushBucket: (node, m) => target.registerBushBucket(node, m),
+      overlapsWaterOrMud: (x, y, pad) => target.overlapsWaterOrMud(x, y, pad),
       overlapsAnySolid: (x, y, gap) => target.overlapsAnySolid(x, y, gap)
     });
   }
@@ -475,17 +479,23 @@ export function populateOakBiome(target: BiomeGeneratorTarget): void {
   if (isArchipelago) {
     for (let islIdx = 1; islIdx < ARCHIPELAGO_ISLANDS.length; islIdx++) {
       const isl = ARCHIPELAGO_ISLANDS[islIdx];
-      const areaScale = (isl.rx * isl.ry) / (9500 * 9500);
-      const targetIslGrass = Math.max(95, Math.round(340 * areaScale));
+      const areaScale = (isl.rx * isl.ry) / (11500 * 11500);
+      const targetIslGrass = Math.min(220, Math.max(75, Math.round(170 * areaScale)));
       const islMaxRatio = isl.greenRatio - 0.015;
+      const isSnowIsl = isl.biome === 'snow';
+      const cosR = Math.cos(isl.rotation || 0);
+      const sinR = Math.sin(isl.rotation || 0);
       let placedIslGrass = 0;
       for (let attempt = 0; attempt < targetIslGrass * 6 && placedIslGrass < targetIslGrass; attempt++) {
         const ang = grassRng() * Math.PI * 2;
         const radFrac = Math.sqrt(grassRng()) * islMaxRatio;
-        const x = Math.round(isl.cx + Math.cos(ang) * isl.rx * radFrac * 1.12);
-        const y = Math.round(isl.cy + Math.sin(ang) * isl.ry * radFrac * 1.12);
+        const lx = Math.cos(ang) * isl.rx * radFrac * 1.12;
+        const ly = Math.sin(ang) * isl.ry * radFrac * 1.12;
+        const x = Math.round(isl.cx + lx * cosR - ly * sinR);
+        const y = Math.round(isl.cy + lx * sinR + ly * cosR);
         if (getNormalizedIslandRadialRatio(isl, x, y) > islMaxRatio) continue;
         const radius = Math.round(24 + grassRng() * 8);
+        if (target.overlapsWaterOrMud(x, y, radius + 16)) continue;
         if (target.overlapsAnySolid(x, y, radius + 12)) continue;
         if (overlapsBushOrGrass(x, y, radius, 52)) continue;
         const rotation = Number((grassRng() * Math.PI * 2).toFixed(3));
@@ -502,7 +512,8 @@ export function populateOakBiome(target: BiomeGeneratorTarget): void {
           stickDrops: 1,
           hp: 20,
           maxHp: 20,
-          destroyedAt: null
+          destroyedAt: null,
+          ...(isSnowIsl ? { isSnow: true } : {})
         };
         target.bushes.push(node);
         target.bushesById.set(node.id, node);

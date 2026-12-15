@@ -373,7 +373,7 @@ export function placeBuildableEntityCore(
     }
     const placeX = snapTileCenter(rawX);
     const placeY = snapTileCenter(rawY);
-    if (Math.hypot(placeX - player.x, placeY - player.y) > placeCfg.maxDistance + 36) {
+    if (Math.hypot(placeX - player.x, placeY - player.y) > placeCfg.maxDistance + 48) {
       return { ok: false, error: 'Place chest closer to your marble.' };
     }
     const chestClaim = ctx.totemService.findCoveringTribeClaim(player.tribeId, placeX, placeY, 31, 31, tribeClaims);
