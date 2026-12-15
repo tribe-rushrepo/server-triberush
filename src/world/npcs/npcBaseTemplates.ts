@@ -34,6 +34,84 @@ interface NpcBaseTemplate {
 
 const G = CONFIG.BUILD_GRID_SIZE; // 64px
 
+/**
+ * Destroys all natural trees, stones/coal rocks, and bushes across an NPC Tribe's
+ * totem claim perimeter so structures, walls, huts, and patrols never clip through obstacles.
+ * Adds nodes to altered/pending sets and broadcasts HIT events so live & joining clients stay synced.
+ */
+function clearNpcCampObstacles(
+  ctx: WorldRoomContext,
+  centerX: number,
+  centerY: number,
+  now: number
+): void {
+  const clearHalf = (CONFIG.NPC_TRIBE_CLAIM_TILES * CONFIG.BUILD_GRID_SIZE) / 2 + 48;
+  const queryHalf = clearHalf + 96;
+  const step = 384; // Strictly < 512px collision cell size so zero bucket cells are skipped
+  const seenTrees = new Set<number>();
+  const seenRocks = new Set<number>();
+  const seenBushes = new Set<number>();
+
+  for (let qy = centerY - queryHalf; qy <= centerY + queryHalf + step * 0.5; qy += step) {
+    for (let qx = centerX - queryHalf; qx <= centerX + queryHalf + step * 0.5; qx += step) {
+      const trees = ctx.world.queryNearbyTrees(qx, qy);
+      for (let i = 0; i < trees.length; i++) {
+        const t = trees[i];
+        if (t.destroyedAt !== null || seenTrees.has(t.id)) continue;
+        seenTrees.add(t.id);
+        if (Math.abs(t.x - centerX) > clearHalf + t.trunkRadius || Math.abs(t.y - centerY) > clearHalf + t.trunkRadius) {
+          continue;
+        }
+        t.hp = 0;
+        t.destroyedAt = now;
+        ctx.world.alteredTreeIds.add(t.id);
+        ctx.pendingTreeRespawns.add(t);
+        ctx.world.removeSolidCollider('tree', t.id, t.x, t.y, t.trunkRadius);
+        ctx.emitRosterEvent({ type: 'TREE_HIT', id: t.id, hp: 0, maxHp: t.maxHp, destroyed: true });
+      }
+
+      const rocks = ctx.world.queryNearbyRocks(qx, qy);
+      for (let i = 0; i < rocks.length; i++) {
+        const r = rocks[i];
+        if (r.destroyedAt !== null || seenRocks.has(r.id)) continue;
+        seenRocks.add(r.id);
+        if (Math.abs(r.x - centerX) > clearHalf + r.radius || Math.abs(r.y - centerY) > clearHalf + r.radius) {
+          continue;
+        }
+        r.hp = 0;
+        r.destroyedAt = now;
+        ctx.world.alteredRockIds.add(r.id);
+        ctx.pendingRockRespawns.add(r);
+        ctx.world.removeSolidCollider('rock', r.id, r.x, r.y, r.radius);
+        ctx.emitRosterEvent({ type: 'ROCK_HIT', id: r.id, hp: 0, maxHp: r.maxHp, destroyed: true });
+      }
+
+      const bushes = ctx.world.queryNearbyBushes(qx, qy);
+      for (let i = 0; i < bushes.length; i++) {
+        const b = bushes[i];
+        if (b.destroyedAt !== null || seenBushes.has(b.id)) continue;
+        seenBushes.add(b.id);
+        if (Math.abs(b.x - centerX) > clearHalf + b.radius || Math.abs(b.y - centerY) > clearHalf + b.radius) {
+          continue;
+        }
+        b.hp = 0;
+        b.destroyedAt = now;
+        b.hasFruit = false;
+        ctx.world.alteredBushIds.add(b.id);
+        ctx.pendingBushRespawns.add(b);
+        ctx.emitRosterEvent({
+          type: 'BUSH_HIT',
+          id: b.id,
+          hp: 0,
+          maxHp: b.maxHp,
+          hasFruit: false,
+          destroyed: true
+        });
+      }
+    }
+  }
+}
+
 const TEMPLATES: Record<NpcClanId, NpcBaseTemplate> = {
   // 1. Timber Fang Palisade: Square wall perimeter + front gate, 3x3 Box Hut, corner Watchtower, Campfire, Chests
   fang: {
@@ -179,6 +257,9 @@ export function materializeNpcBase(
   const tribeId = `npc_tribe_${campId}`;
   const ownerId = `npc_owner_${campId}`;
   const spawnProtectedUntil = now + CONFIG.NPC_TRIBE_SPAWN_PROTECTION_MS;
+
+  // Clear all natural trees, stones/coal rocks, and bushes inside the NPC Tribe Totem perimeter
+  clearNpcCampObstacles(ctx, centerX, centerY, now);
 
   const camp: NpcTribeCamp = {
     id: campId,

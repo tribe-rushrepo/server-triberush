@@ -347,3 +347,65 @@ test('Phase 24: 10% Randomized Player Base Raid spawns 15-20 encircling raiders 
   room.npcTribeService.step(ctx, 0.05, now + 5000);
   assert.equal(firstRaider.aggroPlayerId, chief.id, 'Raider spotting a nearby defender must pivot aggro to player');
 });
+
+test('NPC Tribe totem spawn destroys all trees and stones inside camp perimeter and syncs hit events', () => {
+  const room = new WorldRoom(20262499);
+  const rosterEvents: Array<Record<string, unknown>> = [];
+  room.setCallbacks({
+    onBinarySnapshot: () => {},
+    onRosterEvent: (ev) => rosterEvents.push(ev)
+  });
+  const ctx = room.getRoomContext();
+
+  // Pick a live tree on the Mainland that has at least one nearby stone/rock within the camp clearing zone
+  const clearHalf = (CONFIG.NPC_TRIBE_CLAIM_TILES * CONFIG.BUILD_GRID_SIZE) / 2 + 48;
+  let targetX = CONFIG.SPAWN_CENTER + 3200;
+  let targetY = CONFIG.SPAWN_CENTER;
+  let foundPair = false;
+  for (const t of room.world.trees) {
+    if (t.destroyedAt !== null) continue;
+    const nearbyRock = room.world.rocks.find(
+      (r) => r.destroyedAt === null && Math.abs(r.x - t.x) <= clearHalf && Math.abs(r.y - t.y) <= clearHalf
+    );
+    if (nearbyRock) {
+      targetX = Math.round((t.x + nearbyRock.x) / 2);
+      targetY = Math.round((t.y + nearbyRock.y) / 2);
+      foundPair = true;
+      break;
+    }
+  }
+  assert.equal(foundPair, true, 'World must have a natural tree+rock cluster to test camp clearing');
+
+  const now = Date.now();
+  const camp = room.npcTribeService.spawnCampAt(ctx, 'iron', targetX, targetY, 0, 1, now);
+
+  // Every tree and stone within the NPC Totem clearing square MUST be destroyed!
+  let destroyedTreesInCamp = 0;
+  let destroyedRocksInCamp = 0;
+  for (const t of room.world.trees) {
+    if (Math.abs(t.x - camp.centerX) <= clearHalf && Math.abs(t.y - camp.centerY) <= clearHalf) {
+      assert.ok(t.destroyedAt !== null, `Tree ${t.id} inside NPC camp must be destroyed`);
+      assert.equal(t.hp, 0);
+      assert.equal(room.world.alteredTreeIds.has(t.id), true);
+      destroyedTreesInCamp++;
+    }
+  }
+  for (const r of room.world.rocks) {
+    if (Math.abs(r.x - camp.centerX) <= clearHalf && Math.abs(r.y - camp.centerY) <= clearHalf) {
+      assert.ok(r.destroyedAt !== null, `Rock ${r.id} inside NPC camp must be destroyed`);
+      assert.equal(r.hp, 0);
+      assert.equal(room.world.alteredRockIds.has(r.id), true);
+      destroyedRocksInCamp++;
+    }
+  }
+  assert.ok(destroyedTreesInCamp >= 1, 'Expected at least 1 tree cleared inside NPC camp');
+  assert.ok(destroyedRocksInCamp >= 1, 'Expected at least 1 stone rock cleared inside NPC camp');
+  assert.ok(
+    rosterEvents.some((e) => e.type === 'TREE_HIT' && e.destroyed === true),
+    'Must emit TREE_HIT destroyed event for cleared trees'
+  );
+  assert.ok(
+    rosterEvents.some((e) => e.type === 'ROCK_HIT' && e.destroyed === true),
+    'Must emit ROCK_HIT destroyed event for cleared stones'
+  );
+});
