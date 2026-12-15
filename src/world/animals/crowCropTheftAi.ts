@@ -6,7 +6,7 @@ import type {
   WorldPlacedStructure
 } from '../../models/types.js';
 import type { SeededWorld } from '../SeededWorld.js';
-import { isPointInsideEnclosedStructure } from '../handlers/BoxHutInteriorHelper.js';
+import { isPointInsideEnclosedStructure } from '../handlers/building/BoxHutInteriorHelper.js';
 import { isStrictLandGrassPoint } from '../terrain/islandArchipelago.js';
 import type { AnimalStepCallbacks } from './animalConfig.js';
 

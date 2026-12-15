@@ -5,7 +5,7 @@ import type {
 } from '../models/types.js';
 import { populateOakBiome } from './terrain/biomeGenerator.js';
 import { populateWorldMushrooms } from './terrain/mushroomWorldGen.js';
-import { buildBoxHutWallColliders } from './handlers/BoxHutInteriorHelper.js';
+import { buildBoxHutWallColliders } from './handlers/building/BoxHutInteriorHelper.js';
 import {
   ARCHIPELAGO_ISLANDS,
   MAINLAND_LEGACY_OFFSET,

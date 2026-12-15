@@ -1,5 +1,5 @@
 import { getItemNetId } from '../../data/items/index.js';
-import { PHASE28_ANIMAL_SPECIES } from './phase28AnimalCatalog.js';
+import { BIOME_WILDLIFE_SPECIES } from './biomeWildlifeCatalog.js';
 import {
   ANIMAL_KIND_TO_CODE,
   type ActiveWorldPlayer,
@@ -213,7 +213,7 @@ export const ANIMAL_SPECIES: Record<AnimalKind, AnimalSpeciesSpec> = {
     meatMax: 0,
     leatherChance: 0
   },
-  ...PHASE28_ANIMAL_SPECIES
+  ...BIOME_WILDLIFE_SPECIES
 };
 
 export interface AnimalCombatCallbacks {

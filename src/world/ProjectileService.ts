@@ -5,9 +5,9 @@ import {
   getClosedWallGateHalfExtents,
   getWallHalfExtents,
   segmentIntersectsAabb
-} from './handlers/StructureWallOcclusionHelper.js';
+} from './handlers/building/StructureWallOcclusionHelper.js';
 import type { WorldRoomContext } from './handlers/roomContext.js';
-import { getEffectiveStructureTiles } from './handlers/BenchAndFloorHandler.js';
+import { getEffectiveStructureTiles } from './handlers/building/BenchAndFloorHandler.js';
 
 export interface ActiveArrowProjectile {
   id: number;

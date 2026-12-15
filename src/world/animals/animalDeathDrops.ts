@@ -1,7 +1,7 @@
 import { CONFIG } from '../../config/index.js';
 import type { ActiveWorldPlayer, WorldAnimalEntity } from '../../models/types.js';
 import { ANIMAL_SPECIES, type AnimalCombatCallbacks } from './animalConfig.js';
-import { isPhase28Species, spawnPhase28BonusDrops } from './phase28AnimalCatalog.js';
+import { isBiomeWildlifeSpecies, spawnBiomeWildlifeBonusDrops } from './biomeWildlifeCatalog.js';
 
 export function handleAnimalKillDrops(params: {
   animal: WorldAnimalEntity;
@@ -53,8 +53,8 @@ export function handleAnimalKillDrops(params: {
     callbacks.onSpawnDrop('feather', 2 + Math.floor(Math.random() * 3), animal.x, animal.y);
   }
 
-  if (isPhase28Species(animal.kind)) {
-    spawnPhase28BonusDrops(animal, callbacks, leatherRollOverride);
+  if (isBiomeWildlifeSpecies(animal.kind)) {
+    spawnBiomeWildlifeBonusDrops(animal, callbacks, leatherRollOverride);
     if (animal.kind === 'ant_mound') {
       onSpawnAntSwarm?.(animal, attacker, now);
     }

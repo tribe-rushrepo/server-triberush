@@ -4,8 +4,8 @@ import {
   findOccludingWallOrClosedGate,
   getClosedWallGateHalfExtents,
   getWallHalfExtents
-} from '../handlers/StructureWallOcclusionHelper.js';
-import { startBrokenTotemCollapseCore } from '../handlers/TotemLifecycleHandler.js';
+} from '../handlers/building/StructureWallOcclusionHelper.js';
+import { startBrokenTotemCollapseCore } from '../handlers/building/TotemLifecycleHandler.js';
 import type { WorldRoomContext } from '../handlers/roomContext.js';
 import {
   BINARY_PACKET_NPC_SNAPSHOT,

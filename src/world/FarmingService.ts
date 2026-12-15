@@ -10,7 +10,7 @@ import {
   handleComposterConvertCore,
   handleToggleWallGateCore,
   handleWindmillActionCore
-} from './handlers/FarmingStationsHandler.js';
+} from './handlers/farming/FarmingStationsHandler.js';
 import {
   computeCropStageFromDays,
   getCropGrowthDays,
@@ -20,7 +20,7 @@ import {
   isNearNaturalWater,
   isWaterSourceAtPoint,
   runStardewDawnRollover
-} from './handlers/FarmingGrowthHelper.js';
+} from './handlers/farming/FarmingGrowthHelper.js';
 import { snapTileCenter, type WorldRoomContext } from './handlers/roomContext.js';
 import { isStrictLandGrassPoint } from './terrain/islandArchipelago.js';
 

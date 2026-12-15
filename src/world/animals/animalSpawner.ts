@@ -13,7 +13,7 @@ import {
   DUCK_SPAWN_RATE,
   PIG_SPAWN_RATE
 } from './animalConfig.js';
-import { spawnPhase28WildlifeEntities } from './phase28Spawner.js';
+import { spawnBiomeWildlifeEntities } from './biomeWildlifeSpawner.js';
 
 export type CreateAnimalFn = (
   kind: AnimalKind,
@@ -393,5 +393,5 @@ export function spawnInitialWildlifeEntities(
   }
 
   // 6. PHASE 28: 10 Snow Biome Species + 10 Server-Authoritative Oak Biome New Species
-  spawnPhase28WildlifeEntities(world, createAnimal);
+  spawnBiomeWildlifeEntities(world, createAnimal);
 }

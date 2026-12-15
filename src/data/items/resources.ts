@@ -194,3 +194,96 @@ export const RESOURCE_ITEMS: readonly Omit<ItemDefinition, 'netId'>[] = [
     handStyle: 'held_item'
   }
 ];
+
+export const WILDLIFE_RESOURCE_ITEMS: readonly Omit<ItemDefinition, 'netId'>[] = [
+  {
+    id: 'arctic_fur',
+    name: 'Arctic Fur',
+    category: 'Resources',
+    maxStack: 32,
+    iconKey: 'arctic_fur',
+    handStyle: 'held_item'
+  },
+  {
+    id: 'crocodile_hide',
+    name: 'Crocodile Hide',
+    category: 'Resources',
+    maxStack: 32,
+    iconKey: 'crocodile_hide',
+    handStyle: 'held_item'
+  },
+  {
+    id: 'antler',
+    name: 'Branching Antler',
+    category: 'Resources',
+    maxStack: 16,
+    iconKey: 'antler',
+    handStyle: 'held_item'
+  },
+  {
+    id: 'walrus_tusk',
+    name: 'Walrus Tusk',
+    category: 'Resources',
+    maxStack: 16,
+    iconKey: 'walrus_tusk',
+    handStyle: 'held_item'
+  },
+  {
+    id: 'blubber',
+    name: 'Arctic Blubber',
+    category: 'Resources',
+    maxStack: 32,
+    iconKey: 'blubber',
+    handStyle: 'held_item'
+  },
+  {
+    id: 'venom_sac',
+    name: 'Cobra Venom Sac',
+    category: 'Resources',
+    maxStack: 16,
+    iconKey: 'venom_sac',
+    handStyle: 'held_item'
+  },
+  {
+    id: 'peacock_plume',
+    name: 'Peacock Plume',
+    category: 'Resources',
+    maxStack: 32,
+    iconKey: 'peacock_plume',
+    handStyle: 'held_item'
+  },
+  {
+    id: 'panther_fang',
+    name: 'Panther Fang',
+    category: 'Resources',
+    maxStack: 16,
+    iconKey: 'panther_fang',
+    handStyle: 'held_item'
+  },
+  {
+    id: 'leather_from_fur',
+    name: 'Cured Pelt Leather',
+    category: 'Resources',
+    maxStack: 32,
+    iconKey: 'leather',
+    handStyle: 'held_item',
+    recipe: {
+      costs: [{ itemId: 'arctic_fur', count: 1 }],
+      outputCount: 2,
+      station: 'hand'
+    }
+  },
+  {
+    id: 'leather_from_croc',
+    name: 'Armored Croc Leather',
+    category: 'Resources',
+    maxStack: 32,
+    iconKey: 'crocodile_hide',
+    handStyle: 'held_item',
+    recipe: {
+      costs: [{ itemId: 'crocodile_hide', count: 1 }],
+      outputCount: 4,
+      station: 'hand'
+    }
+  }
+];

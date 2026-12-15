@@ -6,7 +6,7 @@ import { tribeRushAuthService } from '../services/AuthService.js';
 import { playerSaveService } from '../services/PlayerSaveService.js';
 import { worldPersistenceService } from '../services/WorldPersistenceService.js';
 import { WorldRoom } from '../world/WorldRoom.js';
-import { decodeBinarySnapshotToJson } from '../world/handlers/SnapshotHandler.js';
+import { decodeBinarySnapshotToJson } from '../world/handlers/player/SnapshotHandler.js';
 import { dispatchClientMessage } from './messageRouter.js';
 import { packetRateGuard } from './packetRateGuard.js';
 import { ClientMessageSchema } from './schemas.js';

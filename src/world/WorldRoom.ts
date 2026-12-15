@@ -14,52 +14,52 @@ import { PirateBoatService } from './PirateBoatService.js';
 import { ProjectileService } from './ProjectileService.js';
 import { SeashellService } from './SeashellService.js';
 import { NpcTribeService } from './npcs/NpcTribeService.js';
-import { clearBowStateForPlayer, handleBowActionCore } from './handlers/BowAndQuiverHandler.js';
-import { handleEquipCosmeticCore, handleUnequipCosmeticCore } from './handlers/CosmeticSlotHandler.js';
+import { clearBowStateForPlayer, handleBowActionCore } from './handlers/combat/BowAndQuiverHandler.js';
+import { handleEquipCosmeticCore, handleUnequipCosmeticCore } from './handlers/player/CosmeticSlotHandler.js';
 import { SeededWorld } from './SeededWorld.js';
 import { SpatialGrid } from './SpatialGrid.js';
 import { SurvivalService } from './SurvivalService.js';
 import { TotemService } from './TotemService.js';
 import { TribeManager } from './TribeManager.js';
-import { handleLoadBlueprintBuildCore, handleSaveBlueprintBuildCore } from './handlers/BlueprintBaseHandler.js';
+import { handleLoadBlueprintBuildCore, handleSaveBlueprintBuildCore } from './handlers/building/BlueprintBaseHandler.js';
 import {
   handleBlueprintMoveEntityCore, handleBlueprintPlaceBuildCore,
   handleBlueprintRemoveEntityCore, handleBlueprintRotateEntityCore
-} from './handlers/BlueprintEditHandler.js';
-import { handleUseOrPlaceItemCore } from './handlers/BuildingHandler.js';
-import { handleRespawnCore, handleSwingCore } from './handlers/CombatSwingHandler.js';
-import { handleToggleAdminPolearmCore } from './handlers/AdminPolearmHandler.js';
-import { handleAdminSlashCommandCore, type ForceDisconnectPlayerFn } from './handlers/AdminCommandHandler.js';
+} from './handlers/building/BlueprintEditHandler.js';
+import { handleUseOrPlaceItemCore } from './handlers/building/BuildingHandler.js';
+import { handleRespawnCore, handleSwingCore } from './handlers/combat/CombatSwingHandler.js';
+import { handleToggleAdminPolearmCore } from './handlers/admin/AdminPolearmHandler.js';
+import { handleAdminSlashCommandCore, type ForceDisconnectPlayerFn } from './handlers/admin/AdminCommandHandler.js';
 import type { TribeRushAuthService } from '../services/AuthService.js';
 import {
   addItemToSlotsCore, countPlayerItemCore, deductPlayerItemCore, handleCraftItemCore,
   handleDropHeldItemCore, handleEquipHeldItemCore, handleMoveSlotCore, handleOpenChestCore,
   handlePickupOrHarvestCore, handleSetChestSignCore, spawnGroundDropCore
-} from './handlers/InventoryHandler.js';
-import { joinPlayerCore, removePlayerCore, stepPlayersAndWorldCore, type LifecycleHooks } from './handlers/PlayerLifecycleHandler.js';
+} from './handlers/player/InventoryHandler.js';
+import { joinPlayerCore, removePlayerCore, stepPlayersAndWorldCore, type LifecycleHooks } from './handlers/player/PlayerLifecycleHandler.js';
 import {
   buildAllPlayersMeta, buildDynamicWorldStateSnapshot, buildLeaderboardEntries,
   checkpointDirtyPlayerInventories, collectSafePlayerInventorySnapshots,
   encodePlayerBinarySnapshot, sendPlayerInventorySync, sendPlayerVitalsSync
-} from './handlers/SnapshotHandler.js';
+} from './handlers/player/SnapshotHandler.js';
 import {
   handleRemoveTotemCore, handleSetHutHomeCore, handleUpgradeTotemCore,
   purgeUnpackedBuildsForTribeCore, purgeUnpackedSoloBuildsForOwnerCore,
   registerStructureCollidersCore, removeStructureEntityCore, removeTotemFromWorldCore,
   stripSpareTribeTotemItemsCore, sweepExpiredOfflineBasesCore
-} from './handlers/TotemHutHandler.js';
+} from './handlers/building/TotemHutHandler.js';
 import {
   getBlueprintSummaryForPlayerCore, handleBlueprintRetrieveBoatCore,
   stepDormantTotemsAndCollapseZonesCore, syncBoatBlueprintForOwner, syncStandingBaseAutosaveCore
-} from './handlers/TotemLifecycleHandler.js';
-import { handleCookMeatCore, handleFeedStructureCore } from './handlers/StructureFuelCookHandler.js';
-import { handleSitBenchCore } from './handlers/BenchAndFloorHandler.js';
+} from './handlers/building/TotemLifecycleHandler.js';
+import { handleCookMeatCore, handleFeedStructureCore } from './handlers/building/StructureFuelCookHandler.js';
+import { handleSitBenchCore } from './handlers/building/BenchAndFloorHandler.js';
 import {
   handleChatMessageCore, handleCreateTribeCore, handleDisbandTribeCore, handleJoinTribeCore,
   handleKickTribeMemberCore, handleLeaveTribeCore, handleRenameTribeCore, handleRespondTribeLeaveCore,
   handleRespondTribeRequestCore, handleSetTribeBuildPermissionCore, handleSetTribeMemberRolesCore,
   handleSetTribeVisibilityCore
-} from './handlers/TribeChatHandler.js';
+} from './handlers/player/TribeChatHandler.js';
 import { BINARY_PACKET_SNAPSHOT, SNAPSHOT_HEADER_BYTES, SNAPSHOT_PLAYER_STRIDE, SNAPSHOT_TRAILER_BYTES, type WorldRoomContext } from './handlers/roomContext.js';
 import { SessionResumeCache } from './handlers/sessionResumeCache.js';
 

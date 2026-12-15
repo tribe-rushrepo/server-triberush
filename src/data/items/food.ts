@@ -264,6 +264,54 @@ export const FOOD_ITEMS: readonly Omit<ItemDefinition, 'netId'>[] = [
   }
 ];
 
+export const WILDLIFE_FOOD_ITEMS: readonly Omit<ItemDefinition, 'netId'>[] = [
+  {
+    id: 'raw_rabbit',
+    name: 'Raw Rabbit',
+    category: 'Food',
+    maxStack: 32,
+    iconKey: 'raw_rabbit',
+    handStyle: 'held_item',
+    food: { healAmount: 3, hungerAmount: 6 }
+  },
+  {
+    id: 'cooked_rabbit',
+    name: 'Roasted Rabbit',
+    category: 'Food',
+    maxStack: 32,
+    iconKey: 'cooked_rabbit',
+    handStyle: 'held_item',
+    food: { healAmount: 14, hungerAmount: 28 }
+  },
+  {
+    id: 'raw_venison',
+    name: 'Raw Venison',
+    category: 'Food',
+    maxStack: 32,
+    iconKey: 'raw_venison',
+    handStyle: 'held_item',
+    food: { healAmount: 4, hungerAmount: 9 }
+  },
+  {
+    id: 'cooked_venison',
+    name: 'Seared Venison',
+    category: 'Food',
+    maxStack: 32,
+    iconKey: 'cooked_venison',
+    handStyle: 'held_item',
+    food: { healAmount: 18, hungerAmount: 38 }
+  },
+  {
+    id: 'ant_nectar',
+    name: 'Ant Nectar',
+    category: 'Food',
+    maxStack: 32,
+    iconKey: 'ant_nectar',
+    handStyle: 'held_item',
+    food: { healAmount: 6, hungerAmount: 12 }
+  }
+];
+
 export const RAW_TO_COOKED_MEAT: Readonly<Record<string, string>> = {
   raw_pork: 'cooked_pork',
   raw_beef: 'cooked_beef',

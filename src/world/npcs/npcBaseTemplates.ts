@@ -11,9 +11,9 @@ import type {
   WorldPlacedTotem,
   WorldPlacedWall
 } from '../../models/types.js';
-import { floorTileKey } from '../handlers/BenchAndFloorHandler.js';
-import { getStructurePlacementSpec } from '../handlers/StructurePlacementMeta.js';
-import { getWallHalfExtents } from '../handlers/StructureWallOcclusionHelper.js';
+import { floorTileKey } from '../handlers/building/BenchAndFloorHandler.js';
+import { getStructurePlacementSpec } from '../handlers/building/StructurePlacementMeta.js';
+import { getWallHalfExtents } from '../handlers/building/StructureWallOcclusionHelper.js';
 import { snapGridLine, snapTileCenter, type WorldRoomContext } from '../handlers/roomContext.js';
 import { NPC_CLAN_SPECS, type NpcClanId, type NpcTribeCamp } from './npcTribeTypes.js';
 

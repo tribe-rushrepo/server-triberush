@@ -5,25 +5,25 @@ import { tribeRushAuthService } from '../services/AuthService.js';
 import { decodeCompactInventory, playerSaveService } from '../services/PlayerSaveService.js';
 import { worldPersistenceService } from '../services/WorldPersistenceService.js';
 import type { WorldRoom } from '../world/WorldRoom.js';
-import { isSlashCommandText, type ForceDisconnectPlayerFn } from '../world/handlers/AdminCommandHandler.js';
+import { isSlashCommandText, type ForceDisconnectPlayerFn } from '../world/handlers/admin/AdminCommandHandler.js';
 import {
   LIMITLESS_GRANT_KEY,
   handleLimitlessBlueSteerCore,
   handleLimitlessCastAsync,
   handleLimitlessRedFlashAsync,
   handleToggleLimitlessAsync
-} from '../world/handlers/AdminLimitlessHandler.js';
+} from '../world/handlers/admin/AdminLimitlessHandler.js';
 import {
   KITSUNE_MASK_GRANT_KEY,
   getUnlockedAdminCosmetics,
   isAdminOnlyCosmeticItem
-} from '../world/handlers/CosmeticSlotHandler.js';
+} from '../world/handlers/player/CosmeticSlotHandler.js';
 import {
   BARRETT_M82_GRANT_KEY,
   handleBarrettFireAsync,
   handleBarrettReloadAsync
-} from '../world/handlers/AdminBarrettHandler.js';
-import { handleGrabStruggleCore } from '../world/handlers/Phase28CombatHandler.js';
+} from '../world/handlers/admin/AdminBarrettHandler.js';
+import { handleGrabStruggleCore } from '../world/handlers/combat/WildlifeStatusHandler.js';
 import { packetRateGuard } from './packetRateGuard.js';
 import type { ClientMessage } from './schemas.js';
 

@@ -19,9 +19,9 @@ import {
 import { isBeachWildlifeSpecies, stepBeachWildlifeEntity } from './animals/beachWildlifeAi.js';
 import { stepPredatorOrBirdEntity } from './animals/predatorAndBirdAi.js';
 import { handleAnimalKillDrops } from './animals/animalDeathDrops.js';
-import { isPhase28Species } from './animals/phase28AnimalCatalog.js';
-import { stepPhase28WildlifeEntity } from './animals/phase28Ai.js';
-import { applyLimitlessInfinityToAnimalStep } from './handlers/AdminLimitlessInfinityHelper.js';
+import { isBiomeWildlifeSpecies } from './animals/biomeWildlifeCatalog.js';
+import { stepBiomeWildlifeEntity } from './animals/biomeWildlifeAi.js';
+import { applyLimitlessInfinityToAnimalStep } from './handlers/admin/AdminLimitlessInfinityHelper.js';
 import { spawnInitialWildlifeEntities } from './animals/animalSpawner.js';
 import { classifyArchipelagoPoint, isStrictLandGrassPoint } from './terrain/islandArchipelago.js';
 
@@ -328,7 +328,7 @@ export class AnimalService {
         continue;
       }
 
-      const isPhase13Species =
+      const isPredatorOrBirdSpecies =
         a.kind === 'wolf' || a.kind === 'lion' || a.kind === 'sparrow' || a.kind === 'crow';
 
       if (a.kind === 'wolf' || a.kind === 'lion' || a.kind === 'panther') {
@@ -395,7 +395,7 @@ export class AnimalService {
         continue;
       }
 
-      if (isPhase13Species) {
+      if (isPredatorOrBirdSpecies) {
         const moved = stepPredatorOrBirdEntity({
           world: this.world, animal: a, dt, now, dayPhase, activePlayers,
           playersById: stepCtx?.playersById, groundDrops: stepCtx?.groundDrops, claimedDropIds,
@@ -408,8 +408,8 @@ export class AnimalService {
         continue;
       }
 
-      if (isPhase28Species(a.kind)) {
-        const moved = stepPhase28WildlifeEntity({
+      if (isBiomeWildlifeSpecies(a.kind)) {
+        const moved = stepBiomeWildlifeEntity({
           world: this.world, animal: a, allAnimals: this.animals, animalsById: this.animalsById,
           dt, now, dayPhase, activePlayers, playersById: stepCtx?.playersById,
           groundDrops: stepCtx?.groundDrops, callbacks: stepCtx?.callbacks,

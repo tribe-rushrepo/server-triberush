@@ -1,6 +1,6 @@
 import { CONFIG } from '../config/index.js';
 import type { ActiveWorldPlayer } from '../models/types.js';
-import { computeBowMovementMultiplier } from './handlers/BowAndQuiverHandler.js';
+import { computeBowMovementMultiplier } from './handlers/combat/BowAndQuiverHandler.js';
 
 export interface SurvivalDamageEvent {
   player: ActiveWorldPlayer;

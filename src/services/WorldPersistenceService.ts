@@ -6,7 +6,7 @@ import type {
   WallOrientation, WorldFloorTile, WorldGroundDrop, WorldPirateBoat, WorldPlacedChest, WorldPlacedStructure,
   WorldPlacedTorch, WorldPlacedTotem, WorldPlacedWall
 } from '../models/types.js';
-import { hydrateFloorTilesCore } from '../world/handlers/BenchAndFloorHandler.js';
+import { hydrateFloorTilesCore } from '../world/handlers/building/BenchAndFloorHandler.js';
 import { playerSaveService } from './PlayerSaveService.js';
 import { migrateLegacyArchipelagoPoint } from '../world/terrain/islandArchipelago.js';
 import type { PersistedTribeRecord } from '../world/TribeManager.js';
@@ -18,7 +18,7 @@ export interface PersistedChestRecord {
   items: Array<[number, ItemId, number]>; createdAt: number;
 }
 
-import { getStructurePlacementSpec, isMultiTileStructureKind } from '../world/handlers/StructurePlacementMeta.js';
+import { getStructurePlacementSpec, isMultiTileStructureKind } from '../world/handlers/building/StructurePlacementMeta.js';
 import type { WorldFarmlandTile } from '../models/types.js';
 
 export interface PersistedWorldStateJson {

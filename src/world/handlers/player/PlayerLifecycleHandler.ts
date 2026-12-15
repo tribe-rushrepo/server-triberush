@@ -1,0 +1,699 @@
+import { CONFIG } from '../../../config/index.js';
+import { getItemDef, isBlueprintOnlyPlaceable } from '../../../data/items/index.js';
+import {
+  MARBLE_PALETTE_ORDER,
+  type ActiveWorldPlayer,
+  type InventorySlotItem,
+  type PlayerProfileData
+} from '../../../models/types.js';
+import {
+  encodeCompactInventory,
+  type CompactInventorySave,
+  type SavedPlayerWorldState
+} from '../../../services/PlayerSaveService.js';
+import { canSeagullStealItem } from '../../animals/beachWildlifeAi.js';
+import { resolvePlayerOutOfBoats } from '../../pirateBoatCollision.js';
+import { migrateLegacyArchipelagoPoint } from '../../terrain/islandArchipelago.js';
+import {
+  applyLimitlessInfinityMovement,
+  clearLimitlessStateForPlayer,
+  stepAdminLimitlessWorldCore
+} from '../admin/AdminLimitlessHandler.js';
+import { isPlayerProtectedByInfinity } from '../admin/LimitlessDestructionHelper.js';
+import { clearSeatedBenchForPlayer, stepSeatedBenchPlayer } from '../building/BenchAndFloorHandler.js';
+import { buildWildlifeStatusCallbacks, stepPlayerVenomAndGrabCore } from '../combat/WildlifeStatusHandler.js';
+import { stripUnauthorizedBarrettFromInventory } from '../admin/AdminBarrettHandler.js';
+import { sanitizeRestoredMaskForPlayer } from './CosmeticSlotHandler.js';
+import {
+  broadcastTribePositionsSync,
+  broadcastWatchtowerRadars,
+  buildSavedPlayerWorldState,
+  stepResourceRegrowthAndDrops
+} from './SnapshotHandler.js';
+import { checkPlayerShelterCore, hasUnpackedSoloBuildsCore } from '../building/TotemHutHandler.js';
+import {
+  stepDormantTotemsAndCollapseZonesCore,
+  syncStandingBaseAutosaveCore
+} from '../building/TotemLifecycleHandler.js';
+import type { WorldRoomContext } from '../roomContext.js';
+import type { SessionResumeCache } from '../sessionResumeCache.js';
+
+export interface LifecycleHooks {
+  allocateShortId: () => number;
+  getEmptySince: () => number | null;
+  setEmptySince: (ts: number | null) => void;
+  resetWorldToDayOne: () => void;
+  persistPlayerInventory: (
+    ownerId: string,
+    compact: CompactInventorySave | null,
+    playerState?: SavedPlayerWorldState | null
+  ) => void;
+  markSoloOwnerDisconnected: (ownerId: string, now: number) => void;
+  clearSoloOwnerDisconnected: (ownerId: string) => void;
+  hasGraceProtectedSoloBuilds: (now: number) => boolean;
+  sessionResumeCache: SessionResumeCache;
+}
+
+const activePlayersScratch: ActiveWorldPlayer[] = [];
+
+export function joinPlayerCore(
+  ctx: WorldRoomContext,
+  hooks: LifecycleHooks,
+  profile: PlayerProfileData,
+  preferredColorIndex?: number,
+  restoredInventory?: {
+    hasBackpack: boolean;
+    unlockedSlots: number;
+    inventory: Array<InventorySlotItem | null>;
+    hasQuiver?: boolean;
+    quiverSlots?: [InventorySlotItem | null, InventorySlotItem | null];
+    equippedMaskId?: string | null;
+  } | null,
+  restoredPlayerState?: SavedPlayerWorldState | null
+): { ok: boolean; player?: ActiveWorldPlayer; error?: string } {
+  const existing = ctx.playersById.get(profile.id);
+  if (existing) {
+    existing.isAdmin = Boolean(profile.isAdmin);
+    existing.canUseAdminCmds = Boolean(profile.canUseAdminCmds);
+    existing.hasFrostPolearm = Boolean(profile.hasFrostPolearm);
+    existing.hasLimitless = Boolean(profile.isAdmin && profile.hasLimitless);
+    existing.hasAdminKitsuneMask = Boolean(profile.isAdmin && profile.hasAdminKitsuneMask);
+    existing.hasAdminBarrettM82 = Boolean(profile.isAdmin && profile.hasAdminBarrettM82);
+    existing.equippedMaskId = sanitizeRestoredMaskForPlayer(existing.equippedMaskId, existing.isAdmin, Boolean(existing.hasAdminKitsuneMask));
+    stripUnauthorizedBarrettFromInventory(existing);
+    hooks.setEmptySince(null);
+    hooks.clearSoloOwnerDisconnected(profile.id);
+    return { ok: true, player: existing };
+  }
+  if (ctx.playersById.size >= CONFIG.MAX_PLAYERS) {
+    return {
+      ok: false,
+      error: `${CONFIG.REGION_NAME} region is full (${CONFIG.MAX_PLAYERS}/${CONFIG.MAX_PLAYERS}). Please select another region.`
+    };
+  }
+
+  const now = Date.now();
+  const emptySince = hooks.getEmptySince();
+  let hasActiveDormantTotem = false;
+  for (const t of ctx.placedTotems.values()) {
+    if (t.dormantExpiresAt && now < t.dormantExpiresAt) {
+      hasActiveDormantTotem = true;
+      break;
+    }
+  }
+  if (
+    ctx.playersById.size === 0 &&
+    emptySince !== null &&
+    now - emptySince >= CONFIG.EMPTY_RESET_GRACE_MS &&
+    !hasActiveDormantTotem &&
+    !ctx.tribeManager.hasGraceProtectedOfflineTribes(now, CONFIG.DORMANT_TOTEM_DURATION_MS) &&
+    !hooks.hasGraceProtectedSoloBuilds(now)
+  ) {
+    hooks.resetWorldToDayOne();
+  }
+  hooks.setEmptySince(null);
+  hooks.clearSoloOwnerDisconnected(profile.id);
+
+  const resumed = hooks.sessionResumeCache.consume(profile.id, now);
+  const persisted =
+    !resumed && restoredPlayerState && restoredPlayerState.worldSeed === ctx.world.seed
+      ? restoredPlayerState
+      : null;
+  if (persisted && ctx.world.size >= 50000) {
+    const inferredSize =
+      persisted.worldSize ?? (persisted.archipelagoMigrated ? 85600 : 25600);
+    if (inferredSize !== ctx.world.size) {
+      const migrated = migrateLegacyArchipelagoPoint(
+        inferredSize,
+        ctx.world.size,
+        persisted.x,
+        persisted.y
+      );
+      persisted.x = migrated.x;
+      persisted.y = migrated.y;
+      persisted.worldSize = ctx.world.size;
+      persisted.archipelagoMigrated = true;
+    }
+  }
+  const stateSource = resumed || persisted;
+
+  const shortId = hooks.allocateShortId();
+  const colorIndex =
+    typeof preferredColorIndex === 'number' &&
+    preferredColorIndex >= 0 &&
+    preferredColorIndex < MARBLE_PALETTE_ORDER.length
+      ? preferredColorIndex
+      : (shortId - 1) % MARBLE_PALETTE_ORDER.length;
+  const color = MARBLE_PALETTE_ORDER[colorIndex];
+
+  const spawn = stateSource
+    ? ctx.world.resolvePlayerPosition(stateSource.x, stateSource.y, CONFIG.PLAYER_RADIUS)
+    : ctx.world.getRandomSafeSpawnPosition(Array.from(ctx.playersById.values()), null);
+
+  const title =
+    profile.earnedTitle?.toUpperCase() === 'AEON'
+      ? 'AEON'
+      : profile.isAdmin
+        ? 'dev'
+        : null;
+
+  const candidateHutId = stateSource ? stateSource.homeHutId : null;
+  const candidateStructKind = candidateHutId !== null ? ctx.placedStructures.get(candidateHutId)?.kind : undefined;
+  const restoredHomeHutId =
+    candidateHutId !== null &&
+    (resumed !== null || candidateStructKind === 'hut' || candidateStructKind === 'hut_box' || candidateStructKind === 'townhall')
+      ? candidateHutId
+      : null;
+
+  const player: ActiveWorldPlayer = {
+    id: profile.id,
+    shortId,
+    username: profile.username,
+    elo: profile.elo,
+    title,
+    isAdmin: profile.isAdmin,
+    hasFrostPolearm: Boolean(profile.hasFrostPolearm),
+    canUseAdminCmds: Boolean(profile.canUseAdminCmds),
+    hasLimitless: Boolean(profile.hasLimitless),
+    hasAdminKitsuneMask: Boolean(profile.isAdmin && profile.hasAdminKitsuneMask),
+    hasAdminBarrettM82: Boolean(profile.isAdmin && profile.hasAdminBarrettM82),
+    equippedMaskId: sanitizeRestoredMaskForPlayer(restoredInventory?.equippedMaskId, Boolean(profile.isAdmin), Boolean(profile.isAdmin && profile.hasAdminKitsuneMask)),
+    limitlessActive: false,
+    infinityActive: false,
+    polearmStanceActive: false,
+    polearmComboStage: 0,
+    polearmLastAttackEndAt: 0,
+    colorIndex,
+    color,
+    x: spawn.x,
+    y: spawn.y,
+    vx: 0,
+    vy: 0,
+    kbVx: 0,
+    kbVy: 0,
+    moveX: 0,
+    moveY: 0,
+    isSprinting: false,
+    isExhausted: false,
+    lastSprintAt: 0,
+    angle: 0,
+    activeSlot: stateSource ? Math.max(0, Math.min(7, stateSource.activeSlot)) : 0,
+    unlockedSlots: restoredInventory
+      ? restoredInventory.unlockedSlots
+      : CONFIG.INVENTORY_UNLOCKED_SLOTS,
+    hasBackpack: restoredInventory ? restoredInventory.hasBackpack : false,
+    hasQuiver: Boolean(restoredInventory?.hasQuiver),
+    quiverSlots: restoredInventory?.quiverSlots ? [restoredInventory.quiverSlots[0] ? { ...restoredInventory.quiverSlots[0] } : null, restoredInventory.quiverSlots[1] ? { ...restoredInventory.quiverSlots[1] } : null] : [null, null],
+    inventory: restoredInventory
+      ? Array.from({ length: CONFIG.INVENTORY_TOTAL_SLOTS }, (_, idx) => {
+          const slot = restoredInventory.inventory[idx];
+          return slot ? { itemId: slot.itemId, count: slot.count } : null;
+        })
+      : Array(CONFIG.INVENTORY_TOTAL_SLOTS).fill(null),
+    hp: stateSource
+      ? Math.max(1, Math.min(CONFIG.PLAYER_MAX_HP, stateSource.hp))
+      : CONFIG.PLAYER_MAX_HP,
+    maxHp: CONFIG.PLAYER_MAX_HP,
+    stamina: stateSource
+      ? Math.max(0, Math.min(CONFIG.PLAYER_MAX_STAMINA, stateSource.stamina))
+      : CONFIG.PLAYER_MAX_STAMINA,
+    maxStamina: CONFIG.PLAYER_MAX_STAMINA,
+    hunger: stateSource
+      ? Math.max(0, Math.min(CONFIG.PLAYER_MAX_HUNGER, stateSource.hunger))
+      : CONFIG.PLAYER_MAX_HUNGER,
+    maxHunger: CONFIG.PLAYER_MAX_HUNGER,
+    lastStarveTickAt: now,
+    lastHearthHealAt: now,
+    lastDamagedAt: 0,
+    spawnProtectedUntil: resumed
+      ? resumed.spawnProtectedUntil
+      : persisted
+        ? now + 4000
+        : now + CONFIG.SPAWN_PROTECTION_MS,
+    combatUntil: 0,
+    homeHutId: restoredHomeHutId,
+    score: 0,
+    animalKills: 0,
+    pvpKills: 0,
+    structuresBuilt: 0,
+    lastBlueprintDeployAt: 0,
+    hasLoadedBaseThisSession: false,
+    isDead: false,
+    diedAt: 0,
+    killedByText: null,
+    swingHand: 0,
+    swingUntil: 0,
+    lastSwingAt: 0,
+    tribeId: null,
+    tribeTag: null,
+    lastChatAt: 0,
+    joinedAt: now
+  };
+
+  ctx.playersById.set(player.id, player);
+  ctx.playersByShortId.set(player.shortId, player);
+
+  const { restored: tribeRestored } = ctx.tribeManager.rejoinTribeOnLogin(
+    player,
+    stateSource?.tribeId,
+    now
+  );
+
+  // Builds are strictly forbidden in Inventory & Backpack — migrate any legacy saved builds to Blueprint!
+  const vaultKeyOnJoin = player.tribeId || player.id;
+  for (let idx = 0; idx < player.inventory.length; idx++) {
+    const sl = player.inventory[idx];
+    if (!sl) continue;
+    const def = getItemDef(sl.itemId);
+    if (isBlueprintOnlyPlaceable(def)) {
+      if (def.id !== 'tribe_totem' && sl.count > 0) {
+        ctx.blueprintService.addStoredBuild(vaultKeyOnJoin, def.id, sl.count);
+      }
+      player.inventory[idx] = null;
+      player.inventoryDirty = true;
+    }
+  }
+  stripUnauthorizedBarrettFromInventory(player);
+
+  // Ensure joining player is never standing inside a parked Pirate Ship hull
+  const boatSafeJoin = resolvePlayerOutOfBoats(
+    ctx.placedBoats.values(),
+    player.x,
+    player.y,
+    null,
+    ctx.world,
+    CONFIG.PLAYER_RADIUS
+  );
+  player.x = boatSafeJoin.x;
+  player.y = boatSafeJoin.y;
+  if (player.tribeId) {
+    if (ctx.tribeManager.isPrimaryChief(player.id, player.tribeId)) {
+      ctx.blueprintService.migrateLegacyOwnerToTribe(player.id, player.tribeId);
+    }
+    for (const claim of ctx.totemService.findClaimsForTribe(player.tribeId, ctx.placedTotems.values())) {
+      if (claim.dormantExpiresAt) {
+        claim.dormantExpiresAt = null;
+        claim.dormantOwnerId = null;
+        ctx.emitRosterEvent({
+          type: 'TOTEM_UPDATED',
+          totem: ctx.totemService.serializeTotem(claim)
+        });
+      }
+    }
+  }
+
+  ctx.emitRosterEvent({
+    type: 'PLAYER_JOINED',
+    player: {
+      id: player.id,
+      shortId: player.shortId,
+      username: player.username,
+      elo: player.elo,
+      title: player.title,
+      isAdmin: player.isAdmin,
+      polearmActive: Boolean(player.polearmStanceActive),
+      colorIndex: player.colorIndex,
+      color: player.color,
+      tribeId: player.tribeId,
+      tribeTag: player.tribeTag,
+      ...(player.equippedMaskId ? { equippedMaskId: player.equippedMaskId } : {})
+    },
+    onlinePlayers: ctx.playersById.size
+  });
+  if (tribeRestored) {
+    ctx.broadcastTribeSync();
+  }
+  return { ok: true, player };
+}
+
+export function removePlayerCore(
+  ctx: WorldRoomContext,
+  hooks: LifecycleHooks,
+  playerId: string,
+  options?: { explicitLeave?: boolean }
+): void {
+  const existing = ctx.playersById.get(playerId);
+  if (!existing) return;
+
+  const now = Date.now();
+  const explicitLeave = Boolean(options?.explicitLeave);
+  existing.inventoryDirty = false;
+  existing.urgentInventorySaveAt = 0;
+
+  const wasInCombat = !existing.isDead && now < existing.combatUntil;
+  const prevTribeId = existing.tribeId;
+  const hadBuildPermission = prevTribeId ? ctx.tribeManager.hasBuildPermission(existing) : false;
+
+  ctx.pirateBoatService.releasePlayerFromBoats(existing, ctx.placedBoats, (b) =>
+    ctx.emitRosterEvent({ type: 'BOAT_UPDATED', boat: ctx.pirateBoatService.serializeBoat(b) })
+  );
+  clearSeatedBenchForPlayer(ctx, existing, false);
+  clearLimitlessStateForPlayer(ctx, existing, false);
+  ctx.playersById.delete(playerId);
+  ctx.playersByShortId.delete(existing.shortId);
+  const clearedPending = ctx.tribeManager.clearPendingRequestsForPlayer(existing.id);
+
+  const applyTribeAndSoloLeavePolicy = () => {
+    if (prevTribeId) {
+      const { allOfflineNow } = ctx.tribeManager.handleMemberDisconnected(
+        existing.id,
+        prevTribeId,
+        ctx.playersById,
+        now
+      );
+      if (allOfflineNow) {
+        for (const claim of ctx.totemService.findClaimsForTribe(prevTribeId, ctx.placedTotems.values())) {
+          claim.dormantExpiresAt = now + CONFIG.DORMANT_TOTEM_DURATION_MS;
+          if (claim.kind !== 'banner') {
+            syncStandingBaseAutosaveCore(ctx, prevTribeId, now);
+          }
+          ctx.emitRosterEvent({
+            type: 'TOTEM_UPDATED',
+            totem: ctx.totemService.serializeTotem(claim)
+          });
+        }
+      }
+      ctx.broadcastTribeSync();
+      hooks.clearSoloOwnerDisconnected(existing.id);
+      return;
+    }
+
+    if (explicitLeave) {
+      ctx.purgeSoloOwnerBuilds(existing.id);
+      hooks.clearSoloOwnerDisconnected(existing.id);
+    } else if (hasUnpackedSoloBuildsCore(ctx, existing.id)) {
+      hooks.markSoloOwnerDisconnected(existing.id, now);
+    }
+  };
+
+  if (wasInCombat) {
+    ctx.combatService.spillAllInventoryLoot(existing, {
+      onSpawnDrop: (itemId, count, ox, oy) => ctx.spawnGroundDrop(itemId, count, ox, oy)
+    });
+    ctx.clearPlayerInventoryPersistence(existing.id);
+    hooks.sessionResumeCache.delete(existing.id);
+    applyTribeAndSoloLeavePolicy();
+  } else if (existing.isDead) {
+    ctx.clearPlayerInventoryPersistence(existing.id);
+    hooks.sessionResumeCache.delete(existing.id);
+    applyTribeAndSoloLeavePolicy();
+  } else {
+    applyTribeAndSoloLeavePolicy();
+    if (existing.homeHutId && !ctx.placedStructures.has(existing.homeHutId)) {
+      existing.homeHutId = null;
+    }
+    const compact = encodeCompactInventory(existing.inventory, existing.unlockedSlots, existing.hasBackpack, Boolean(existing.hasQuiver), existing.quiverSlots, existing.equippedMaskId);
+    const savedTribeId = prevTribeId;
+    const savedBuildPerm = hadBuildPermission;
+    const savedLeader = Boolean(
+      prevTribeId && ctx.tribeManager.isPrimaryChief(existing.id, prevTribeId)
+    );
+    const playerState: SavedPlayerWorldState = {
+      ...buildSavedPlayerWorldState(ctx, existing, now),
+      tribeId: savedTribeId,
+      hadBuildPermission: savedBuildPerm
+    };
+    hooks.persistPlayerInventory(existing.id, compact, playerState);
+    hooks.sessionResumeCache.save(existing, savedTribeId, savedLeader, savedBuildPerm, now);
+  }
+
+  if (clearedPending && !prevTribeId) {
+    ctx.broadcastTribeSync();
+  }
+  ctx.markWorldStateDirty();
+
+  if (ctx.playersById.size === 0) hooks.setEmptySince(now);
+
+  ctx.emitRosterEvent({
+    type: 'PLAYER_LEFT',
+    shortId: existing.shortId,
+    playerId: existing.id,
+    onlinePlayers: ctx.playersById.size
+  });
+}
+
+export function stepPlayersAndWorldCore(
+  ctx: WorldRoomContext,
+  dt: number,
+  now: number,
+  serverTick: number,
+  hasPlayerEventCb: boolean
+): void {
+  if (serverTick % 20 === 0) {
+    stepResourceRegrowthAndDrops(ctx, now);
+    stepDormantTotemsAndCollapseZonesCore(ctx, now);
+  }
+
+  ctx.spatialGrid.clear();
+  activePlayersScratch.length = 0;
+  const kbDecay = Math.exp(-CONFIG.KNOCKBACK_DAMPING * dt);
+  const shelterFn = (px: number, py: number) => checkPlayerShelterCore(ctx, px, py);
+
+  for (const p of ctx.playersById.values()) {
+    activePlayersScratch.push(p);
+    const surv = ctx.survivalService.stepPlayerSurvival(p, dt, now, shelterFn);
+    if (surv.damageEvent) {
+      ctx.combatService.applyEnvironmentalDamage(surv.damageEvent.player, surv.damageEvent.damage, surv.damageEvent.cause, {
+        onSpawnDrop: (itemId, count, ox, oy) => ctx.spawnGroundDrop(itemId, count, ox, oy),
+        onBroadcastProximityEvent: (x, y, payload) => ctx.broadcastProximityEvent(x, y, payload),
+        onBroadcastGlobalEvent: (payload) => ctx.emitRosterEvent(payload),
+        onSendPlayerEvent: (pid, payload) => ctx.emitPlayerEvent(pid, payload),
+        onSyncInventory: (v) => ctx.syncPlayerInventory(v),
+        onPlayerDied: (victim) => { ctx.clearPlayerInventoryPersistence(victim.id); ctx.clearSessionResume(victim.id); }
+      });
+    } else if (surv.vitalsChanged && serverTick % 8 === 0) { ctx.syncPlayerVitals(p); }
+
+    if (p.isDead) {
+      if (p.seatedBenchId) clearSeatedBenchForPlayer(ctx, p, false);
+      if (p.aboardBoatId) {
+        ctx.pirateBoatService.releasePlayerFromBoats(p, ctx.placedBoats, (b) =>
+          ctx.emitRosterEvent({ type: 'BOAT_UPDATED', boat: ctx.pirateBoatService.serializeBoat(b) })
+        );
+      }
+      p.vx = 0; p.vy = 0; p.kbVx = 0; p.kbVy = 0;
+      if (p.pendingInputSeq !== undefined) p.lastProcessedInputSeq = p.pendingInputSeq;
+      ctx.spatialGrid.insert(p);
+      continue;
+    }
+    if (p.aboardBoatId) {
+      if (p.pendingInputSeq !== undefined) p.lastProcessedInputSeq = p.pendingInputSeq;
+      continue;
+    }
+    if (stepSeatedBenchPlayer(ctx, p)) {
+      if (p.pendingInputSeq !== undefined) p.lastProcessedInputSeq = p.pendingInputSeq;
+      ctx.spatialGrid.insert(p);
+      continue;
+    }
+
+    const terrainMult = ctx.world.getMovementSpeedMultiplier(p.x, p.y);
+    const effectiveSpeed = now < (p.domainParalyzedUntil || 0) ? 0 : surv.effectiveBaseSpeed * terrainMult;
+    p.vx = p.moveX * effectiveSpeed;
+    p.vy = p.moveY * effectiveSpeed;
+
+    p.kbVx *= kbDecay;
+    p.kbVy *= kbDecay;
+    if (Math.hypot(p.kbVx, p.kbVy) < 4) {
+      p.kbVx = 0;
+      p.kbVy = 0;
+    }
+
+    const infVel = applyLimitlessInfinityMovement(ctx, p, p.vx + p.kbVx, p.vy + p.kbVy);
+    const totalVx = infVel.vx;
+    const totalVy = infVel.vy;
+    if (totalVx !== 0 || totalVy !== 0) {
+      const resolved = ctx.world.resolvePlayerPosition(
+        p.x + totalVx * dt,
+        p.y + totalVy * dt,
+        CONFIG.PLAYER_RADIUS
+      );
+      const boatResolved = resolvePlayerOutOfBoats(
+        ctx.placedBoats.values(),
+        resolved.x,
+        resolved.y,
+        p.aboardBoatId,
+        ctx.world,
+        CONFIG.PLAYER_RADIUS
+      );
+      p.x = boatResolved.x;
+      p.y = boatResolved.y;
+    } else if (ctx.placedBoats.size > 0) {
+      const boatResolved = resolvePlayerOutOfBoats(
+        ctx.placedBoats.values(),
+        p.x,
+        p.y,
+        p.aboardBoatId,
+        ctx.world,
+        CONFIG.PLAYER_RADIUS
+      );
+      p.x = boatResolved.x;
+      p.y = boatResolved.y;
+    }
+
+    // Spiny Sea Urchin beach contact hazard (blocked cleanly by Infinity!)
+    if (
+      !isPlayerProtectedByInfinity(p) &&
+      now >= p.spawnProtectedUntil &&
+      now - (p.lastUrchinPrickAt || 0) >= CONFIG.URCHIN_PRICK_COOLDOWN_MS
+    ) {
+      const localAnimals = ctx.animalService.queryNearby(p.x, p.y, CONFIG.PLAYER_RADIUS + 20);
+      for (let ui = 0; ui < localAnimals.length; ui++) {
+        const ur = localAnimals[ui];
+        if (ur.kind !== 'urchin' || ur.isDead) continue;
+        const dxU = p.x - ur.x;
+        const dyU = p.y - ur.y;
+        const distU = Math.hypot(dxU, dyU);
+        if (distU <= CONFIG.PLAYER_RADIUS + ur.radius + 4) {
+          p.lastUrchinPrickAt = now;
+          const nxU = distU > 0.01 ? dxU / distU : 1;
+          const nyU = distU > 0.01 ? dyU / distU : 0;
+          p.kbVx = nxU * 165;
+          p.kbVy = nyU * 165;
+          ctx.combatService.applyEnvironmentalDamage(
+            p,
+            CONFIG.URCHIN_PRICK_DAMAGE,
+            'Pricked by a Spiny Sea Urchin',
+            {
+              onSpawnDrop: (itemId, count, ox, oy) => ctx.spawnGroundDrop(itemId, count, ox, oy),
+              onBroadcastProximityEvent: (x, y, payload) =>
+                ctx.broadcastProximityEvent(x, y, payload),
+              onBroadcastGlobalEvent: (payload) => ctx.emitRosterEvent(payload),
+              onSendPlayerEvent: (pid, payload) => ctx.emitPlayerEvent(pid, payload),
+              onSyncInventory: (v) => ctx.syncPlayerInventory(v),
+              onPlayerDied: (victim) => {
+                ctx.clearPlayerInventoryPersistence(victim.id);
+                ctx.clearSessionResume(victim.id);
+              }
+            }
+          );
+          break;
+        }
+      }
+    }
+
+    if (p.pendingInputSeq !== undefined) {
+      p.lastProcessedInputSeq = p.pendingInputSeq;
+    }
+    stepPlayerVenomAndGrabCore(ctx, p, now);
+    ctx.spatialGrid.insert(p);
+  }
+
+  const activeBoats = ctx.pirateBoatService.stepBoatsAndDeckPassengers({
+    dt,
+    world: ctx.world,
+    boats: ctx.placedBoats,
+    playersById: ctx.playersById
+  });
+  for (const p of ctx.playersById.values()) {
+    if (p.aboardBoatId && !p.isDead) {
+      ctx.spatialGrid.insert(p);
+    }
+  }
+  if (activeBoats.length > 0) {
+    ctx.emitRosterEvent({
+      type: 'BOATS_SYNC',
+      boats: activeBoats.map((b) => ctx.pirateBoatService.serializeBoat(b, ctx.playersById))
+    });
+  }
+
+  ctx.farmingService.step(ctx, now);
+  ctx.animalService.step(dt, now, activePlayersScratch, {
+    dayPhase: ctx.getDayCycleSnapshot().phase,
+    playersById: ctx.playersById,
+    groundDrops: ctx.groundDrops,
+    farmlandTiles: ctx.farmingService.tiles,
+    placedStructures: ctx.placedStructures,
+    callbacks: {
+      onPredatorAttackPlayer: (predator, victim, damage, causeText) => {
+        if (victim.limitlessActive && victim.infinityActive && !victim.isDead) {
+          ctx.broadcastProximityEvent(victim.x, victim.y, {
+            type: 'LIMITLESS_FX',
+            kind: 'infinity_deflect',
+            x: Math.round(victim.x),
+            y: Math.round(victim.y),
+            angle: Number(Math.atan2(predator.y - victim.y, predator.x - victim.x).toFixed(3))
+          });
+          return;
+        }
+        ctx.combatService.applyWildlifeAttackDamage(predator, victim, damage, causeText, {
+          onSpawnDrop: (itemId, count, ox, oy) => ctx.spawnGroundDrop(itemId, count, ox, oy),
+          onBroadcastProximityEvent: (x, y, payload) =>
+            ctx.broadcastProximityEvent(x, y, payload),
+          onBroadcastGlobalEvent: (payload) => ctx.emitRosterEvent(payload),
+          onSendPlayerEvent: (pid, payload) => ctx.emitPlayerEvent(pid, payload),
+          onSyncInventory: (v) => ctx.syncPlayerInventory(v),
+          onPlayerDied: (v) => {
+            ctx.clearPlayerInventoryPersistence(v.id);
+            ctx.clearSessionResume(v.id);
+          }
+        });
+      },
+      onCrowStealDrop: (_crow, drop) => {
+        if (ctx.groundDrops.delete(drop.id)) {
+          ctx.emitRosterEvent({
+            type: 'DROP_COLLECTED',
+            dropId: drop.id,
+            collectorShortId: 0
+          });
+          return true;
+        }
+        return false;
+      },
+      onCrowStealCrop: (_crow, tile, stolenItemId) => {
+        if (!tile.cropType || tile.stage === null) return false;
+        tile.cropType = null;
+        tile.stage = null;
+        tile.stageProgressMs = 0;
+        ctx.syncStandingBaseAutosave(tile.tribeId || tile.ownerId, now);
+        ctx.markWorldStateDirty();
+        ctx.emitRosterEvent({ type: 'FARMLAND_UPDATED', tile });
+        const stolenDef = getItemDef(stolenItemId);
+        ctx.broadcastProximityEvent(tile.gx, tile.gy, {
+          type: 'ACTION_NOTICE',
+          message: `A Crow snatched ${stolenDef ? stolenDef.name : stolenItemId} from your farm!`,
+          x: tile.gx,
+          y: tile.gy
+        });
+        return true;
+      },
+      onCrowDropStolenItem: (_bird, itemId, count, x, y) => {
+        ctx.spawnGroundDrop(itemId, count, x, y, x, y, false);
+      },
+      onSeagullStealFromPlayer: (_gull, victim) => {
+        if (victim.limitlessActive && victim.infinityActive && !victim.isDead) return null;
+        const eligibleSlots: number[] = [];
+        for (let s = 0; s < victim.unlockedSlots; s++) {
+          const sl = victim.inventory[s];
+          if (sl && sl.count > 0 && canSeagullStealItem(sl.itemId)) {
+            eligibleSlots.push(s);
+          }
+        }
+        if (eligibleSlots.length === 0) return null;
+        const chosenIdx = eligibleSlots[Math.floor(Math.random() * eligibleSlots.length)];
+        const sl = victim.inventory[chosenIdx];
+        if (!sl) return null;
+        const stolenItemId = sl.itemId;
+        sl.count -= 1;
+        if (sl.count <= 0) victim.inventory[chosenIdx] = null;
+        ctx.syncPlayerInventory(victim);
+        const def = getItemDef(stolenItemId);
+        ctx.emitPlayerEvent(victim.id, {
+          type: 'ACTION_NOTICE',
+          message: `A Seagull snatched 1x ${def ? def.name : stolenItemId}! Chase it for 5 seconds!`,
+          x: Math.round(victim.x),
+          y: Math.round(victim.y)
+        });
+        return { itemId: stolenItemId, count: 1 };
+      },
+      ...buildWildlifeStatusCallbacks(ctx, now)
+    }
+  });
+
+  ctx.projectileService.step(ctx, dt, now);
+  ctx.npcTribeService.step(ctx, dt, now);
+  stepAdminLimitlessWorldCore(ctx, dt, now);
+
+  if (serverTick % 20 === 0 && hasPlayerEventCb) {
+    broadcastWatchtowerRadars(ctx);
+    broadcastTribePositionsSync(ctx);
+  }
+}
