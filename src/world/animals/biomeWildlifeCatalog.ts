@@ -216,7 +216,7 @@ export const BIOME_WILDLIFE_SPECIES: Record<
   horse: {
     kind: 'horse',
     maxHp: 140,
-    radius: 29,
+    radius: 36,
     roamSpeed: 98,
     fleeSpeed: 325,
     knockbackResist: 0.35,
@@ -239,7 +239,7 @@ export const BIOME_WILDLIFE_SPECIES: Record<
   tiger: {
     kind: 'tiger',
     maxHp: 185,
-    radius: 29,
+    radius: 35,
     roamSpeed: 112,
     fleeSpeed: 375, // Faster than sprinting player (335 px/s)!
     knockbackResist: 0.58,
@@ -262,7 +262,7 @@ export const BIOME_WILDLIFE_SPECIES: Record<
   panther: {
     kind: 'panther',
     maxHp: 165,
-    radius: 27,
+    radius: 33,
     roamSpeed: 118,
     fleeSpeed: 410, // Much faster than humans at night!
     knockbackResist: 0.52,
