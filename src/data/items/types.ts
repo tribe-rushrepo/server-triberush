@@ -12,6 +12,7 @@ export type HandAnimationStyle =
   | 'slash'
   | 'spear_thrust'
   | 'bow_draw'
+  | 'barrett_m82'
   | 'held_item';
 
 export type ToolTrailTheme = 'wood' | 'stone' | 'blade' | 'spear' | 'default';
@@ -98,6 +99,7 @@ export interface ItemDefinition {
   equippable?: ItemEquippableConfig;
   cosmeticSlot?: 'head';
   adminOnlyCosmetic?: boolean;
+  adminOnlyWeapon?: boolean;
   lightRadius?: number;
   providesWarmth?: boolean;
   inDevelopment?: boolean;
@@ -120,6 +122,7 @@ export interface ClientCatalogItem {
   equippable?: ItemEquippableConfig;
   cosmeticSlot?: 'head';
   adminOnlyCosmetic?: boolean;
+  adminOnlyWeapon?: boolean;
   lightRadius?: number;
   providesWarmth?: boolean;
   inDevelopment?: boolean;

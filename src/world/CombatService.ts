@@ -1,5 +1,5 @@
 import { CONFIG } from '../config/index.js';
-import type { ItemCombatConfig } from '../data/items/index.js';
+import { getItemDef, type ItemCombatConfig } from '../data/items/index.js';
 import type { ActiveWorldPlayer, ItemId } from '../models/types.js';
 import type { TribeManager } from './TribeManager.js';
 
@@ -240,6 +240,10 @@ export class CombatService {
     for (let i = 0; i < victim.unlockedSlots; i++) {
       const slot = victim.inventory[i];
       if (slot && slot.count > 0) {
+        if (getItemDef(slot.itemId)?.adminOnlyWeapon) {
+          victim.inventory[i] = null;
+          continue;
+        }
         callbacks.onSpawnDrop(slot.itemId, slot.count, victim.x, victim.y);
         victim.inventory[i] = null;
         droppedStacks += 1;

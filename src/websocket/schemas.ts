@@ -335,6 +335,16 @@ export const LimitlessRedFlashSchema = z.object({
   targetId: z.number().int().positive()
 });
 
+export const M82FireSchema = z.object({
+  type: z.literal('M82_FIRE'),
+  angle: z.number().min(-Math.PI * 2).max(Math.PI * 2).optional(),
+  isAds: z.boolean().optional()
+});
+
+export const M82ReloadSchema = z.object({
+  type: z.literal('M82_RELOAD')
+});
+
 export const FarmHarvestSchema = z.object({
   type: z.literal('FARM_HARVEST'),
   targetX: z.number().finite(),
@@ -418,7 +428,9 @@ export const ClientMessageSchema = z.discriminatedUnion('type', [
   SitBenchSchema,
   BowActionSchema,
   EquipCosmeticSchema,
-  UnequipCosmeticSchema
+  UnequipCosmeticSchema,
+  M82FireSchema,
+  M82ReloadSchema
 ]);
 
 export type ClientMessage = z.infer<typeof ClientMessageSchema>;

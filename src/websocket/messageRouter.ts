@@ -18,6 +18,11 @@ import {
   getUnlockedAdminCosmetics,
   isAdminOnlyCosmeticItem
 } from '../world/handlers/CosmeticSlotHandler.js';
+import {
+  BARRETT_M82_GRANT_KEY,
+  handleBarrettFireAsync,
+  handleBarrettReloadAsync
+} from '../world/handlers/AdminBarrettHandler.js';
 import { packetRateGuard } from './packetRateGuard.js';
 import type { ClientMessage } from './schemas.js';
 
@@ -94,15 +99,18 @@ export async function dispatchClientMessage(
         return;
       }
       if (profile.isAdmin) {
-        const [limitlessGrant, kitsuneGrant] = await Promise.all([
+        const [limitlessGrant, kitsuneGrant, barrettGrant] = await Promise.all([
           tribeRushAuthService.verifyAdminGrantAsync(playerId, LIMITLESS_GRANT_KEY, { forceFresh: true }),
-          tribeRushAuthService.verifyAdminGrantAsync(playerId, KITSUNE_MASK_GRANT_KEY, { forceFresh: true })
+          tribeRushAuthService.verifyAdminGrantAsync(playerId, KITSUNE_MASK_GRANT_KEY, { forceFresh: true }),
+          tribeRushAuthService.verifyAdminGrantAsync(playerId, BARRETT_M82_GRANT_KEY, { forceFresh: true })
         ]);
         profile.hasLimitless = limitlessGrant.allowed;
         profile.hasAdminKitsuneMask = kitsuneGrant.allowed;
+        profile.hasAdminBarrettM82 = barrettGrant.allowed;
       } else {
         profile.hasLimitless = false;
         profile.hasAdminKitsuneMask = false;
+        profile.hasAdminBarrettM82 = false;
       }
       const alreadyInWorld = Boolean(worldRoom.getPlayer(playerId));
       if (
@@ -569,6 +577,28 @@ export async function dispatchClientMessage(
         targetId: msg.targetId
       });
       sendNoticeIfError(ctx, rfRes);
+      return;
+    }
+    case 'M82_FIRE': {
+      const fireRes = await handleBarrettFireAsync({
+        ctx: worldRoom.getRoomContext(),
+        playerId,
+        authService: tribeRushAuthService,
+        angle: msg.angle,
+        isAds: Boolean(msg.isAds)
+      });
+      if (!fireRes.ok && fireRes.error && fireRes.error !== 'Reloading.') {
+        sendNoticeIfError(ctx, fireRes);
+      }
+      return;
+    }
+    case 'M82_RELOAD': {
+      const relRes = await handleBarrettReloadAsync({
+        ctx: worldRoom.getRoomContext(),
+        playerId,
+        authService: tribeRushAuthService
+      });
+      sendNoticeIfError(ctx, relRes);
       return;
     }
   }

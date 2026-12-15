@@ -582,6 +582,7 @@ export interface PlayerProfileData {
   canUseAdminCmds?: boolean;
   hasLimitless?: boolean;
   hasAdminKitsuneMask?: boolean;
+  hasAdminBarrettM82?: boolean;
   isBanned: boolean;
   banReason?: string | null;
 }
@@ -597,6 +598,7 @@ export interface ActiveWorldPlayer {
   canUseAdminCmds?: boolean;
   hasLimitless?: boolean;
   hasAdminKitsuneMask?: boolean;
+  hasAdminBarrettM82?: boolean;
   equippedMaskId?: string | null;
   limitlessActive?: boolean;
   infinityActive?: boolean;
@@ -634,6 +636,9 @@ export interface ActiveWorldPlayer {
   bowChargeStartedAt?: number;
   bowReloadUntil?: number;
   bowLastFiredAt?: number;
+  m82Ammo?: number;
+  m82LastShotAt?: number;
+  m82ReloadingUntil?: number;
   inventory: Array<InventorySlotItem | null>;
   hp: number;
   maxHp: number;

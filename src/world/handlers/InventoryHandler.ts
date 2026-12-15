@@ -251,6 +251,7 @@ export function handlePickupOrHarvestCore(
     if (dist > CONFIG.PICKUP_RADIUS) continue;
 
     const dropDef = getItemDef(drop.itemId);
+    if (dropDef?.adminOnlyWeapon) { ctx.groundDrops.delete(drop.id); ctx.emitRosterEvent({ type: 'DROP_COLLECTED', dropId: drop.id, collectorShortId: 0 }); continue; }
     if (isBlueprintOnlyPlaceable(dropDef)) {
       ctx.groundDrops.delete(drop.id);
       if (dropDef.id !== 'tribe_totem') {
@@ -373,7 +374,8 @@ export function handleDropHeldItemCore(
 
   const slotItem = slotArr[targetSlot];
   if (!slotItem) return { ok: false };
-  if (getItemDef(slotItem.itemId)?.adminOnlyCosmetic) return { ok: false, error: 'Admin cosmetics cannot be dropped.' };
+  const slotDefDrop = getItemDef(slotItem.itemId);
+  if (slotDefDrop?.adminOnlyCosmetic || slotDefDrop?.adminOnlyWeapon) return { ok: false, error: 'Admin items cannot be dropped.' };
   if (isBlueprintOnlyPlaceable(getItemDef(slotItem.itemId))) {
     slotArr[targetSlot] = null;
     if (slotItem.itemId !== 'tribe_totem') {
@@ -493,6 +495,9 @@ export function handleMoveSlotCore(
     return { ok: false, error: 'Builds belong only inside the Base Blueprint, not Inventory or Backpack.' };
   }
   const dstItem = dstArr[toSlot];
+  if ((fromSource === 'chest' || toSource === 'chest') && (getItemDef(srcItem.itemId)?.adminOnlyWeapon || (dstItem && getItemDef(dstItem.itemId)?.adminOnlyWeapon))) {
+    return { ok: false, error: 'Admin weapons cannot be stored in chests.' };
+  }
 
   if (
     dstItem &&
@@ -677,7 +682,7 @@ export function handleSetChestSignCore(
   let cleanSign: ItemId | null = null;
   if (typeof itemId === 'string' && itemId.trim().length > 0) {
     const def = getItemDef(itemId.trim());
-    if (!def || def.id === 'bare_hands') return { ok: false, error: 'Invalid chest sign item.' };
+    if (!def || def.id === 'bare_hands' || def.adminOnlyWeapon || def.adminOnlyCosmetic) return { ok: false, error: 'Invalid chest sign item.' };
     cleanSign = def.id;
   }
   chest.signItemId = cleanSign;

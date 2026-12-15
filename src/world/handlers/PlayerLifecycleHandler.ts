@@ -21,6 +21,7 @@ import {
 } from './AdminLimitlessHandler.js';
 import { isPlayerProtectedByInfinity } from './LimitlessDestructionHelper.js';
 import { clearSeatedBenchForPlayer, stepSeatedBenchPlayer } from './BenchAndFloorHandler.js';
+import { stripUnauthorizedBarrettFromInventory } from './AdminBarrettHandler.js';
 import { sanitizeRestoredMaskForPlayer } from './CosmeticSlotHandler.js';
 import {
   broadcastTribePositionsSync,
@@ -76,7 +77,9 @@ export function joinPlayerCore(
     existing.hasFrostPolearm = Boolean(profile.hasFrostPolearm);
     existing.hasLimitless = Boolean(profile.isAdmin && profile.hasLimitless);
     existing.hasAdminKitsuneMask = Boolean(profile.isAdmin && profile.hasAdminKitsuneMask);
+    existing.hasAdminBarrettM82 = Boolean(profile.isAdmin && profile.hasAdminBarrettM82);
     existing.equippedMaskId = sanitizeRestoredMaskForPlayer(existing.equippedMaskId, existing.isAdmin, Boolean(existing.hasAdminKitsuneMask));
+    stripUnauthorizedBarrettFromInventory(existing);
     hooks.setEmptySince(null);
     hooks.clearSoloOwnerDisconnected(profile.id);
     return { ok: true, player: existing };
@@ -172,6 +175,7 @@ export function joinPlayerCore(
     canUseAdminCmds: Boolean(profile.canUseAdminCmds),
     hasLimitless: Boolean(profile.hasLimitless),
     hasAdminKitsuneMask: Boolean(profile.isAdmin && profile.hasAdminKitsuneMask),
+    hasAdminBarrettM82: Boolean(profile.isAdmin && profile.hasAdminBarrettM82),
     equippedMaskId: sanitizeRestoredMaskForPlayer(restoredInventory?.equippedMaskId, Boolean(profile.isAdmin), Boolean(profile.isAdmin && profile.hasAdminKitsuneMask)),
     limitlessActive: false,
     infinityActive: false,
@@ -268,6 +272,7 @@ export function joinPlayerCore(
       player.inventoryDirty = true;
     }
   }
+  stripUnauthorizedBarrettFromInventory(player);
 
   // Ensure joining player is never standing inside a parked Pirate Ship hull
   const boatSafeJoin = resolvePlayerOutOfBoats(

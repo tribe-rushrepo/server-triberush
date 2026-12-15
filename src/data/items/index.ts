@@ -4,7 +4,7 @@ import { GEAR_ITEMS } from './gear.js';
 import { RESOURCE_ITEMS } from './resources.js';
 import { TOOL_ITEMS } from './tools.js';
 import type { ClientCatalogItem, ItemDefinition } from './types.js';
-import { WEAPON_ITEMS } from './weapons.js';
+import { ADMIN_WEAPON_ITEMS, WEAPON_ITEMS } from './weapons.js';
 
 export * from './types.js';
 export { COOK_INPUT_COST_MAP, RAW_TO_COOKED_MEAT };
@@ -41,7 +41,8 @@ const RAW_ALL_ITEMS: readonly Omit<ItemDefinition, 'netId'>[] = [
   ...TOOL_ITEMS,
   ...WEAPON_ITEMS,
   ...BUILDABLE_ITEMS,
-  ...GEAR_ITEMS
+  ...GEAR_ITEMS,
+  ...ADMIN_WEAPON_ITEMS
 ];
 
 export const ALL_ITEMS: readonly ItemDefinition[] = RAW_ALL_ITEMS.map((item, idx) => ({
@@ -111,6 +112,7 @@ export function getClientCatalogPayload(): readonly ClientCatalogItem[] {
     ...(item.equippable ? { equippable: item.equippable } : {}),
     ...(item.cosmeticSlot ? { cosmeticSlot: item.cosmeticSlot } : {}),
     ...(item.adminOnlyCosmetic ? { adminOnlyCosmetic: true } : {}),
+    ...(item.adminOnlyWeapon ? { adminOnlyWeapon: true } : {}),
     ...(typeof item.lightRadius === 'number' ? { lightRadius: item.lightRadius } : {}),
     ...(item.providesWarmth ? { providesWarmth: true } : {}),
     ...(item.inDevelopment ? { inDevelopment: true } : {}),

@@ -11,6 +11,7 @@ import {
 } from '../pirateBoatCollision.js';
 import { canPlayerUseFrostPolearm, handleToggleAdminPolearmCore } from './AdminPolearmHandler.js';
 import { handleToggleLimitlessAsync } from './AdminLimitlessHandler.js';
+import { handleAdminGiveBarrettAsync, isBarrettAlias } from './AdminBarrettHandler.js';
 import type { WorldRoomContext } from './roomContext.js';
 
 export type ForceDisconnectPlayerFn = (
@@ -250,6 +251,33 @@ export async function handleAdminSlashCommandCore(params: {
     return { handled: true, ok: res.ok, command: cmd };
   }
 
+  // Phase 27: /give m82 (or /give barrett_m82a1) — Zero-Trust live SQL grant check (weapon_barrett_m82a1)
+  if (cmd === 'give') {
+    const restPartsM82 = parsed.restArgs ? parsed.restArgs.split(/\s+/).filter(Boolean) : [];
+    const selfM82 = isBarrettAlias(parsed.targetToken) && restPartsM82.length === 0;
+    const targetM82 = !selfM82 && restPartsM82.length >= 1 && isBarrettAlias(restPartsM82[0]);
+    if (selfM82 || targetM82) {
+      if (!actor.isAdmin) return { handled: true, ok: false };
+      const lastCmdAtM82 = adminCmdCooldownByPlayer.get(actor.id) || 0;
+      if (now - lastCmdAtM82 < 1000) {
+        ctx.emitPlayerEvent(actor.id, { type: 'ACTION_NOTICE', message: 'Wait a moment before running another admin command.' });
+        return { handled: true, ok: false, command: cmd, error: 'Rate limited.' };
+      }
+      adminCmdCooldownByPlayer.set(actor.id, now);
+      let m82Target: ActiveWorldPlayer = actor;
+      if (targetM82) {
+        const resolvedM82 = resolveOnlineTargetStrict(ctx, parsed.targetToken);
+        if (!resolvedM82.target) {
+          ctx.emitPlayerEvent(actor.id, { type: 'ACTION_NOTICE', message: resolvedM82.error || 'Target player not found.' });
+          return { handled: true, ok: false, command: cmd, error: resolvedM82.error };
+        }
+        m82Target = resolvedM82.target;
+      }
+      const res = await handleAdminGiveBarrettAsync({ ctx, actor, target: m82Target, authService, now });
+      return { handled: true, ok: res.ok, command: cmd, error: res.error };
+    }
+  }
+
   if (cmd === 'mapkit') {
     if (CONFIG.NODE_ENV !== 'development' || !actor.isAdmin) {
       return { handled: true, ok: false };
@@ -336,7 +364,7 @@ export async function handleAdminSlashCommandCore(params: {
       return { handled: true, ok: false, command: cmd, error: 'Target is dead.' };
     }
     const itemDef = itemToken ? getItemDef(itemToken) : undefined;
-    if (!itemDef || itemDef.id === 'bare_hands' || itemDef.adminOnlyCosmetic || isBlueprintOnlyPlaceable(itemDef)) {
+    if (!itemDef || itemDef.id === 'bare_hands' || itemDef.adminOnlyCosmetic || itemDef.adminOnlyWeapon || isBlueprintOnlyPlaceable(itemDef)) {
       notifyActor('Unknown or restricted itemId. Usage: /give <player> <itemId> [count]');
       return { handled: true, ok: false, command: cmd, error: 'Invalid itemId.' };
     }

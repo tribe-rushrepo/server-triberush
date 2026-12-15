@@ -444,6 +444,12 @@ export class TribeRushAuthService {
    * skill casts (< 1ms), while explicit toggles and JOIN_WORLD pass `{ forceFresh: true }` and
    * fetch profile + grant in parallel via `Promise.all`.
    */
+  private syncGrantFlag(profile: PlayerProfileData, grantKey: string, val: boolean): void {
+    if (grantKey === 'limitless_gojo') profile.hasLimitless = val;
+    else if (grantKey === 'cosmetic_kitsune_mask') profile.hasAdminKitsuneMask = val;
+    else if (grantKey === 'weapon_barrett_m82a1') profile.hasAdminBarrettM82 = val;
+  }
+
   public async verifyAdminGrantAsync(
     playerId: string,
     grantKey: string,
@@ -455,8 +461,7 @@ export class TribeRushAuthService {
       if (!profile || profile.isBanned) {
         return { allowed: false, profile, reason: 'profile_unavailable' };
       }
-      if (grantKey === 'limitless_gojo') profile.hasLimitless = true;
-      if (grantKey === 'cosmetic_kitsune_mask') profile.hasAdminKitsuneMask = true;
+      this.syncGrantFlag(profile, grantKey, true);
       return { allowed: true, profile };
     }
 
@@ -481,8 +486,7 @@ export class TribeRushAuthService {
             if (latest) latest.refreshing = false;
           });
         }
-        if (grantKey === 'limitless_gojo') cachedProfile.hasLimitless = true;
-        if (grantKey === 'cosmetic_kitsune_mask') cachedProfile.hasAdminKitsuneMask = true;
+        this.syncGrantFlag(cachedProfile, grantKey, true);
         return { allowed: true, profile: cachedProfile };
       }
     }
@@ -515,8 +519,7 @@ export class TribeRushAuthService {
         }
         if (!grantRes.data) {
           this.verifiedGrantCache.delete(cacheKey);
-          if (grantKey === 'limitless_gojo') profile.hasLimitless = false;
-          if (grantKey === 'cosmetic_kitsune_mask') profile.hasAdminKitsuneMask = false;
+          this.syncGrantFlag(profile, grantKey, false);
           return { allowed: false, profile, reason: 'no_grant_row' };
         }
         let grantExpMs = Number.POSITIVE_INFINITY;
@@ -526,14 +529,12 @@ export class TribeRushAuthService {
             grantExpMs = parsedExp;
             if (parsedExp <= Date.now()) {
               this.verifiedGrantCache.delete(cacheKey);
-              if (grantKey === 'limitless_gojo') profile.hasLimitless = false;
-              if (grantKey === 'cosmetic_kitsune_mask') profile.hasAdminKitsuneMask = false;
+              this.syncGrantFlag(profile, grantKey, false);
               return { allowed: false, profile, reason: 'expired' };
             }
           }
         }
-        if (grantKey === 'limitless_gojo') profile.hasLimitless = true;
-        if (grantKey === 'cosmetic_kitsune_mask') profile.hasAdminKitsuneMask = true;
+        this.syncGrantFlag(profile, grantKey, true);
         this.verifiedGrantCache.set(cacheKey, {
           allowed: true,
           expiresAt: grantExpMs,
@@ -556,8 +557,7 @@ export class TribeRushAuthService {
       return { allowed: false, profile, reason: 'not_admin' };
     }
     const granted = Boolean(this.memoryAdminGrants.get(playerId)?.has(grantKey));
-    if (grantKey === 'limitless_gojo') profile.hasLimitless = granted;
-    if (grantKey === 'cosmetic_kitsune_mask') profile.hasAdminKitsuneMask = granted;
+    this.syncGrantFlag(profile, grantKey, granted);
     return { allowed: granted, profile, reason: granted ? undefined : 'no_grant_row' };
   }
 
@@ -568,8 +568,7 @@ export class TribeRushAuthService {
     if (granted) set.add(grantKey); else set.delete(grantKey);
     this.verifiedGrantCache.delete(`${playerId}:${grantKey}`);
     const cached = this.memoryProfiles.get(playerId);
-    if (cached && grantKey === 'limitless_gojo') cached.hasLimitless = granted;
-    if (cached && grantKey === 'cosmetic_kitsune_mask') cached.hasAdminKitsuneMask = granted;
+    if (cached) this.syncGrantFlag(cached, grantKey, granted);
   }
 
   /** Clears cached admin grants for a player (used on bans or revocations). */

@@ -156,3 +156,15 @@ export const WEAPON_ITEMS: readonly Omit<ItemDefinition, 'netId'>[] = [
     }
   }
 ];
+
+export const ADMIN_WEAPON_ITEMS: readonly Omit<ItemDefinition, 'netId'>[] = [
+  {
+    id: 'barrett_m82a1',
+    name: 'Barrett M82A1',
+    category: 'Weapons',
+    maxStack: 1,
+    iconKey: 'barrett-m82a1',
+    handStyle: 'barrett_m82',
+    adminOnlyWeapon: true
+  }
+];
