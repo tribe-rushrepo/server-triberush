@@ -311,4 +311,47 @@ describe('Phase 11: Guaranteed Position Sync, Tree-vs-Rock Swing Priority & Rede
     const postTickSnap = encodePlayerBinarySnapshot(11, p, [p], Date.now());
     assert.strictEqual(postTickSnap.readUInt16LE(8 + 18), 512, 'Post-tick snapshot must echo committed ackSeq');
   });
+
+  it('should execute exact-dt queued inputs without jitter overshoot and cap speedhack time credit', () => {
+    const room = new WorldRoom(20261122);
+    const p = room.joinPlayer(makeProfile('p11-timed', 'PreciseWalker')).player!;
+    p.x = 260000;
+    p.y = 260000;
+
+    // 1. Walk RIGHT for 0.03s, then immediately turn UP for 0.07s, then STOP (0,0)
+    // Even if all 3 packets arrive in a jitter burst or with gaps, server executes exact vectors!
+    room.handleInputState('p11-timed', 1, 0, 0, false, 1, 0.03);
+    room.handleInputState('p11-timed', 0, -1, -Math.PI / 2, false, 2, 0.07);
+    room.handleInputState('p11-timed', 0, 0, -Math.PI / 2, false, 3, 0);
+
+    // Tick 1 (0.05s): consumes 0.03s RIGHT + 0.02s UP
+    room.stepSimulation(0.05);
+    assert.strictEqual(p.lastProcessedInputSeq, 1, 'Seq 2 still has 0.05s left to drain');
+    // Tick 2 (0.05s): finishes remaining 0.05s UP + STOP seq 3
+    room.stepSimulation(0.05);
+    assert.strictEqual(p.lastProcessedInputSeq, 3);
+    const expectedX = 260000 + 215 * 0.03;
+    const expectedY = 260000 - 215 * 0.07;
+    assert.ok(Math.abs(p.x - expectedX) < 0.05, `Expected x=${expectedX}, got ${p.x}`);
+    assert.ok(Math.abs(p.y - expectedY) < 0.05, `Expected y=${expectedY}, got ${p.y}`);
+
+    // Tick 3 & 4 (simulated jitter silence): player must NOT slide/extrapolate further!
+    room.stepSimulation(0.05);
+    room.stepSimulation(0.05);
+    assert.ok(Math.abs(p.x - expectedX) < 0.05, 'Must not slide horizontally during idle/jitter');
+    assert.ok(Math.abs(p.y - expectedY) < 0.05, 'Must not slide vertically during idle/jitter');
+
+    // 2. Anti-speedhack: flooding 10 packets of dt=0.12s (1.2s total) during a single 0.05s tick
+    // must NOT advance faster than the bounded time credit!
+    const beforeFloodX = p.x;
+    for (let i = 4; i <= 13; i++) {
+      room.handleInputState('p11-timed', 1, 0, 0, false, i, 0.12);
+    }
+    room.stepSimulation(0.05);
+    const maxSingleTickDist = 215 * 0.165;
+    assert.ok(
+      p.x - beforeFloodX <= maxSingleTickDist,
+      `Speedhack cap violated: moved ${(p.x - beforeFloodX).toFixed(1)}px > ${maxSingleTickDist.toFixed(1)}px`
+    );
+  });
 });

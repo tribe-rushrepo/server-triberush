@@ -37,6 +37,7 @@ import {
   handlePickupOrHarvestCore, handleSetChestSignCore, spawnGroundDropCore
 } from './handlers/player/InventoryHandler.js';
 import { joinPlayerCore, removePlayerCore, stepPlayersAndWorldCore, type LifecycleHooks } from './handlers/player/PlayerLifecycleHandler.js';
+import { enqueuePlayerInputState } from './handlers/player/PlayerMovementStepHelper.js';
 import {
   buildAllPlayersMeta, buildDynamicWorldStateSnapshot, buildLeaderboardEntries,
   checkpointDirtyPlayerInventories, collectSafePlayerInventorySnapshots,
@@ -456,25 +457,10 @@ export class WorldRoom {
     removePlayerCore(this.ctx, this.lifecycleHooks, playerId, options);
   }
 
-  public handleInputState(playerId: string, moveX: number, moveY: number, angle: number, sprint?: boolean, seq?: number): void {
+  public handleInputState(playerId: string, moveX: number, moveY: number, angle: number, sprint?: boolean, seq?: number, dt?: number): void {
     const player = this.playersById.get(playerId);
     if (!player || player.isDead) return;
-    let nx = Number.isFinite(moveX) ? Math.max(-1, Math.min(1, moveX)) : 0;
-    let ny = Number.isFinite(moveY) ? Math.max(-1, Math.min(1, moveY)) : 0;
-    const mag = Math.hypot(nx, ny);
-    if (mag > 1) { nx /= mag; ny /= mag; }
-    player.moveX = nx;
-    player.moveY = ny;
-    if (typeof sprint === 'boolean') player.isSprinting = sprint;
-    if (typeof seq === 'number' && Number.isInteger(seq) && seq >= 0) {
-      player.pendingInputSeq = seq & 0xffff;
-    }
-    if (Number.isFinite(angle)) {
-      let a = angle % (Math.PI * 2);
-      if (a > Math.PI) a -= Math.PI * 2;
-      if (a < -Math.PI) a += Math.PI * 2;
-      player.angle = a;
-    }
+    enqueuePlayerInputState(player, moveX, moveY, angle, sprint, seq, dt);
   }
 
   public handleSelectSlot(playerId: string, slot: number): { ok: boolean; slot?: number } {

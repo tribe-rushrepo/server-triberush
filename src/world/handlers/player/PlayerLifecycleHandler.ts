@@ -15,10 +15,13 @@ import { canSeagullStealItem } from '../../animals/beachWildlifeAi.js';
 import { resolvePlayerOutOfBoats } from '../../pirateBoatCollision.js';
 import { migrateLegacyArchipelagoPoint } from '../../terrain/islandArchipelago.js';
 import {
-  applyLimitlessInfinityMovement,
   clearLimitlessStateForPlayer,
   stepAdminLimitlessWorldCore
 } from '../admin/AdminLimitlessHandler.js';
+import {
+  clearPlayerInputQueue,
+  stepActivePlayerMovementCore
+} from './PlayerMovementStepHelper.js';
 import { isPlayerProtectedByInfinity } from '../admin/LimitlessDestructionHelper.js';
 import { clearSeatedBenchForPlayer, stepSeatedBenchPlayer } from '../building/BenchAndFloorHandler.js';
 import { buildWildlifeStatusCallbacks, stepPlayerVenomAndGrabCore } from '../combat/WildlifeStatusHandler.js';
@@ -446,24 +449,14 @@ export function stepPlayersAndWorldCore(
 
   ctx.spatialGrid.clear();
   activePlayersScratch.length = 0;
-  const kbDecay = Math.exp(-CONFIG.KNOCKBACK_DAMPING * dt);
   const shelterFn = (px: number, py: number) => checkPlayerShelterCore(ctx, px, py);
 
   for (const p of ctx.playersById.values()) {
     activePlayersScratch.push(p);
-    const surv = ctx.survivalService.stepPlayerSurvival(p, dt, now, shelterFn);
-    if (surv.damageEvent) {
-      ctx.combatService.applyEnvironmentalDamage(surv.damageEvent.player, surv.damageEvent.damage, surv.damageEvent.cause, {
-        onSpawnDrop: (itemId, count, ox, oy) => ctx.spawnGroundDrop(itemId, count, ox, oy),
-        onBroadcastProximityEvent: (x, y, payload) => ctx.broadcastProximityEvent(x, y, payload),
-        onBroadcastGlobalEvent: (payload) => ctx.emitRosterEvent(payload),
-        onSendPlayerEvent: (pid, payload) => ctx.emitPlayerEvent(pid, payload),
-        onSyncInventory: (v) => ctx.syncPlayerInventory(v),
-        onPlayerDied: (victim) => { ctx.clearPlayerInventoryPersistence(victim.id); ctx.clearSessionResume(victim.id); }
-      });
-    } else if (surv.vitalsChanged && serverTick % 8 === 0) { ctx.syncPlayerVitals(p); }
 
     if (p.isDead) {
+      const surv = ctx.survivalService.stepPlayerSurvival(p, dt, now, shelterFn);
+      if (surv.vitalsChanged && serverTick % 8 === 0) ctx.syncPlayerVitals(p);
       if (p.seatedBenchId) clearSeatedBenchForPlayer(ctx, p, false);
       if (p.aboardBoatId) {
         ctx.pirateBoatService.releasePlayerFromBoats(p, ctx.placedBoats, (b) =>
@@ -471,63 +464,56 @@ export function stepPlayersAndWorldCore(
         );
       }
       p.vx = 0; p.vy = 0; p.kbVx = 0; p.kbVy = 0;
+      clearPlayerInputQueue(p);
       if (p.pendingInputSeq !== undefined) p.lastProcessedInputSeq = p.pendingInputSeq;
       ctx.spatialGrid.insert(p);
       continue;
     }
     if (p.aboardBoatId) {
+      const surv = ctx.survivalService.stepPlayerSurvival(p, dt, now, shelterFn);
+      if (surv.damageEvent) {
+        ctx.combatService.applyEnvironmentalDamage(surv.damageEvent.player, surv.damageEvent.damage, surv.damageEvent.cause, {
+          onSpawnDrop: (itemId, count, ox, oy) => ctx.spawnGroundDrop(itemId, count, ox, oy),
+          onBroadcastProximityEvent: (x, y, payload) => ctx.broadcastProximityEvent(x, y, payload),
+          onBroadcastGlobalEvent: (payload) => ctx.emitRosterEvent(payload),
+          onSendPlayerEvent: (pid, payload) => ctx.emitPlayerEvent(pid, payload),
+          onSyncInventory: (v) => ctx.syncPlayerInventory(v),
+          onPlayerDied: (victim) => { ctx.clearPlayerInventoryPersistence(victim.id); ctx.clearSessionResume(victim.id); }
+        });
+      } else if (surv.vitalsChanged && serverTick % 8 === 0) { ctx.syncPlayerVitals(p); }
+      clearPlayerInputQueue(p);
       if (p.pendingInputSeq !== undefined) p.lastProcessedInputSeq = p.pendingInputSeq;
       continue;
     }
     if (stepSeatedBenchPlayer(ctx, p)) {
+      const surv = ctx.survivalService.stepPlayerSurvival(p, dt, now, shelterFn);
+      if (surv.damageEvent) {
+        ctx.combatService.applyEnvironmentalDamage(surv.damageEvent.player, surv.damageEvent.damage, surv.damageEvent.cause, {
+          onSpawnDrop: (itemId, count, ox, oy) => ctx.spawnGroundDrop(itemId, count, ox, oy),
+          onBroadcastProximityEvent: (x, y, payload) => ctx.broadcastProximityEvent(x, y, payload),
+          onBroadcastGlobalEvent: (payload) => ctx.emitRosterEvent(payload),
+          onSendPlayerEvent: (pid, payload) => ctx.emitPlayerEvent(pid, payload),
+          onSyncInventory: (v) => ctx.syncPlayerInventory(v),
+          onPlayerDied: (victim) => { ctx.clearPlayerInventoryPersistence(victim.id); ctx.clearSessionResume(victim.id); }
+        });
+      } else if (surv.vitalsChanged && serverTick % 8 === 0) { ctx.syncPlayerVitals(p); }
+      clearPlayerInputQueue(p);
       if (p.pendingInputSeq !== undefined) p.lastProcessedInputSeq = p.pendingInputSeq;
       ctx.spatialGrid.insert(p);
       continue;
     }
 
-    const terrainMult = ctx.world.getMovementSpeedMultiplier(p.x, p.y);
-    const effectiveSpeed = now < (p.domainParalyzedUntil || 0) ? 0 : surv.effectiveBaseSpeed * terrainMult;
-    p.vx = p.moveX * effectiveSpeed;
-    p.vy = p.moveY * effectiveSpeed;
-
-    p.kbVx *= kbDecay;
-    p.kbVy *= kbDecay;
-    if (Math.hypot(p.kbVx, p.kbVy) < 4) {
-      p.kbVx = 0;
-      p.kbVy = 0;
-    }
-
-    const infVel = applyLimitlessInfinityMovement(ctx, p, p.vx + p.kbVx, p.vy + p.kbVy);
-    const totalVx = infVel.vx;
-    const totalVy = infVel.vy;
-    if (totalVx !== 0 || totalVy !== 0) {
-      const resolved = ctx.world.resolvePlayerPosition(
-        p.x + totalVx * dt,
-        p.y + totalVy * dt,
-        CONFIG.PLAYER_RADIUS
-      );
-      const boatResolved = resolvePlayerOutOfBoats(
-        ctx.placedBoats.values(),
-        resolved.x,
-        resolved.y,
-        p.aboardBoatId,
-        ctx.world,
-        CONFIG.PLAYER_RADIUS
-      );
-      p.x = boatResolved.x;
-      p.y = boatResolved.y;
-    } else if (ctx.placedBoats.size > 0) {
-      const boatResolved = resolvePlayerOutOfBoats(
-        ctx.placedBoats.values(),
-        p.x,
-        p.y,
-        p.aboardBoatId,
-        ctx.world,
-        CONFIG.PLAYER_RADIUS
-      );
-      p.x = boatResolved.x;
-      p.y = boatResolved.y;
-    }
+    const stepRes = stepActivePlayerMovementCore(ctx, p, dt, now, shelterFn);
+    if (stepRes.damageEvent) {
+      ctx.combatService.applyEnvironmentalDamage(stepRes.damageEvent.player, stepRes.damageEvent.damage, stepRes.damageEvent.cause, {
+        onSpawnDrop: (itemId, count, ox, oy) => ctx.spawnGroundDrop(itemId, count, ox, oy),
+        onBroadcastProximityEvent: (x, y, payload) => ctx.broadcastProximityEvent(x, y, payload),
+        onBroadcastGlobalEvent: (payload) => ctx.emitRosterEvent(payload),
+        onSendPlayerEvent: (pid, payload) => ctx.emitPlayerEvent(pid, payload),
+        onSyncInventory: (v) => ctx.syncPlayerInventory(v),
+        onPlayerDied: (victim) => { ctx.clearPlayerInventoryPersistence(victim.id); ctx.clearSessionResume(victim.id); }
+      });
+    } else if (stepRes.vitalsChanged && serverTick % 8 === 0) { ctx.syncPlayerVitals(p); }
 
     // Spiny Sea Urchin beach contact hazard (blocked cleanly by Infinity!)
     if (
@@ -570,9 +556,6 @@ export function stepPlayersAndWorldCore(
       }
     }
 
-    if (p.pendingInputSeq !== undefined) {
-      p.lastProcessedInputSeq = p.pendingInputSeq;
-    }
     stepPlayerVenomAndGrabCore(ctx, p, now);
     ctx.spatialGrid.insert(p);
   }

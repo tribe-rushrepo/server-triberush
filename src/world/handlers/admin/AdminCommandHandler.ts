@@ -200,6 +200,8 @@ function teleportPlayerSafelyNear(
   mover.vy = 0;
   mover.kbVx = 0;
   mover.kbVy = 0;
+  if (mover.inputQueue) mover.inputQueue.length = 0;
+  mover.inputTimeCredit = 0;
   ctx.spatialGrid.insert(mover);
 
   ctx.emitPlayerEvent(mover.id, {

@@ -16,7 +16,8 @@ export const InputStateSchema = z.object({
   moveY: z.number().min(-1).max(1),
   angle: z.number().min(-Math.PI * 2).max(Math.PI * 2),
   sprint: z.boolean().optional(),
-  seq: z.number().int().min(0).max(65535).optional()
+  seq: z.number().int().min(0).max(65535).optional(),
+  dt: z.number().min(0).max(0.15).optional()
 });
 
 export const SwingSchema = z.object({

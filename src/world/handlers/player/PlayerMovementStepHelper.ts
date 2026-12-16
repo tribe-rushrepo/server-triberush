@@ -1,0 +1,231 @@
+import { CONFIG } from '../../../config/index.js';
+import type { ActiveWorldPlayer, QueuedPlayerInput } from '../../../models/types.js';
+import type { ShelterCheck, SurvivalDamageEvent } from '../../SurvivalService.js';
+import { resolvePlayerOutOfBoats } from '../../pirateBoatCollision.js';
+import { applyLimitlessInfinityMovement } from '../admin/AdminLimitlessInfinityHelper.js';
+import type { WorldRoomContext } from '../roomContext.js';
+
+const MAX_QUEUED_INPUTS = 24;
+const MAX_SINGLE_INPUT_DT = 0.12;
+const ACTIVE_TIME_CREDIT_CAP = 0.16;
+const IDLE_TIME_CREDIT_CAP = 0.065;
+
+export function enqueuePlayerInputState(
+  player: ActiveWorldPlayer,
+  moveX: number,
+  moveY: number,
+  angle: number,
+  sprint?: boolean,
+  seq?: number,
+  dt?: number,
+  now: number = Date.now()
+): void {
+  let nx = Number.isFinite(moveX) ? Math.max(-1, Math.min(1, moveX)) : 0;
+  let ny = Number.isFinite(moveY) ? Math.max(-1, Math.min(1, moveY)) : 0;
+  const mag = Math.hypot(nx, ny);
+  if (mag > 1) {
+    nx /= mag;
+    ny /= mag;
+  }
+
+  if (Number.isFinite(angle)) {
+    let a = angle % (Math.PI * 2);
+    if (a > Math.PI) a -= Math.PI * 2;
+    if (a < -Math.PI) a += Math.PI * 2;
+    player.angle = a;
+  }
+
+  const hasSeq = typeof seq === 'number' && Number.isInteger(seq) && seq >= 0;
+  const hasTimedDt = typeof dt === 'number' && Number.isFinite(dt) && dt >= 0;
+  const cleanSeq = hasSeq ? seq! & 0xffff : undefined;
+
+  // Pirate boat helmsman/passenger and bench un-seating consume direct moveX/moveY
+  if (!hasTimedDt || !hasSeq || player.aboardBoatId || player.seatedBenchId) {
+    if (!hasTimedDt) {
+      player.usesTimedInputs = false;
+    }
+    if (player.inputQueue && player.inputQueue.length > 0) {
+      player.inputQueue.length = 0;
+    }
+    player.moveX = nx;
+    player.moveY = ny;
+    if (typeof sprint === 'boolean') player.isSprinting = sprint;
+    if (cleanSeq !== undefined) player.pendingInputSeq = cleanSeq;
+    return;
+  }
+
+  player.usesTimedInputs = true;
+  player.pendingInputSeq = cleanSeq;
+  const cleanDt = Math.max(0, Math.min(MAX_SINGLE_INPUT_DT, dt!));
+  if (!player.inputQueue) player.inputQueue = [];
+  const cmd: QueuedPlayerInput = {
+    moveX: nx,
+    moveY: ny,
+    isSprinting: Boolean(sprint),
+    dt: cleanDt,
+    seq: cleanSeq!
+  };
+  if (player.inputQueue.length >= MAX_QUEUED_INPUTS) {
+    player.inputQueue.shift();
+  }
+  player.inputQueue.push(cmd);
+  if (player.inputQueue.length === 1) {
+    player.moveX = nx;
+    player.moveY = ny;
+    player.isSprinting = cmd.isSprinting;
+  }
+  if (mag > 0.01) {
+    player.lastActiveTimedMoveAt = now;
+  }
+}
+
+export function clearPlayerInputQueue(player: ActiveWorldPlayer): void {
+  if (player.inputQueue) player.inputQueue.length = 0;
+  player.inputTimeCredit = 0;
+}
+
+function applySingleMovementSlice(
+  ctx: WorldRoomContext,
+  p: ActiveWorldPlayer,
+  sliceDt: number,
+  now: number,
+  effectiveBaseSpeed: number
+): void {
+  const terrainMult = ctx.world.getMovementSpeedMultiplier(p.x, p.y);
+  const effectiveSpeed =
+    now < (p.domainParalyzedUntil || 0) ? 0 : effectiveBaseSpeed * terrainMult;
+  p.vx = p.moveX * effectiveSpeed;
+  p.vy = p.moveY * effectiveSpeed;
+
+  const kbDecay = Math.exp(-CONFIG.KNOCKBACK_DAMPING * sliceDt);
+  p.kbVx *= kbDecay;
+  p.kbVy *= kbDecay;
+  if (Math.hypot(p.kbVx, p.kbVy) < 4) {
+    p.kbVx = 0;
+    p.kbVy = 0;
+  }
+
+  const infVel = applyLimitlessInfinityMovement(ctx, p, p.vx + p.kbVx, p.vy + p.kbVy);
+  const totalVx = infVel.vx;
+  const totalVy = infVel.vy;
+  if (totalVx !== 0 || totalVy !== 0) {
+    const resolved = ctx.world.resolvePlayerPosition(
+      p.x + totalVx * sliceDt,
+      p.y + totalVy * sliceDt,
+      CONFIG.PLAYER_RADIUS
+    );
+    const boatResolved = resolvePlayerOutOfBoats(
+      ctx.placedBoats.values(),
+      resolved.x,
+      resolved.y,
+      p.aboardBoatId,
+      ctx.world,
+      CONFIG.PLAYER_RADIUS
+    );
+    p.x = boatResolved.x;
+    p.y = boatResolved.y;
+  } else if (ctx.placedBoats.size > 0) {
+    const boatResolved = resolvePlayerOutOfBoats(
+      ctx.placedBoats.values(),
+      p.x,
+      p.y,
+      p.aboardBoatId,
+      ctx.world,
+      CONFIG.PLAYER_RADIUS
+    );
+    p.x = boatResolved.x;
+    p.y = boatResolved.y;
+  }
+}
+
+export function stepActivePlayerMovementCore(
+  ctx: WorldRoomContext,
+  p: ActiveWorldPlayer,
+  dt: number,
+  now: number,
+  shelterFn: (px: number, py: number) => ShelterCheck
+): { vitalsChanged: boolean; damageEvent: SurvivalDamageEvent | null } {
+  if (!p.usesTimedInputs) {
+    const surv = ctx.survivalService.stepPlayerSurvival(p, dt, now, shelterFn);
+    applySingleMovementSlice(ctx, p, dt, now, surv.effectiveBaseSpeed);
+    if (p.pendingInputSeq !== undefined) {
+      p.lastProcessedInputSeq = p.pendingInputSeq;
+    }
+    return { vitalsChanged: surv.vitalsChanged, damageEvent: surv.damageEvent };
+  }
+
+  const queue = p.inputQueue;
+  const hasQueued = Boolean(queue && queue.length > 0);
+  const recentlyActive =
+    hasQueued || (typeof p.lastActiveTimedMoveAt === 'number' && now - p.lastActiveTimedMoveAt < 250);
+  const creditCap = recentlyActive ? ACTIVE_TIME_CREDIT_CAP : IDLE_TIME_CREDIT_CAP;
+  p.inputTimeCredit = Math.min(creditCap, (p.inputTimeCredit ?? 0) + dt);
+
+  let consumedDt = 0;
+  let vitalsChanged = false;
+  let damageEvent: SurvivalDamageEvent | null = null;
+  let lastSliceMoveX = 0;
+  let lastSliceMoveY = 0;
+  let lastSliceSprint = false;
+
+  if (queue) {
+    while (queue.length > 0) {
+      const cmd = queue[0];
+      if (cmd.dt <= 0.0002) {
+        p.moveX = cmd.moveX;
+        p.moveY = cmd.moveY;
+        p.isSprinting = cmd.isSprinting;
+        p.lastProcessedInputSeq = cmd.seq;
+        queue.shift();
+        continue;
+      }
+      const avail = p.inputTimeCredit ?? 0;
+      if (avail <= 0.0005) break;
+
+      const sliceDt = Math.min(cmd.dt, avail);
+      p.inputTimeCredit = Math.max(0, avail - sliceDt);
+      cmd.dt -= sliceDt;
+      consumedDt += sliceDt;
+
+      p.moveX = cmd.moveX;
+      p.moveY = cmd.moveY;
+      p.isSprinting = cmd.isSprinting;
+      lastSliceMoveX = cmd.moveX;
+      lastSliceMoveY = cmd.moveY;
+      lastSliceSprint = cmd.isSprinting;
+      if (Math.hypot(cmd.moveX, cmd.moveY) > 0.01) {
+        p.lastActiveTimedMoveAt = now;
+      }
+
+      const surv = ctx.survivalService.stepPlayerSurvival(p, sliceDt, now, shelterFn);
+      if (surv.vitalsChanged) vitalsChanged = true;
+      if (surv.damageEvent && !damageEvent) damageEvent = surv.damageEvent;
+      applySingleMovementSlice(ctx, p, sliceDt, now, surv.effectiveBaseSpeed);
+
+      if (cmd.dt <= 0.0005) {
+        p.lastProcessedInputSeq = cmd.seq;
+        queue.shift();
+      }
+    }
+  }
+
+  const remDt = Math.max(0, dt - consumedDt);
+  if (remDt > 0.0005) {
+    // Never extrapolate stale movement during network jitter or after STOP
+    p.moveX = 0;
+    p.moveY = 0;
+    p.isSprinting = false;
+    const surv = ctx.survivalService.stepPlayerSurvival(p, remDt, now, shelterFn);
+    if (surv.vitalsChanged) vitalsChanged = true;
+    if (surv.damageEvent && !damageEvent) damageEvent = surv.damageEvent;
+    applySingleMovementSlice(ctx, p, remDt, now, 0);
+  }
+
+  if (consumedDt > 0) {
+    p.moveX = lastSliceMoveX;
+    p.moveY = lastSliceMoveY;
+    p.isSprinting = lastSliceSprint;
+  }
+
+  return { vitalsChanged, damageEvent };
+}

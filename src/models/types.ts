@@ -511,6 +511,14 @@ export interface PlayerProfileData {
   banReason?: string | null;
 }
 
+export interface QueuedPlayerInput {
+  moveX: number;
+  moveY: number;
+  isSprinting: boolean;
+  dt: number;
+  seq: number;
+}
+
 export interface ActiveWorldPlayer {
   id: string;
   shortId: number;
@@ -548,6 +556,10 @@ export interface ActiveWorldPlayer {
   moveY: number;
   pendingInputSeq?: number;
   lastProcessedInputSeq?: number;
+  inputQueue?: QueuedPlayerInput[];
+  inputTimeCredit?: number;
+  usesTimedInputs?: boolean;
+  lastActiveTimedMoveAt?: number;
   isSprinting: boolean;
   isExhausted: boolean;
   lastSprintAt: number;

@@ -253,7 +253,8 @@ export async function dispatchClientMessage(
         msg.moveY,
         msg.angle,
         msg.sprint,
-        msg.seq
+        msg.seq,
+        msg.dt
       );
       return;
     }
