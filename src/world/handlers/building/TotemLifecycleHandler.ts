@@ -332,7 +332,7 @@ export function findTerritoryObstructionCore(
   }
   for (let i = 0; i < ctx.world.bushes.length; i++) {
     const b = ctx.world.bushes[i];
-    if (b.destroyedAt !== null) continue;
+    if (b.destroyedAt !== null || b.kind === 12) continue;
     if (circleIntersectsSquare(b.x, b.y, b.radius, cx, cy, halfPx)) return 'bushes or resources';
   }
   for (let i = 0; i < ctx.world.fallenLogs.length; i++) {

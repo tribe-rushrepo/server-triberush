@@ -1,0 +1,298 @@
+import type {
+  BushKind,
+  RockSizeTier,
+  TreeKind,
+  WorldBushNode,
+  WorldFallenLogNode,
+  WorldFlowerNode,
+  WorldMudNode,
+  WorldPondNode,
+  WorldRockNode,
+  WorldTreeNode
+} from '../../models/types.js';
+import {
+  ARCHIPELAGO_ISLANDS,
+  MAINLAND_LEGACY_OFFSET,
+  getNormalizedIslandRadialRatio
+} from './islandArchipelago.js';
+import {
+  BAKED_POND_POLYGONS,
+  createSeededRng,
+  type SolidCollider,
+  type SpeedZone
+} from './terrainContours.js';
+
+export interface MainlandOuterRimTarget {
+  readonly seed: number;
+  readonly ponds: WorldPondNode[];
+  readonly mudPatches: WorldMudNode[];
+  readonly fallenLogs: WorldFallenLogNode[];
+  readonly trees: WorldTreeNode[];
+  readonly rocks: WorldRockNode[];
+  readonly bushes: WorldBushNode[];
+  readonly flowers: WorldFlowerNode[];
+  readonly treesById: Map<number, WorldTreeNode>;
+  readonly rocksById: Map<number, WorldRockNode>;
+  readonly bushesById: Map<number, WorldBushNode>;
+  addSolidCollider(col: SolidCollider): void;
+  addSpeedZone(zone: SpeedZone): void;
+  registerTreeBucket(node: WorldTreeNode, marginRadius: number): void;
+  registerRockBucket(node: WorldRockNode, marginRadius: number): void;
+  registerBushBucket(node: WorldBushNode, marginRadius: number): void;
+  overlapsWaterOrMud(x: number, y: number, padding?: number): boolean;
+  overlapsAnySolid(x: number, y: number, minGapRadius: number): boolean;
+}
+
+const TRUNK_BY_KIND = [30, 38, 24, 30, 27, 25, 24, 27, 29, 36] as const;
+const CANOPY_BY_KIND = [120, 144, 106, 118, 112, 112, 108, 104, 116, 138] as const;
+const HP_BY_KIND = [84, 120, 64, 84, 72, 78, 74, 76, 84, 112] as const;
+const SIZE_TIERS: readonly RockSizeTier[] = ['S', 'M', 'L'];
+const RADIUS_BY_TIER: Record<RockSizeTier, number> = { S: 34, M: 62, L: 106, XL: 148 };
+const DROPS_BY_TIER: Record<RockSizeTier, 3 | 4 | 5 | 8> = { S: 3, M: 4, L: 5, XL: 8 };
+const STONE_HP_BY_TIER: Record<RockSizeTier, number> = { S: 52, M: 82, L: 118, XL: 168 };
+const COAL_HP_BY_TIER: Record<RockSizeTier, number> = { S: 56, M: 88, L: 126, XL: 178 };
+
+/**
+ * Populates the expanded Mainland outer belt outside the legacy 25,600x25,600 core box
+ * ([MAINLAND_LEGACY_OFFSET + 280 .. MAINLAND_LEGACY_OFFSET + 25320]) out to the full
+ * Mainland coastline using an independent deterministic seed so zero existing central
+ * trees, rocks, bushes, or standing player bases shift.
+ * Matches frontend populateClientMainlandOuterRim() 100% RNG call-for-call.
+ */
+export function populateMainlandOuterRim(target: MainlandOuterRimTarget): void {
+  const rng = createSeededRng((target.seed ^ 0x243f6a88) >>> 0);
+  const mainIsl = ARCHIPELAGO_ISLANDS[0];
+  const innerMin = MAINLAND_LEGACY_OFFSET + 280;
+  const innerMax = MAINLAND_LEGACY_OFFSET + 25600 - 280;
+  const cosR = Math.cos(mainIsl.rotation || 0);
+  const sinR = Math.sin(mainIsl.rotation || 0);
+
+  const sampleRimPt = (maxRatio: number): { x: number; y: number; ratio: number } | null => {
+    const spanX = mainIsl.rx * maxRatio * 1.28;
+    const spanY = mainIsl.ry * maxRatio * 1.28;
+    const lx = (rng() * 2 - 1) * spanX;
+    const ly = (rng() * 2 - 1) * spanY;
+    const x = Math.round(mainIsl.cx + lx * cosR - ly * sinR);
+    const y = Math.round(mainIsl.cy + lx * sinR + ly * cosR);
+    if (x >= innerMin && x <= innerMax && y >= innerMin && y <= innerMax) return null;
+    const ratio = getNormalizedIslandRadialRatio(mainIsl, x, y);
+    if (ratio > maxRatio) return null;
+    return { x, y, ratio };
+  };
+
+  let nextPondId = target.ponds.length > 0 ? target.ponds[target.ponds.length - 1].id + 1 : 1;
+  let nextMudId = target.mudPatches.length > 0 ? target.mudPatches[target.mudPatches.length - 1].id + 1 : 1;
+  let nextLogId = target.fallenLogs.length > 0 ? target.fallenLogs[target.fallenLogs.length - 1].id + 1 : 1;
+  let nextTreeId = target.trees.length > 0 ? target.trees[target.trees.length - 1].id + 1 : 1;
+  let nextRockId = target.rocks.length > 0 ? target.rocks[target.rocks.length - 1].id + 1 : 1;
+  let nextBushId = target.bushes.length > 0 ? target.bushes[target.bushes.length - 1].id + 1 : 1;
+  let nextFlowerId = target.flowers.length > 0 ? target.flowers[target.flowers.length - 1].id + 1 : 1;
+
+  // 1. Forest Ponds
+  const targetPonds = 12;
+  let placedPonds = 0;
+  for (let attempt = 0; attempt < targetPonds * 24 && placedPonds < targetPonds; attempt++) {
+    const pt = sampleRimPt(0.85);
+    if (!pt) continue;
+    const radius = Math.round(135 + rng() * 65);
+    if (target.overlapsWaterOrMud(pt.x, pt.y, radius + 190)) continue;
+    const rotation = Number((rng() * Math.PI * 2).toFixed(3));
+    const variant = Math.floor(rng() * 3) as 0 | 1 | 2;
+    const pond: WorldPondNode = { id: nextPondId++, x: pt.x, y: pt.y, radius, rotation, variant };
+    target.ponds.push(pond);
+    const pondWorldRx = radius * ((132 * 2.48) / 340);
+    const pondWorldRy = radius * ((118 * 2.48) / 340);
+    target.addSpeedZone({
+      x: pt.x,
+      y: pt.y,
+      radius: Math.ceil(pondWorldRx * 1.04),
+      rx: pondWorldRx,
+      ry: pondWorldRy,
+      rotation,
+      contour: BAKED_POND_POLYGONS[variant],
+      multiplier: 0.62
+    });
+    placedPonds++;
+  }
+
+  // 2. Muddy Bog Patches
+  const targetMuds = 14;
+  let placedMuds = 0;
+  for (let attempt = 0; attempt < targetMuds * 24 && placedMuds < targetMuds; attempt++) {
+    const pt = sampleRimPt(0.85);
+    if (!pt) continue;
+    const radius = Math.round(145 + rng() * 75);
+    if (target.overlapsWaterOrMud(pt.x, pt.y, radius + 150)) continue;
+    const rotation = Number((rng() * Math.PI * 2).toFixed(3));
+    const variant = Math.floor(rng() * 3) as 0 | 1 | 2;
+    const mud: WorldMudNode = { id: nextMudId++, x: pt.x, y: pt.y, radius, rotation, variant };
+    target.mudPatches.push(mud);
+    const mudWorldRx = radius * ((126 * 2.44) / 320);
+    const mudWorldRy = radius * ((112 * 2.44) / 320);
+    target.addSpeedZone({
+      x: pt.x,
+      y: pt.y,
+      radius: Math.ceil(mudWorldRx * 1.04),
+      rx: mudWorldRx,
+      ry: mudWorldRy,
+      rotation,
+      contour: BAKED_POND_POLYGONS[variant],
+      multiplier: 0.52
+    });
+    placedMuds++;
+  }
+
+  // 3. Mossy Fallen Logs
+  const targetLogs = 28;
+  let placedLogs = 0;
+  for (let attempt = 0; attempt < targetLogs * 20 && placedLogs < targetLogs; attempt++) {
+    const pt = sampleRimPt(0.86);
+    if (!pt) continue;
+    if (target.overlapsWaterOrMud(pt.x, pt.y, 68)) continue;
+    if (target.overlapsAnySolid(pt.x, pt.y, 96)) continue;
+    const rotation = Number((rng() * Math.PI * 2).toFixed(3));
+    const variant = Math.floor(rng() * 2) as 0 | 1;
+    const log: WorldFallenLogNode = {
+      id: nextLogId++,
+      x: pt.x,
+      y: pt.y,
+      coreRadius: 24,
+      mossRadius: 62,
+      rotation,
+      variant
+    };
+    target.fallenLogs.push(log);
+    target.addSolidCollider({ kind: 'log', id: log.id, x: pt.x, y: pt.y, radius: 24 });
+    target.addSpeedZone({ x: pt.x, y: pt.y, radius: 62, multiplier: 0.78 });
+    placedLogs++;
+  }
+
+  // 4. Mainland Rim Trees (Oak/Beech inland, Coastal Palms & Screw Pines along shore rim)
+  const targetTrees = 720;
+  let placedTrees = 0;
+  for (let attempt = 0; attempt < targetTrees * 16 && placedTrees < targetTrees; attempt++) {
+    const pt = sampleRimPt(0.945);
+    if (!pt) continue;
+    if (target.overlapsWaterOrMud(pt.x, pt.y, 46)) continue;
+    const spRoll = rng();
+    const kind: TreeKind =
+      pt.ratio >= 0.815
+        ? spRoll < 0.62
+          ? 6
+          : spRoll < 0.84
+            ? 5
+            : 7
+        : (Math.floor(spRoll * 5) as TreeKind);
+    const scale = Number((0.88 + rng() * 0.34).toFixed(3));
+    const trunkRadius = Math.round(TRUNK_BY_KIND[kind] * scale);
+    const canopyRadius = Math.round(CANOPY_BY_KIND[kind] * scale);
+    if (target.overlapsAnySolid(pt.x, pt.y, canopyRadius * 0.76)) continue;
+    const rotation = Number((rng() * Math.PI * 2).toFixed(3));
+    const maxHp = HP_BY_KIND[kind];
+    const logDrops: 3 | 4 = rng() < 0.5 ? 3 : 4;
+    const node: WorldTreeNode = {
+      id: nextTreeId++,
+      kind,
+      x: pt.x,
+      y: pt.y,
+      scale,
+      rotation,
+      trunkRadius,
+      canopyRadius,
+      hp: maxHp,
+      maxHp,
+      logDrops,
+      destroyedAt: null
+    };
+    target.trees.push(node);
+    target.treesById.set(node.id, node);
+    target.addSolidCollider({ kind: 'tree', id: node.id, x: pt.x, y: pt.y, radius: trunkRadius });
+    target.registerTreeBucket(node, trunkRadius + 220);
+    placedTrees++;
+  }
+
+  // 5. Sculpted Stone & Coal Rocks
+  const targetRocks = 460;
+  let placedRocks = 0;
+  for (let attempt = 0; attempt < targetRocks * 16 && placedRocks < targetRocks; attempt++) {
+    const pt = sampleRimPt(0.94);
+    if (!pt) continue;
+    const kind = Math.floor(rng() * 4) as 0 | 1 | 2 | 3;
+    const sizeTier = SIZE_TIERS[Math.floor(rng() * 3)];
+    const radius = RADIUS_BY_TIER[sizeTier];
+    const hasCoal = rng() < 0.6;
+    if (target.overlapsWaterOrMud(pt.x, pt.y, radius + 18)) continue;
+    if (target.overlapsAnySolid(pt.x, pt.y, radius + 44)) continue;
+    const rotation = Number((rng() * Math.PI * 2).toFixed(3));
+    const maxHp = hasCoal ? COAL_HP_BY_TIER[sizeTier] : STONE_HP_BY_TIER[sizeTier];
+    const node: WorldRockNode = {
+      id: nextRockId++,
+      kind,
+      sizeTier,
+      x: pt.x,
+      y: pt.y,
+      radius,
+      rotation,
+      hasCoal,
+      dropItemId: hasCoal ? 'coal' : 'stone',
+      dropCount: DROPS_BY_TIER[sizeTier],
+      hp: maxHp,
+      maxHp,
+      destroyedAt: null
+    };
+    target.rocks.push(node);
+    target.rocksById.set(node.id, node);
+    target.addSolidCollider({ kind: 'rock', id: node.id, x: pt.x, y: pt.y, radius });
+    target.registerRockBucket(node, radius + 220);
+    placedRocks++;
+  }
+
+  // 6. Fruit & Berry Bushes (Kinds 0..4)
+  const targetBushes = 660;
+  let placedBushes = 0;
+  for (let attempt = 0; attempt < targetBushes * 14 && placedBushes < targetBushes; attempt++) {
+    const pt = sampleRimPt(0.9);
+    if (!pt) continue;
+    const kind = Math.floor(rng() * 5) as BushKind;
+    const radius = Math.round(33 + rng() * 14);
+    const spawnsFruit = rng() < 0.6;
+    const stickDrops = (2 + Math.floor(rng() * 3)) as 2 | 3 | 4;
+    if (target.overlapsWaterOrMud(pt.x, pt.y, radius + 10)) continue;
+    if (target.overlapsAnySolid(pt.x, pt.y, radius + 16)) continue;
+    const rotation = Number((rng() * Math.PI * 2).toFixed(3));
+    const node: WorldBushNode = {
+      id: nextBushId++,
+      kind,
+      x: pt.x,
+      y: pt.y,
+      radius,
+      rotation,
+      spawnsFruit,
+      hasFruit: spawnsFruit,
+      fruitRegrowAt: null,
+      stickDrops,
+      hp: 36,
+      maxHp: 36,
+      destroyedAt: null
+    };
+    target.bushes.push(node);
+    target.bushesById.set(node.id, node);
+    target.registerBushBucket(node, radius + 220);
+    placedBushes++;
+  }
+
+  // 7. Wildflowers (Kinds 0..4)
+  const targetFlowers = 1450;
+  let placedFlowers = 0;
+  for (let attempt = 0; attempt < targetFlowers * 10 && placedFlowers < targetFlowers; attempt++) {
+    const pt = sampleRimPt(0.9);
+    if (!pt) continue;
+    const kind = Math.floor(rng() * 5) as 0 | 1 | 2 | 3 | 4;
+    const scale = Number((0.85 + rng() * 0.35).toFixed(3));
+    if (target.overlapsWaterOrMud(pt.x, pt.y, 16)) continue;
+    if (target.overlapsAnySolid(pt.x, pt.y, 18)) continue;
+    const rotation = Number((rng() * Math.PI * 2).toFixed(3));
+    target.flowers.push({ id: nextFlowerId++, kind, x: pt.x, y: pt.y, scale, rotation });
+    placedFlowers++;
+  }
+}

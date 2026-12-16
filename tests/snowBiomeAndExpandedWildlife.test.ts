@@ -19,9 +19,11 @@ import {
 } from '../src/world/handlers/combat/WildlifeStatusHandler.js';
 import {
   ARCHIPELAGO_ISLANDS,
+  MAINLAND_LEGACY_OFFSET,
   classifyArchipelagoPoint,
   migrateLegacyArchipelagoPoint
 } from '../src/world/terrain/islandArchipelago.js';
+import { findTerritoryObstructionCore } from '../src/world/handlers/building/TotemLifecycleHandler.js';
 
 const makeAcct = (id: string, username: string): PlayerProfileData => ({
   id,
@@ -89,6 +91,28 @@ describe('Phase 28: 3x Archipelago Expansion, Snow Biome, 21 Wildlife Species & 
         `Expected >= ${minExpected} long grass tufts on ${isl.name} (id=${isl.id}), got ${count}`
       );
     }
+
+    // Verify expanded Mainland outer rim (outside legacy 25,600x25,600 box) is populated with trees, rocks, berry bushes & flowers
+    const rimMin = MAINLAND_LEGACY_OFFSET + 280;
+    const rimMax = MAINLAND_LEGACY_OFFSET + 25600 - 280;
+    const isMainlandRim = (x: number, y: number): boolean => {
+      if (x >= rimMin && x <= rimMax && y >= rimMin && y <= rimMax) return false;
+      const info = classifyArchipelagoPoint(x, y, room.world.size);
+      return Boolean(info.island?.isMain);
+    };
+    const rimTrees = room.world.trees.filter((t) => isMainlandRim(t.x, t.y));
+    const rimRocks = room.world.rocks.filter((r) => isMainlandRim(r.x, r.y));
+    const rimBerryBushes = room.world.bushes.filter((b) => b.kind !== 12 && isMainlandRim(b.x, b.y));
+    const rimFlowers = room.world.flowers.filter((f) => isMainlandRim(f.x, f.y));
+    assert.ok(rimTrees.length >= 400, `Expected >= 400 trees on Mainland outer rim, got ${rimTrees.length}`);
+    assert.ok(rimRocks.length >= 250, `Expected >= 250 rocks on Mainland outer rim, got ${rimRocks.length}`);
+    assert.ok(rimBerryBushes.length >= 350, `Expected >= 350 berry bushes on Mainland outer rim, got ${rimBerryBushes.length}`);
+    assert.ok(rimFlowers.length >= 800, `Expected >= 800 flowers on Mainland outer rim, got ${rimFlowers.length}`);
+
+    // Verify passable wild/long grass (kind === 12) NEVER blocks Load Build territory checks
+    const sampleGrass = room.world.bushes.find((b) => b.kind === 12 && b.destroyedAt === null)!;
+    assert.ok(sampleGrass);
+    assert.equal(findTerritoryObstructionCore(room.getRoomContext(), sampleGrass.x, sampleGrass.y, 16), null);
   });
 
   it('spawns all 10 Snow Biome species and 10 Oak species, keeping Crocodile Lakes strictly duck-free', () => {

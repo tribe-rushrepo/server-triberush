@@ -17,6 +17,7 @@ import {
   getNormalizedIslandRadialRatio
 } from './islandArchipelago.js';
 import { populateArchipelagoOuterIslands } from './archipelagoOuterGen.js';
+import { populateMainlandOuterRim } from './mainlandOuterRimGen.js';
 import {
   BAKED_LAKE_POLYGONS,
   BAKED_POND_POLYGONS,
@@ -386,6 +387,26 @@ export function populateOakBiome(target: BiomeGeneratorTarget): void {
   }
 
   if (isArchipelago) {
+    populateMainlandOuterRim({
+      seed: target.seed,
+      ponds: target.ponds,
+      mudPatches: target.mudPatches,
+      fallenLogs: target.fallenLogs,
+      trees: target.trees,
+      rocks: target.rocks,
+      bushes: target.bushes,
+      flowers: target.flowers,
+      treesById: target.treesById,
+      rocksById: target.rocksById,
+      bushesById: target.bushesById,
+      addSolidCollider: (col) => target.addSolidCollider(col),
+      addSpeedZone: (zone) => target.addSpeedZone(zone),
+      registerTreeBucket: (node, m) => target.registerTreeBucket(node, m),
+      registerRockBucket: (node, m) => target.registerRockBucket(node, m),
+      registerBushBucket: (node, m) => target.registerBushBucket(node, m),
+      overlapsWaterOrMud: (x, y, pad) => target.overlapsWaterOrMud(x, y, pad),
+      overlapsAnySolid: (x, y, gap) => target.overlapsAnySolid(x, y, gap)
+    });
     populateArchipelagoOuterIslands({
       seed: target.seed,
       lakes: target.lakes,
