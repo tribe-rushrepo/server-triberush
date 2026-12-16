@@ -405,9 +405,10 @@ export function populateOakBiome(target: BiomeGeneratorTarget): void {
     });
   }
 
-  // FEATURE 10 (Phase 21): Realistic Wild Grass Bushes (BushKind = 12, 80% drop 2-3 Wheat Seeds)
+  // FEATURE 10: Deterministic Wild / Long Grass (BushKind = 12, 80% drop 2-3 Wheat Seeds)
   // Uses an independent deterministic seed + O(1) spatial spacing grid so zero existing
-  // trees/rocks/berry bushes shift, and grass spreads evenly everywhere with zero overlap.
+  // trees/rocks/berry bushes shift, and long grass spreads evenly across the full Mainland
+  // and all 17 outer Oak & Snow islands with zero overlap.
   const grassRng = createSeededRng((target.seed ^ 0x9e3779b9) >>> 0);
   let nextGrassBushId = target.bushes.length > 0 ? target.bushes[target.bushes.length - 1].id + 1 : 1;
   const occCells = new Map<number, Array<{ x: number; y: number; r: number }>>();
@@ -442,17 +443,33 @@ export function populateOakBiome(target: BiomeGeneratorTarget): void {
     addOcc(eb.x, eb.y, eb.radius);
   }
 
-  const targetMainWildGrass = Math.round(420 * scaleFactor);
   const mainGrassMaxRatio = mainIsl.greenRatio - 0.015;
+  const mainUsableArea = Math.PI * (mainIsl.rx * mainGrassMaxRatio) * (mainIsl.ry * mainGrassMaxRatio);
+  const targetMainWildGrass = isArchipelago
+    ? Math.round((mainUsableArea / 1_000_000) * 7.8)
+    : Math.round(420 * scaleFactor);
+  const mainCosR = Math.cos(mainIsl.rotation || 0);
+  const mainSinR = Math.sin(mainIsl.rotation || 0);
+  const mainSpanX = mainIsl.rx * mainGrassMaxRatio * 1.28;
+  const mainSpanY = mainIsl.ry * mainGrassMaxRatio * 1.28;
   let placedMainWildGrass = 0;
-  for (let attempt = 0; attempt < targetMainWildGrass * 5 && placedMainWildGrass < targetMainWildGrass; attempt++) {
-    const x = Math.round(mainOrigin + margin + grassRng() * (mainSpan - margin * 2));
-    const y = Math.round(mainOrigin + margin + grassRng() * (mainSpan - margin * 2));
+  for (let attempt = 0; attempt < targetMainWildGrass * 6 && placedMainWildGrass < targetMainWildGrass; attempt++) {
+    let x: number;
+    let y: number;
+    if (isArchipelago) {
+      const lx = (grassRng() * 2 - 1) * mainSpanX;
+      const ly = (grassRng() * 2 - 1) * mainSpanY;
+      x = Math.round(mainIsl.cx + lx * mainCosR - ly * mainSinR);
+      y = Math.round(mainIsl.cy + lx * mainSinR + ly * mainCosR);
+      if (getNormalizedIslandRadialRatio(mainIsl, x, y) > mainGrassMaxRatio) continue;
+    } else {
+      x = Math.round(mainOrigin + margin + grassRng() * (mainSpan - margin * 2));
+      y = Math.round(mainOrigin + margin + grassRng() * (mainSpan - margin * 2));
+    }
     const radius = Math.round(24 + grassRng() * 8);
-    if (isArchipelago && getNormalizedIslandRadialRatio(mainIsl, x, y) > mainGrassMaxRatio) continue;
     if (target.overlapsWaterOrMud(x, y, radius + 12)) continue;
     if (target.overlapsAnySolid(x, y, radius + 12)) continue;
-    if (overlapsBushOrGrass(x, y, radius, 52)) continue;
+    if (overlapsBushOrGrass(x, y, radius, 44)) continue;
     const rotation = Number((grassRng() * Math.PI * 2).toFixed(3));
     const node: WorldBushNode = {
       id: nextGrassBushId++,
@@ -479,25 +496,25 @@ export function populateOakBiome(target: BiomeGeneratorTarget): void {
   if (isArchipelago) {
     for (let islIdx = 1; islIdx < ARCHIPELAGO_ISLANDS.length; islIdx++) {
       const isl = ARCHIPELAGO_ISLANDS[islIdx];
-      const areaScale = (isl.rx * isl.ry) / (11500 * 11500);
-      const targetIslGrass = Math.min(220, Math.max(75, Math.round(170 * areaScale)));
       const islMaxRatio = isl.greenRatio - 0.015;
+      const usableArea = Math.PI * (isl.rx * islMaxRatio) * (isl.ry * islMaxRatio);
+      const targetIslGrass = Math.min(3200, Math.max(900, Math.round((usableArea / 1_000_000) * 5.6)));
       const isSnowIsl = isl.biome === 'snow';
       const cosR = Math.cos(isl.rotation || 0);
       const sinR = Math.sin(isl.rotation || 0);
+      const spanX = isl.rx * islMaxRatio * 1.42;
+      const spanY = isl.ry * islMaxRatio * 1.42;
       let placedIslGrass = 0;
       for (let attempt = 0; attempt < targetIslGrass * 6 && placedIslGrass < targetIslGrass; attempt++) {
-        const ang = grassRng() * Math.PI * 2;
-        const radFrac = Math.sqrt(grassRng()) * islMaxRatio;
-        const lx = Math.cos(ang) * isl.rx * radFrac * 1.12;
-        const ly = Math.sin(ang) * isl.ry * radFrac * 1.12;
+        const lx = (grassRng() * 2 - 1) * spanX;
+        const ly = (grassRng() * 2 - 1) * spanY;
         const x = Math.round(isl.cx + lx * cosR - ly * sinR);
         const y = Math.round(isl.cy + lx * sinR + ly * cosR);
         if (getNormalizedIslandRadialRatio(isl, x, y) > islMaxRatio) continue;
         const radius = Math.round(24 + grassRng() * 8);
         if (target.overlapsWaterOrMud(x, y, radius + 16)) continue;
         if (target.overlapsAnySolid(x, y, radius + 12)) continue;
-        if (overlapsBushOrGrass(x, y, radius, 52)) continue;
+        if (overlapsBushOrGrass(x, y, radius, 44)) continue;
         const rotation = Number((grassRng() * Math.PI * 2).toFixed(3));
         const node: WorldBushNode = {
           id: nextGrassBushId++,

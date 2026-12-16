@@ -68,9 +68,27 @@ describe('Phase 28: 3x Archipelago Expansion, Snow Biome, 21 Wildlife Species & 
     assert.ok(snowTrees.length >= 400, 'Snow islands must reuse snow-dusted Oak trees');
     assert.ok(snowBlueberryBushes.length >= 40, 'Snow islands must have snowy blueberry bushes');
     assert.ok(snowBareBushes.length >= 30, 'Snow islands must have snowy bare bushes');
-    assert.ok(snowLongGrass.length >= 40, 'Snow islands must have snowy long grass');
+    assert.ok(snowLongGrass.length >= 6000, `Snow islands must have abundant snowy long grass, got ${snowLongGrass.length}`);
     assert.ok(snowStoneRocks.length >= 40, 'Snow islands must have snowy stone rocks');
     assert.ok(snowCoalRocks.length >= 40, 'Snow islands must have snowy coal rocks');
+
+    // Verify dense long grass (kind === 12) across EVERY single one of the 18 islands
+    const grassByIsland = new Map<number, number>();
+    for (const b of room.world.bushes) {
+      if (b.kind !== 12) continue;
+      const info = classifyArchipelagoPoint(b.x, b.y, room.world.size);
+      assert.ok(info.island, `Long grass ${b.id} must lie on a valid island`);
+      assert.equal(Boolean(b.isSnow), info.island.biome === 'snow', `Snow grass flag mismatch on ${info.island.name}`);
+      grassByIsland.set(info.island.id, (grassByIsland.get(info.island.id) || 0) + 1);
+    }
+    for (const isl of ARCHIPELAGO_ISLANDS) {
+      const count = grassByIsland.get(isl.id) || 0;
+      const minExpected = isl.isMain ? 3000 : 800;
+      assert.ok(
+        count >= minExpected,
+        `Expected >= ${minExpected} long grass tufts on ${isl.name} (id=${isl.id}), got ${count}`
+      );
+    }
   });
 
   it('spawns all 10 Snow Biome species and 10 Oak species, keeping Crocodile Lakes strictly duck-free', () => {
