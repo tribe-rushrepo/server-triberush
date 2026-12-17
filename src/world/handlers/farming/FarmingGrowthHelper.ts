@@ -1,7 +1,7 @@
 import { CONFIG } from '../../../config/index.js';
 import type { CropKind, WorldFarmlandTile, WorldPlacedStructure } from '../../../models/types.js';
 import type { WorldRoomContext } from '../roomContext.js';
-import { isStrictLandGrassPoint } from '../../terrain/islandArchipelago.js';
+import { classifyArchipelagoPoint } from '../../terrain/islandArchipelago.js';
 
 export function getCropGrowthDays(cropType: CropKind): number {
   if (cropType === 'potato') return Math.max(1, Math.round(CONFIG.POTATO_GROWTH_MS / CONFIG.DAY_CYCLE_MS));
@@ -33,13 +33,23 @@ export function isNearIrrigationBuilding(ctx: WorldRoomContext, x: number, y: nu
 }
 
 function isNaturalWaterAtPoint(ctx: WorldRoomContext, x: number, y: number, pad = 28): boolean {
-  if (!isStrictLandGrassPoint(x, y, ctx.world.size, -0.02)) return true;
+  if (ctx.world.size >= 50000) {
+    const arch = classifyArchipelagoPoint(x, y, ctx.world.size);
+    if (arch.isSeawater) return true;
+    // Allow scooping only right at the ocean water's edge (within `pad` px of shoreline), NEVER on dry beach sand!
+    if (arch.island) {
+      const minAxis = Math.max(800, Math.min(arch.island.rx, arch.island.ry));
+      const shoreRatioMargin = pad / minAxis;
+      if (arch.radialRatio >= 1.0 - shoreRatioMargin) return true;
+    }
+  }
   for (let i = 0; i < ctx.world.ponds.length; i++) {
     const p = ctx.world.ponds[i];
     if (Math.hypot(x - p.x, y - p.y) <= p.radius + pad) return true;
   }
   for (let i = 0; i < ctx.world.lakes.length; i++) {
     const l = ctx.world.lakes[i];
+    if (l.lakeType === 'frozen') continue;
     if (Math.hypot(x - l.x, y - l.y) <= l.outerRadius + pad) return true;
   }
   return false;

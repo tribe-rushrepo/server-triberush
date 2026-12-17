@@ -8,6 +8,7 @@ import type {
   WorldMudNode,
   WorldPondNode,
   WorldRockNode,
+  WorldTallgrassFieldNode,
   WorldTreeNode
 } from '../../models/types.js';
 import {
@@ -15,6 +16,7 @@ import {
   MAINLAND_LEGACY_OFFSET,
   getNormalizedIslandRadialRatio
 } from './islandArchipelago.js';
+import { populateMainlandOuterRimTallgrass } from './tallgrassFieldGen.js';
 import {
   BAKED_POND_POLYGONS,
   createSeededRng,
@@ -24,8 +26,10 @@ import {
 
 export interface MainlandOuterRimTarget {
   readonly seed: number;
+  readonly size: number;
   readonly ponds: WorldPondNode[];
   readonly mudPatches: WorldMudNode[];
+  readonly tallgrassFields: WorldTallgrassFieldNode[];
   readonly fallenLogs: WorldFallenLogNode[];
   readonly trees: WorldTreeNode[];
   readonly rocks: WorldRockNode[];
@@ -39,6 +43,8 @@ export interface MainlandOuterRimTarget {
   registerTreeBucket(node: WorldTreeNode, marginRadius: number): void;
   registerRockBucket(node: WorldRockNode, marginRadius: number): void;
   registerBushBucket(node: WorldBushNode, marginRadius: number): void;
+  registerTallgrassField(field: WorldTallgrassFieldNode): void;
+  isPointInTallgrass(x: number, y: number, pad?: number): boolean;
   overlapsWaterOrMud(x: number, y: number, padding?: number): boolean;
   overlapsAnySolid(x: number, y: number, minGapRadius: number): boolean;
 }
@@ -142,6 +148,15 @@ export function populateMainlandOuterRim(target: MainlandOuterRimTarget): void {
     placedMuds++;
   }
 
+  // 2.5. Pure Swaying Tallgrass Fields (Mainland Outer Rim — placed before obstacles)
+  populateMainlandOuterRimTallgrass({
+    seed: target.seed,
+    size: target.size,
+    tallgrassFields: target.tallgrassFields,
+    registerTallgrassField: (f) => target.registerTallgrassField(f),
+    overlapsWaterOrMud: (x, y, pad) => target.overlapsWaterOrMud(x, y, pad)
+  });
+
   // 3. Mossy Fallen Logs
   const targetLogs = 28;
   let placedLogs = 0;
@@ -149,6 +164,7 @@ export function populateMainlandOuterRim(target: MainlandOuterRimTarget): void {
     const pt = sampleRimPt(0.86);
     if (!pt) continue;
     if (target.overlapsWaterOrMud(pt.x, pt.y, 68)) continue;
+    if (target.isPointInTallgrass(pt.x, pt.y, 64)) continue;
     if (target.overlapsAnySolid(pt.x, pt.y, 96)) continue;
     const rotation = Number((rng() * Math.PI * 2).toFixed(3));
     const variant = Math.floor(rng() * 2) as 0 | 1;
@@ -174,6 +190,7 @@ export function populateMainlandOuterRim(target: MainlandOuterRimTarget): void {
     const pt = sampleRimPt(0.945);
     if (!pt) continue;
     if (target.overlapsWaterOrMud(pt.x, pt.y, 46)) continue;
+    if (target.isPointInTallgrass(pt.x, pt.y, 56)) continue;
     const spRoll = rng();
     const kind: TreeKind =
       pt.ratio >= 0.815
@@ -222,6 +239,7 @@ export function populateMainlandOuterRim(target: MainlandOuterRimTarget): void {
     const radius = RADIUS_BY_TIER[sizeTier];
     const hasCoal = rng() < 0.6;
     if (target.overlapsWaterOrMud(pt.x, pt.y, radius + 18)) continue;
+    if (target.isPointInTallgrass(pt.x, pt.y, radius + 28)) continue;
     if (target.overlapsAnySolid(pt.x, pt.y, radius + 44)) continue;
     const rotation = Number((rng() * Math.PI * 2).toFixed(3));
     const maxHp = hasCoal ? COAL_HP_BY_TIER[sizeTier] : STONE_HP_BY_TIER[sizeTier];
@@ -258,6 +276,7 @@ export function populateMainlandOuterRim(target: MainlandOuterRimTarget): void {
     const spawnsFruit = rng() < 0.6;
     const stickDrops = (2 + Math.floor(rng() * 3)) as 2 | 3 | 4;
     if (target.overlapsWaterOrMud(pt.x, pt.y, radius + 10)) continue;
+    if (target.isPointInTallgrass(pt.x, pt.y, radius + 20)) continue;
     if (target.overlapsAnySolid(pt.x, pt.y, radius + 16)) continue;
     const rotation = Number((rng() * Math.PI * 2).toFixed(3));
     const node: WorldBushNode = {
@@ -290,6 +309,7 @@ export function populateMainlandOuterRim(target: MainlandOuterRimTarget): void {
     const kind = Math.floor(rng() * 5) as 0 | 1 | 2 | 3 | 4;
     const scale = Number((0.85 + rng() * 0.35).toFixed(3));
     if (target.overlapsWaterOrMud(pt.x, pt.y, 16)) continue;
+    if (target.isPointInTallgrass(pt.x, pt.y, 18)) continue;
     if (target.overlapsAnySolid(pt.x, pt.y, 18)) continue;
     const rotation = Number((rng() * Math.PI * 2).toFixed(3));
     target.flowers.push({ id: nextFlowerId++, kind, x: pt.x, y: pt.y, scale, rotation });

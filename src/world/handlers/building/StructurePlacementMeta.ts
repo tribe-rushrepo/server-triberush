@@ -1,5 +1,6 @@
 import { CONFIG } from '../../../config/index.js';
 import type { StructureKind } from '../../../models/types.js';
+import type { WorldRoomContext } from '../roomContext.js';
 
 export interface StructurePlacementSpec {
   tilesW: number;
@@ -181,4 +182,74 @@ export function getStructurePlacementSpec(kind: StructureKind): StructurePlaceme
         isFuelBurner: true
       };
   }
+}
+
+/**
+ * Destroys ONLY natural trees, rocks, and bushes whose actual collision circle overlaps
+ * the placed Tribe Totem footprint, leaving non-colliding surrounding resources untouched.
+ */
+export function clearCollidingResourcesAtCircle(
+  ctx: WorldRoomContext,
+  cx: number,
+  cy: number,
+  clearRadius: number,
+  now: number
+): { treesCleared: number; rocksCleared: number; bushesCleared: number } {
+  let treesCleared = 0;
+  let rocksCleared = 0;
+  let bushesCleared = 0;
+
+  const trees = ctx.world.queryNearbyTrees(cx, cy);
+  for (let i = 0; i < trees.length; i++) {
+    const t = trees[i];
+    if (t.destroyedAt !== null) continue;
+    const minD = clearRadius + t.trunkRadius;
+    if ((t.x - cx) * (t.x - cx) + (t.y - cy) * (t.y - cy) >= minD * minD) continue;
+    t.hp = 0;
+    t.destroyedAt = now;
+    ctx.world.alteredTreeIds.add(t.id);
+    ctx.pendingTreeRespawns.add(t);
+    ctx.world.removeSolidCollider('tree', t.id, t.x, t.y, t.trunkRadius);
+    ctx.emitRosterEvent({ type: 'TREE_HIT', id: t.id, hp: 0, maxHp: t.maxHp, destroyed: true });
+    treesCleared++;
+  }
+
+  const rocks = ctx.world.queryNearbyRocks(cx, cy);
+  for (let i = 0; i < rocks.length; i++) {
+    const r = rocks[i];
+    if (r.destroyedAt !== null) continue;
+    const minD = clearRadius + r.radius;
+    if ((r.x - cx) * (r.x - cx) + (r.y - cy) * (r.y - cy) >= minD * minD) continue;
+    r.hp = 0;
+    r.destroyedAt = now;
+    ctx.world.alteredRockIds.add(r.id);
+    ctx.pendingRockRespawns.add(r);
+    ctx.world.removeSolidCollider('rock', r.id, r.x, r.y, r.radius);
+    ctx.emitRosterEvent({ type: 'ROCK_HIT', id: r.id, hp: 0, maxHp: r.maxHp, destroyed: true });
+    rocksCleared++;
+  }
+
+  const bushes = ctx.world.queryNearbyBushes(cx, cy);
+  for (let i = 0; i < bushes.length; i++) {
+    const b = bushes[i];
+    if (b.destroyedAt !== null) continue;
+    const minD = clearRadius + b.radius;
+    if ((b.x - cx) * (b.x - cx) + (b.y - cy) * (b.y - cy) >= minD * minD) continue;
+    b.hp = 0;
+    b.destroyedAt = now;
+    b.hasFruit = false;
+    ctx.world.alteredBushIds.add(b.id);
+    ctx.pendingBushRespawns.add(b);
+    ctx.emitRosterEvent({
+      type: 'BUSH_HIT',
+      id: b.id,
+      hp: 0,
+      maxHp: b.maxHp,
+      hasFruit: false,
+      destroyed: true
+    });
+    bushesCleared++;
+  }
+
+  return { treesCleared, rocksCleared, bushesCleared };
 }

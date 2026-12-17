@@ -177,6 +177,28 @@ export interface WorldFlowerNode {
   rotation: number;
 }
 
+export interface WorldTallgrassLobe {
+  cx: number;
+  cy: number;
+  rx: number;
+  ry: number;
+}
+
+export interface WorldTallgrassFieldNode {
+  id: number;
+  x: number;
+  y: number;
+  minX: number;
+  maxX: number;
+  minY: number;
+  maxY: number;
+  maxRadius: number;
+  sizeClass: 'S' | 'M' | 'L';
+  islandId: number;
+  isSnow: boolean;
+  lobes: WorldTallgrassLobe[];
+}
+
 export interface WorldGroundDrop {
   id: number;
   itemId: ItemId;

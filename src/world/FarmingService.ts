@@ -174,6 +174,7 @@ export class FarmingService {
     const tileHalf = CONFIG.BUILD_GRID_SIZE * 0.5;
     if (!isStrictLandGrassPoint(gx, gy, ctx.world.size, 0.015)) return 'water or beach sand';
     if (ctx.world.overlapsWaterOrMud(gx, gy, tileHalf - 6)) return 'water or mud';
+    if (ctx.world.isPointInTallgrass(gx, gy, tileHalf - 6)) return 'tallgrass';
     if (ctx.world.overlapsAnySolid(gx, gy, tileHalf - 8)) return 'an obstacle or structure';
 
     for (const s of ctx.placedStructures.values()) {
@@ -402,9 +403,15 @@ export class FarmingService {
       return { ok: false, error: 'Equip a Wooden Bucket or Water Bucket.' };
     }
 
-    // 1. Check scooping water from any water source (Pond, Lake, Ocean shoreline) within BUCKET_REACH_RADIUS
+    const gx = snapTileCenter(rawX);
+    const gy = snapTileCenter(rawY);
+    const clickedTile = this.tiles.get(farmlandKey(gx, gy));
+
+    // 1. Check scooping water ONLY when holding an empty bucket OR when not clicking tilled Farmland Soil
+    // (Prevents a full Water Bucket from endlessly refilling instead of pouring on crops near water/wells!)
     const clickDist = Math.hypot(rawX - player.x, rawY - player.y);
-    if (isWaterSourceAtPoint(ctx, rawX, rawY, 34)) {
+    const shouldTryScoop = held.itemId === 'wooden_bucket' || !clickedTile;
+    if (shouldTryScoop && isWaterSourceAtPoint(ctx, rawX, rawY, 34)) {
       const playerNearWater = isWaterSourceAtPoint(ctx, player.x, player.y, CONFIG.BUCKET_REACH_RADIUS);
       if (!playerNearWater && clickDist > CONFIG.BUCKET_REACH_RADIUS + 20) {
         return { ok: false, error: 'Walk closer to the water edge to fill your Wooden Bucket.' };
@@ -422,12 +429,10 @@ export class FarmingService {
     }
 
     // 2. Pouring water onto tilled Farmland Soil
-    const gx = snapTileCenter(rawX);
-    const gy = snapTileCenter(rawY);
     if (Math.hypot(gx - player.x, gy - player.y) > CONFIG.BUCKET_REACH_RADIUS + 10) {
       return { ok: false, error: 'Walk closer to pour water onto this soil.' };
     }
-    const tile = this.tiles.get(farmlandKey(gx, gy));
+    const tile = clickedTile;
     if (!tile) {
       return {
         ok: false,

@@ -157,7 +157,13 @@ describe('2. Server-Authoritative Survival Loop: 32 Max Stack, Stone & Coal Mini
     assert.strictEqual(room.handleCraftItem('u1', 'tribe_totem').ok, false);
 
     // 3. Stone Rock & Coal Rock must reject bare hands and break only with Wooden Pickaxe
-    const stoneRock = room.world.rocks.find((r) => !r.hasCoal)!;
+    const stoneRock = room.world.rocks.find(
+      (r) =>
+        !r.hasCoal &&
+        room.world
+          .queryNearbyBushes(r.x - r.radius - 30, r.y)
+          .every((b) => Math.hypot(b.x - (r.x - r.radius - 30), b.y - r.y) > 105)
+    )!;
     player.x = stoneRock.x - stoneRock.radius - 30;
     player.y = stoneRock.y;
     player.angle = 0;

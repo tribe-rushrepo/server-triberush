@@ -176,6 +176,31 @@ export class CompactColliderIndex {
     return false;
   }
 
+  public overlapsAnyNonResource(x: number, y: number, minGapRadius: number): boolean {
+    const searchR = minGapRadius + this.maxColliderRadius;
+    const minCx = Math.max(0, Math.floor((x - searchR) / this.cellSize));
+    const maxCx = Math.min(this.gridCols - 1, Math.floor((x + searchR) / this.cellSize));
+    const minCy = Math.max(0, Math.floor((y - searchR) / this.cellSize));
+    const maxCy = Math.min(this.gridCols - 1, Math.floor((y + searchR) / this.cellSize));
+
+    for (let cy = minCy; cy <= maxCy; cy++) {
+      for (let cx = minCx; cx <= maxCx; cx++) {
+        let cur = this.cellHead.get(this.bucketKey(cx, cy));
+        while (cur !== undefined && cur !== -1) {
+          // Skip natural trees (0) and rocks (1) so Tribe Totem can auto-clear them
+          if (this.kindCode[cur] >= 2) {
+            const dx = x - this.posX[cur];
+            const dy = y - this.posY[cur];
+            const minDist = minGapRadius + this.rad[cur];
+            if (dx * dx + dy * dy < minDist * minDist) return true;
+          }
+          cur = this.nextIdx[cur];
+        }
+      }
+    }
+    return false;
+  }
+
   public resolveCirclesInCell(
     cx: number,
     cy: number,

@@ -5,12 +5,14 @@ import type {
   WorldBushNode,
   WorldLakeNode,
   WorldRockNode,
+  WorldTallgrassFieldNode,
   WorldTreeNode
 } from '../../models/types.js';
 import {
   ARCHIPELAGO_ISLANDS,
   getNormalizedIslandRadialRatio
 } from './islandArchipelago.js';
+import { populateOuterIslandTallgrass } from './tallgrassFieldGen.js';
 import {
   BAKED_LAKE_POLYGONS,
   createSeededRng,
@@ -20,7 +22,9 @@ import {
 
 export interface OuterIslandsPopulateTarget {
   readonly seed: number;
+  readonly size: number;
   readonly lakes: WorldLakeNode[];
+  readonly tallgrassFields: WorldTallgrassFieldNode[];
   readonly trees: WorldTreeNode[];
   readonly rocks: WorldRockNode[];
   readonly bushes: WorldBushNode[];
@@ -32,6 +36,8 @@ export interface OuterIslandsPopulateTarget {
   registerTreeBucket(node: WorldTreeNode, marginRadius: number): void;
   registerRockBucket(node: WorldRockNode, marginRadius: number): void;
   registerBushBucket(node: WorldBushNode, marginRadius: number): void;
+  registerTallgrassField(field: WorldTallgrassFieldNode): void;
+  isPointInTallgrass(x: number, y: number, pad?: number): boolean;
   overlapsWaterOrMud(x: number, y: number, padding?: number): boolean;
   overlapsAnySolid(x: number, y: number, minGapRadius: number): boolean;
 }
@@ -158,6 +164,19 @@ export function populateArchipelagoOuterIslands(target: OuterIslandsPopulateTarg
       placedLakes++;
     }
 
+    // 0.5. Pure Swaying Tallgrass Fields (on every outer Oak & Snow island, clear of lakes/obstacles)
+    populateOuterIslandTallgrass(
+      {
+        seed: target.seed,
+        size: target.size,
+        tallgrassFields: target.tallgrassFields,
+        registerTallgrassField: (f) => target.registerTallgrassField(f),
+        overlapsWaterOrMud: (x, y, pad) => target.overlapsWaterOrMud(x, y, pad)
+      },
+      isl,
+      areaScale
+    );
+
     // 1. Rocks (Snowy Stone & Snowy Coal on Snow islands; Basalt/Limestone/Ochre on Oak)
     const targetRocks = Math.min(180, Math.max(55, Math.round(130 * areaScale)));
     let placedRocks = 0;
@@ -177,6 +196,7 @@ export function populateArchipelagoOuterIslands(target: OuterIslandsPopulateTarg
         : kind === 4 || (kind === 6 && rng() < 0.25);
 
       if (target.overlapsWaterOrMud(x, y, radius + 42)) continue;
+      if (target.isPointInTallgrass(x, y, radius + 28)) continue;
       if (target.overlapsAnySolid(x, y, radius + 34)) continue;
 
       const rotation = Number((rng() * Math.PI * 2).toFixed(3));
@@ -224,6 +244,7 @@ export function populateArchipelagoOuterIslands(target: OuterIslandsPopulateTarg
       );
 
       if (target.overlapsWaterOrMud(x, y, trunkRadius + 48)) continue;
+      if (target.isPointInTallgrass(x, y, trunkRadius + 46)) continue;
       if (target.overlapsAnySolid(x, y, canopyRadius * 0.56)) continue;
 
       const rotation = Number((rng() * Math.PI * 2).toFixed(3));
@@ -267,6 +288,7 @@ export function populateArchipelagoOuterIslands(target: OuterIslandsPopulateTarg
       const spawnsFruit = rng() < (isSnow ? 0.55 : 0.6);
       const stickDrops = (2 + Math.floor(rng() * 3)) as 2 | 3 | 4;
       if (target.overlapsWaterOrMud(x, y, radius + 24)) continue;
+      if (target.isPointInTallgrass(x, y, radius + 20)) continue;
       if (target.overlapsAnySolid(x, y, radius + 12)) continue;
 
       const rotation = Number((rng() * Math.PI * 2).toFixed(3));

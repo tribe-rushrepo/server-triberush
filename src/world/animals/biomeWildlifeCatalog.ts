@@ -26,7 +26,7 @@ export const BIOME_WILDLIFE_SPECIES: Record<
   | 'bear',
   AnimalSpeciesSpec
 > = {
-  // ---- 10 SNOW BIOME SPECIES (+ CUB) ----
+  // ---- SNOW BIOME SPECIES (drops intentionally disabled until custom drop table is assigned) ----
   polar_bear: {
     kind: 'polar_bear',
     maxHp: 210,
@@ -34,9 +34,9 @@ export const BIOME_WILDLIFE_SPECIES: Record<
     roamSpeed: 88,
     fleeSpeed: 265,
     knockbackResist: 0.75,
-    meatItem: 'raw_beef',
-    meatMin: 3,
-    meatMax: 4,
+    meatItem: '',
+    meatMin: 0,
+    meatMax: 0,
     leatherChance: 0
   },
   polar_bear_cub: {
@@ -46,9 +46,9 @@ export const BIOME_WILDLIFE_SPECIES: Record<
     roamSpeed: 96,
     fleeSpeed: 225,
     knockbackResist: 0.25,
-    meatItem: 'raw_beef',
-    meatMin: 1,
-    meatMax: 2,
+    meatItem: '',
+    meatMin: 0,
+    meatMax: 0,
     leatherChance: 0
   },
   snow_leopard: {
@@ -58,9 +58,9 @@ export const BIOME_WILDLIFE_SPECIES: Record<
     roamSpeed: 108,
     fleeSpeed: 315,
     knockbackResist: 0.45,
-    meatItem: 'raw_beef',
-    meatMin: 2,
-    meatMax: 3,
+    meatItem: '',
+    meatMin: 0,
+    meatMax: 0,
     leatherChance: 0
   },
   arctic_owl: {
@@ -80,9 +80,9 @@ export const BIOME_WILDLIFE_SPECIES: Record<
     radius: 19,
     roamSpeed: 102,
     fleeSpeed: 295,
-    meatItem: 'raw_rabbit',
-    meatMin: 1,
-    meatMax: 1,
+    meatItem: '',
+    meatMin: 0,
+    meatMax: 0,
     leatherChance: 0
   },
   penguin: {
@@ -91,9 +91,9 @@ export const BIOME_WILDLIFE_SPECIES: Record<
     radius: 16,
     roamSpeed: 64,
     fleeSpeed: 235,
-    meatItem: 'raw_duck',
-    meatMin: 1,
-    meatMax: 2,
+    meatItem: '',
+    meatMin: 0,
+    meatMax: 0,
     leatherChance: 0
   },
   arctic_rabbit: {
@@ -102,9 +102,9 @@ export const BIOME_WILDLIFE_SPECIES: Record<
     radius: 14,
     roamSpeed: 90,
     fleeSpeed: 275,
-    meatItem: 'raw_rabbit',
-    meatMin: 1,
-    meatMax: 2,
+    meatItem: '',
+    meatMin: 0,
+    meatMax: 0,
     leatherChance: 0
   },
   arctic_tern: {
@@ -125,9 +125,9 @@ export const BIOME_WILDLIFE_SPECIES: Record<
     roamSpeed: 98,
     fleeSpeed: 285,
     knockbackResist: 0.5,
-    meatItem: 'raw_beef',
-    meatMin: 2,
-    meatMax: 2,
+    meatItem: '',
+    meatMin: 0,
+    meatMax: 0,
     leatherChance: 0
   },
   reindeer: {
@@ -137,9 +137,9 @@ export const BIOME_WILDLIFE_SPECIES: Record<
     roamSpeed: 86,
     fleeSpeed: 310,
     knockbackResist: 0.35,
-    meatItem: 'raw_venison',
-    meatMin: 2,
-    meatMax: 3,
+    meatItem: '',
+    meatMin: 0,
+    meatMax: 0,
     leatherChance: 0
   },
   walrus: {
@@ -149,13 +149,13 @@ export const BIOME_WILDLIFE_SPECIES: Record<
     roamSpeed: 48,
     fleeSpeed: 185,
     knockbackResist: 0.8,
-    meatItem: 'raw_beef',
-    meatMin: 3,
-    meatMax: 4,
+    meatItem: '',
+    meatMin: 0,
+    meatMax: 0,
     leatherChance: 0
   },
 
-  // ---- OAK BIOME NEW SPECIES (3 Butterflies run 100% client-side) ----
+  // ---- OAK BIOME EXPANDED SPECIES (drops intentionally disabled until custom drop table is assigned) ----
   crocodile: {
     kind: 'crocodile',
     maxHp: 195,
@@ -163,9 +163,9 @@ export const BIOME_WILDLIFE_SPECIES: Record<
     roamSpeed: 76,
     fleeSpeed: 245,
     knockbackResist: 0.72,
-    meatItem: 'raw_beef',
-    meatMin: 2,
-    meatMax: 3,
+    meatItem: '',
+    meatMin: 0,
+    meatMax: 0,
     leatherChance: 0
   },
   ant_mound: {
@@ -208,9 +208,9 @@ export const BIOME_WILDLIFE_SPECIES: Record<
     radius: 14,
     roamSpeed: 88,
     fleeSpeed: 270,
-    meatItem: 'raw_rabbit',
-    meatMin: 1,
-    meatMax: 2,
+    meatItem: '',
+    meatMin: 0,
+    meatMax: 0,
     leatherChance: 0
   },
   horse: {
@@ -220,10 +220,10 @@ export const BIOME_WILDLIFE_SPECIES: Record<
     roamSpeed: 98,
     fleeSpeed: 325,
     knockbackResist: 0.35,
-    meatItem: 'raw_beef',
-    meatMin: 2,
-    meatMax: 3,
-    leatherChance: 0 // Custom 3x / 5x drop handled below
+    meatItem: '',
+    meatMin: 0,
+    meatMax: 0,
+    leatherChance: 0
   },
   peacock: {
     kind: 'peacock',
@@ -231,9 +231,9 @@ export const BIOME_WILDLIFE_SPECIES: Record<
     radius: 20,
     roamSpeed: 72,
     fleeSpeed: 195,
-    meatItem: 'raw_chicken',
-    meatMin: 1,
-    meatMax: 2,
+    meatItem: '',
+    meatMin: 0,
+    meatMax: 0,
     leatherChance: 0
   },
   tiger: {
@@ -241,11 +241,11 @@ export const BIOME_WILDLIFE_SPECIES: Record<
     maxHp: 185,
     radius: 35,
     roamSpeed: 112,
-    fleeSpeed: 375, // Faster than sprinting player (335 px/s)!
+    fleeSpeed: 375,
     knockbackResist: 0.58,
-    meatItem: 'raw_beef',
-    meatMin: 3,
-    meatMax: 3,
+    meatItem: '',
+    meatMin: 0,
+    meatMax: 0,
     leatherChance: 0
   },
   deer: {
@@ -253,10 +253,10 @@ export const BIOME_WILDLIFE_SPECIES: Record<
     maxHp: 110,
     radius: 25,
     roamSpeed: 88,
-    fleeSpeed: 395, // Faster than sprinting player (335 px/s) when hit!
-    meatItem: 'raw_venison',
-    meatMin: 2,
-    meatMax: 3,
+    fleeSpeed: 395,
+    meatItem: '',
+    meatMin: 0,
+    meatMax: 0,
     leatherChance: 0
   },
   panther: {
@@ -264,11 +264,11 @@ export const BIOME_WILDLIFE_SPECIES: Record<
     maxHp: 165,
     radius: 33,
     roamSpeed: 118,
-    fleeSpeed: 410, // Much faster than humans at night!
+    fleeSpeed: 410,
     knockbackResist: 0.52,
-    meatItem: 'raw_beef',
-    meatMin: 2,
-    meatMax: 2,
+    meatItem: '',
+    meatMin: 0,
+    meatMax: 0,
     leatherChance: 0
   },
   bear: {
@@ -278,9 +278,9 @@ export const BIOME_WILDLIFE_SPECIES: Record<
     roamSpeed: 84,
     fleeSpeed: 265,
     knockbackResist: 0.72,
-    meatItem: 'raw_beef',
-    meatMin: 3,
-    meatMax: 4,
+    meatItem: '',
+    meatMin: 0,
+    meatMax: 0,
     leatherChance: 0
   }
 };
@@ -306,93 +306,14 @@ export function isSnowSpecies(kind: AnimalKind): boolean {
 }
 
 /**
- * Spawns species-specific Phase 28 bonus drops on death (Horse 3x/5x leather,
- * Antlers, Arctic Fur, Walrus Tusks, Blubber, Cobra Venom Sac, Peacock Plumes, etc.).
+ * Bonus drops for expanded wildlife are currently disabled pending custom drop definitions.
  */
 export function spawnBiomeWildlifeBonusDrops(
   animal: WorldAnimalEntity,
-  callbacks: AnimalCombatCallbacks,
-  rollOverride?: number
+  _callbacks: AnimalCombatCallbacks,
+  _rollOverride?: number
 ): void {
-  const roll = typeof rollOverride === 'number' ? rollOverride : Math.random();
-  const { x, y, kind } = animal;
-  switch (kind) {
-    case 'polar_bear':
-      callbacks.onSpawnDrop('arctic_fur', roll < 0.5 ? 2 : 3, x, y);
-      callbacks.onSpawnDrop('blubber', 1, x, y);
-      break;
-    case 'polar_bear_cub':
-      callbacks.onSpawnDrop('arctic_fur', 1, x, y);
-      break;
-    case 'snow_leopard':
-      callbacks.onSpawnDrop('arctic_fur', 2, x, y);
-      break;
-    case 'arctic_owl':
-      callbacks.onSpawnDrop('feather', roll < 0.5 ? 3 : 5, x, y);
-      break;
-    case 'arctic_fox':
-      callbacks.onSpawnDrop('arctic_fur', roll < 0.5 ? 1 : 2, x, y);
-      break;
-    case 'penguin':
-      callbacks.onSpawnDrop('feather', 2, x, y);
-      callbacks.onSpawnDrop('blubber', 1, x, y);
-      break;
-    case 'arctic_rabbit':
-      callbacks.onSpawnDrop('arctic_fur', 1, x, y);
-      break;
-    case 'arctic_tern':
-      callbacks.onSpawnDrop('feather', roll < 0.5 ? 2 : 3, x, y);
-      break;
-    case 'wolverine':
-      callbacks.onSpawnDrop('arctic_fur', 2, x, y);
-      break;
-    case 'reindeer':
-      callbacks.onSpawnDrop('antler', roll < 0.4 ? 2 : 1, x, y);
-      callbacks.onSpawnDrop('arctic_fur', 1, x, y);
-      break;
-    case 'walrus':
-      callbacks.onSpawnDrop('walrus_tusk', 2, x, y);
-      callbacks.onSpawnDrop('blubber', roll < 0.5 ? 2 : 3, x, y);
-      break;
-    case 'crocodile':
-      callbacks.onSpawnDrop('crocodile_hide', roll < 0.45 ? 2 : 1, x, y);
-      break;
-    case 'ant_mound':
-      callbacks.onSpawnDrop('ant_nectar', roll < 0.5 ? 2 : 3, x, y);
-      if (animal.storedFoodItems && animal.storedFoodItems.length > 0) {
-        for (const st of animal.storedFoodItems) {
-          callbacks.onSpawnDrop(st.itemId, st.count, x, y);
-        }
-        animal.storedFoodItems.length = 0;
-      }
-      break;
-    case 'cobra':
-      callbacks.onSpawnDrop('venom_sac', 1, x, y);
-      break;
-    case 'horse':
-      // Horse drops 5x Leather (35% chance) OR 3x Leather (65% chance)
-      callbacks.onSpawnDrop('leather', roll < 0.35 ? 5 : 3, x, y);
-      break;
-    case 'peacock':
-      callbacks.onSpawnDrop('peacock_plume', roll < 0.5 ? 2 : 3, x, y);
-      callbacks.onSpawnDrop('feather', 2, x, y);
-      break;
-    case 'tiger':
-      callbacks.onSpawnDrop('leather', 3, x, y);
-      break;
-    case 'deer':
-      callbacks.onSpawnDrop('antler', 1, x, y);
-      callbacks.onSpawnDrop('leather', 1, x, y);
-      break;
-    case 'panther':
-      callbacks.onSpawnDrop('panther_fang', 1, x, y);
-      callbacks.onSpawnDrop('leather', 3, x, y);
-      break;
-    case 'bear':
-      callbacks.onSpawnDrop('leather', 3, x, y);
-      callbacks.onSpawnDrop('blubber', 1, x, y);
-      break;
-    default:
-      break;
+  if (animal.storedFoodItems && animal.storedFoodItems.length > 0) {
+    animal.storedFoodItems.length = 0;
   }
 }

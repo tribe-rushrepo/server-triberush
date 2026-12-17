@@ -94,7 +94,8 @@ export class TribeRushAuthService {
   private async fetchHubJsonWithRetry(
     url: string,
     init: RequestInit,
-    maxAttempts = 2
+    maxAttempts = 2,
+    timeoutMs = 15_000
   ): Promise<{ ok: boolean; status: number; data: any; rawText: string }> {
     let lastErr: unknown = null;
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
@@ -106,7 +107,7 @@ export class TribeRushAuthService {
             'User-Agent': 'TribeRush-Server/1.0',
             ...(init.headers as Record<string, string> | undefined)
           },
-          signal: AbortSignal.timeout(15_000)
+          signal: AbortSignal.timeout(timeoutMs)
         });
         const rawText = await res.text().catch(() => '');
         let data: any = null;
@@ -192,12 +193,15 @@ export class TribeRushAuthService {
   public async exchangeHubToken(
     hubToken: string
   ): Promise<{ success: boolean; token: string; player: PlayerProfileData }> {
+    const localVerified = this.verifyToken(hubToken);
     const hubMeUrl = `${CONFIG.HUB_AUTH_API_URL}/api/auth/me`;
     try {
+      // Fast probe when token is already locally HMAC-verifiable so slow Hub responses never time out SSO
       const res = await this.fetchHubJsonWithRetry(
         hubMeUrl,
         { method: 'GET', headers: { Authorization: `Bearer ${hubToken}` } },
-        2
+        localVerified ? 1 : 2,
+        localVerified ? 4_500 : 6_500
       );
       if (res.ok && res.data?.player?.id) {
         return this.finalizeHubAuthPlayer({
@@ -211,20 +215,26 @@ export class TribeRushAuthService {
         });
       }
       if (res.status === 401 || res.status === 403) {
-        throw new Error(res.data?.error || 'Hub session expired. Please relaunch from Marble Games Hub.');
+        if (!localVerified) {
+          throw new Error(res.data?.error || 'Hub session expired. Please relaunch from Marble Games Hub.');
+        }
       }
       console.warn(
-        `[TRIBERUSH-AUTH] Hub /api/auth/me returned HTTP ${res.status}, trying local HMAC verification.`
+        `[TRIBERUSH-AUTH] Hub /api/auth/me returned HTTP ${res.status}, using local HMAC verification.`
       );
     } catch (err: any) {
-      if (err?.statusCode !== 502 && !/Could not reach Marble Games Hub/i.test(String(err?.message || ''))) {
+      if (
+        !localVerified &&
+        err?.statusCode !== 502 &&
+        !/Could not reach Marble Games Hub/i.test(String(err?.message || ''))
+      ) {
         throw err;
       }
-      console.warn(`[TRIBERUSH-AUTH] Hub /api/auth/me unreachable, trying local HMAC verification.`);
+      console.warn(`[TRIBERUSH-AUTH] Hub /api/auth/me unavailable, using local HMAC verification.`);
     }
 
     // Fallback: verify signed Hub token locally with shared JWT_SECRET
-    const verified = this.verifyToken(hubToken);
+    const verified = localVerified ?? this.verifyToken(hubToken);
     if (!verified) {
       throw new Error('Could not verify Marble Games Hub session. Please launch again from the Hub.');
     }
@@ -645,31 +655,18 @@ export class TribeRushAuthService {
           .select('id, username, is_banned')
           .ilike('username', targetName)
           .limit(5);
-        if (error) {
-          return { ok: false, error: `Database lookup failed: ${error.message}` };
-        }
-        const exact = (rows || []).filter(
-          (r: any) => String(r.username || '').toLowerCase() === targetLower
-        );
-        if (exact.length === 0) {
-          return { ok: false, error: `No account found matching "${targetName}".` };
-        }
-        if (exact.length > 1) {
-          return { ok: false, error: `Multiple accounts match "${targetName}". Unban via Supabase SQL.` };
-        }
+        if (error) return { ok: false, error: `Database lookup failed: ${error.message}` };
+        const exact = (rows || []).filter((r: any) => String(r.username || '').toLowerCase() === targetLower);
+        if (exact.length === 0) return { ok: false, error: `No account found matching "${targetName}".` };
+        if (exact.length > 1) return { ok: false, error: `Multiple accounts match "${targetName}". Unban via Supabase SQL.` };
         const row = exact[0];
         const { error: updErr } = await this.supabase
           .from('triberush_profiles')
           .update({ is_banned: false, ban_reason: null, updated_at: nowIso })
           .eq('id', row.id);
-        if (updErr) {
-          return { ok: false, error: `Failed to unban: ${updErr.message}` };
-        }
+        if (updErr) return { ok: false, error: `Failed to unban: ${updErr.message}` };
         const cached = this.memoryProfiles.get(String(row.id));
-        if (cached) {
-          cached.isBanned = false;
-          cached.banReason = null;
-        }
+        if (cached) { cached.isBanned = false; cached.banReason = null; }
         return { ok: true, username: String(row.username) };
       } catch (err: any) {
         return { ok: false, error: err?.message || 'Database error unbanning account.' };

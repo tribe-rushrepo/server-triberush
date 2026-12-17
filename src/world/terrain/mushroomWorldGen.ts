@@ -24,6 +24,7 @@ export interface MushroomGenTarget {
   readonly mushrooms: WorldMushroomNode[];
   readonly mushroomsById: Map<number, WorldMushroomNode>;
   registerMushroomBucket(node: WorldMushroomNode, marginRadius: number): void;
+  isPointInTallgrass(x: number, y: number, pad?: number): boolean;
   overlapsWaterOrMud(x: number, y: number, padding?: number): boolean;
   overlapsAnySolid(x: number, y: number, minGapRadius: number): boolean;
 }
@@ -110,6 +111,7 @@ export function populateWorldMushrooms(target: MushroomGenTarget): void {
     const y = Math.round(mainOrigin + margin + rng() * (mainSpan - margin * 2));
     if (isArchipelago && getNormalizedIslandRadialRatio(mainIsl, x, y) > mainMaxRatio) continue;
     if (target.overlapsWaterOrMud(x, y, 24)) continue;
+    if (target.isPointInTallgrass(x, y, 24)) continue;
     if (target.overlapsAnySolid(x, y, 22)) continue;
     if (tooClose(x, y, 130)) continue;
     const kind = Math.floor(rng() * 3) as 0 | 1 | 2;
@@ -133,6 +135,7 @@ export function populateWorldMushrooms(target: MushroomGenTarget): void {
         const x = Math.round(isl.cx + Math.cos(ang) * isl.rx * radFrac * 1.12);
         const y = Math.round(isl.cy + Math.sin(ang) * isl.ry * radFrac * 1.12);
         if (getNormalizedIslandRadialRatio(isl, x, y) > islMaxRatio) continue;
+        if (target.isPointInTallgrass(x, y, 24)) continue;
         if (target.overlapsAnySolid(x, y, 22)) continue;
         if (tooClose(x, y, 130)) continue;
         const kind = Math.floor(rng() * 3) as 0 | 1 | 2;

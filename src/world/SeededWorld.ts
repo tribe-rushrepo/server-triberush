@@ -1,13 +1,15 @@
 import { CONFIG } from '../config/index.js';
 import type {
   WorldBushNode, WorldFallenLogNode, WorldFernPatchNode, WorldFlowerNode,
-  WorldLakeNode, WorldMudNode, WorldMushroomNode, WorldPondNode, WorldRockNode, WorldTreeNode
+  WorldLakeNode, WorldMudNode, WorldMushroomNode, WorldPondNode, WorldRockNode,
+  WorldTallgrassFieldNode, WorldTreeNode
 } from '../models/types.js';
 import { populateOakBiome } from './terrain/biomeGenerator.js';
 import { CompactColliderIndex } from './terrain/CompactColliderIndex.js';
 import { CompactNodeSpatialIndex } from './terrain/CompactNodeSpatialIndex.js';
 import { CompactWildGrassStore } from './terrain/CompactWildGrassStore.js';
 import { populateWorldMushrooms } from './terrain/mushroomWorldGen.js';
+import { TallgrassSpatialIndex } from './terrain/tallgrassFieldGen.js';
 import { buildBoxHutWallColliders } from './handlers/building/BoxHutInteriorHelper.js';
 import {
   ARCHIPELAGO_ISLANDS,
@@ -47,6 +49,7 @@ export class SeededWorld {
   public readonly mudPatches: WorldMudNode[] = [];
   public readonly fallenLogs: WorldFallenLogNode[] = [];
   public readonly fernPatches: WorldFernPatchNode[] = [];
+  public readonly tallgrassFields: WorldTallgrassFieldNode[] = [];
 
   // Interactive Harvestable / Mineable Forest Nodes
   public readonly trees: WorldTreeNode[] = [];
@@ -70,6 +73,7 @@ export class SeededWorld {
   private rockIndex: CompactNodeSpatialIndex<WorldRockNode>;
   private bushIndex: CompactNodeSpatialIndex<WorldBushNode>;
   private mushroomIndex: CompactNodeSpatialIndex<WorldMushroomNode>;
+  private readonly tallgrassIndex: TallgrassSpatialIndex;
   public readonly wildGrass: CompactWildGrassStore;
   private readonly nearbyBushesScratch: WorldBushNode[] = [];
   private readonly resolveScratch: { x: number; y: number } = { x: 0, y: 0 };
@@ -91,6 +95,7 @@ export class SeededWorld {
     this.rockIndex = new CompactNodeSpatialIndex(this.rocks, size, COLLISION_CELL_SIZE);
     this.bushIndex = new CompactNodeSpatialIndex(this.bushes, size, COLLISION_CELL_SIZE);
     this.mushroomIndex = new CompactNodeSpatialIndex(this.mushrooms, size, COLLISION_CELL_SIZE);
+    this.tallgrassIndex = new TallgrassSpatialIndex(size);
     this.wildGrass = new CompactWildGrassStore(size, COLLISION_CELL_SIZE);
     this.generateOakBiome();
   }
@@ -98,13 +103,13 @@ export class SeededWorld {
   public regenerateWithSeed(newSeed: number): void {
     this.seed = newSeed;
     this.lakes.length = 0; this.ponds.length = 0; this.mudPatches.length = 0;
-    this.fallenLogs.length = 0; this.fernPatches.length = 0; this.trees.length = 0;
+    this.fallenLogs.length = 0; this.fernPatches.length = 0; this.tallgrassFields.length = 0; this.trees.length = 0;
     this.rocks.length = 0; this.bushes.length = 0; this.flowers.length = 0; this.mushrooms.length = 0;
     this.treesById.clear(); this.rocksById.clear(); this.bushesById.clear(); this.mushroomsById.clear();
     this.lakesById.clear(); this.pondsById.clear();
     this.colliderIndex.clear(); this.boxColliderBuckets.clear(); this.walkablePierZones.clear();
     this.speedZoneBuckets.clear(); this.treeIndex.clear(); this.rockIndex.clear();
-    this.bushIndex.clear(); this.mushroomIndex.clear(); this.wildGrass.clear();
+    this.bushIndex.clear(); this.mushroomIndex.clear(); this.tallgrassIndex.clear(); this.wildGrass.clear();
     this.alteredTreeIds.clear(); this.alteredRockIds.clear(); this.alteredBushIds.clear(); this.alteredMushroomIds.clear();
     this.relocatedTreeIds.clear(); this.relocatedRockIds.clear(); this.relocatedBushIds.clear();
     this.generateOakBiome();
@@ -117,6 +122,7 @@ export class SeededWorld {
       lakes: this.lakes,
       ponds: this.ponds,
       mudPatches: this.mudPatches,
+      tallgrassFields: this.tallgrassFields,
       fallenLogs: this.fallenLogs,
       trees: this.trees,
       rocks: this.rocks,
@@ -130,6 +136,8 @@ export class SeededWorld {
       registerTreeBucket: (node) => this.treeIndex.insert(node, this.trees.length - 1),
       registerRockBucket: (node) => this.rockIndex.insert(node, this.rocks.length - 1),
       registerBushBucket: (node) => this.bushIndex.insert(node, this.bushes.length - 1),
+      registerTallgrassField: (field) => this.tallgrassIndex.insert(field),
+      isPointInTallgrass: (x, y, pad) => this.tallgrassIndex.isPointInTallgrass(x, y, pad),
       addWildGrass: (id, x, y, radius, rotation, isSnow) => this.wildGrass.add(id, x, y, radius, rotation, isSnow),
       overlapsWaterOrMud: (x, y, pad) => this.overlapsWaterOrMud(x, y, pad),
       overlapsAnySolid: (x, y, gap) => this.overlapsAnySolid(x, y, gap)
@@ -140,6 +148,7 @@ export class SeededWorld {
       seed: this.seed, size: this.size, trees: this.trees,
       mushrooms: this.mushrooms, mushroomsById: this.mushroomsById,
       registerMushroomBucket: (node) => this.mushroomIndex.insert(node, this.mushrooms.length - 1),
+      isPointInTallgrass: (x, y, pad) => this.tallgrassIndex.isPointInTallgrass(x, y, pad),
       overlapsWaterOrMud: (x, y, pad) => this.overlapsWaterOrMud(x, y, pad),
       overlapsAnySolid: (x, y, gap) => this.overlapsAnySolid(x, y, gap)
     });
@@ -174,6 +183,7 @@ export class SeededWorld {
       }
       if (isBlockedByTerritory(cx, cy)) continue;
       if (this.overlapsWaterOrMud(cx, cy, clearanceRadius + 16)) continue;
+      if (this.tallgrassIndex.isPointInTallgrass(cx, cy, clearanceRadius + 20)) continue;
       if (this.overlapsAnySolid(cx, cy, clearanceRadius + 24)) continue;
       return { x: cx, y: cy };
     }
@@ -404,10 +414,17 @@ export class SeededWorld {
     }
   }
 
+  public isPointInTallgrass(x: number, y: number, pad: number = 0): boolean {
+    return this.tallgrassIndex.isPointInTallgrass(x, y, pad);
+  }
+
   public getMovementSpeedMultiplier(x: number, y: number): number {
     let minMult = 1.0;
     if (this.size >= 50000 && !this.isPointOnWalkablePier(x, y)) {
       minMult = Math.min(minMult, getArchipelagoSpeedMultFast(x, y, this.size));
+    }
+    if (minMult > CONFIG.TALLGRASS_SPEED_MULT && this.tallgrassIndex.isPointInTallgrass(x, y)) {
+      minMult = CONFIG.TALLGRASS_SPEED_MULT;
     }
     const cx = Math.max(0, Math.min(this.gridCols - 1, Math.floor(x / COLLISION_CELL_SIZE)));
     const cy = Math.max(0, Math.min(this.gridCols - 1, Math.floor(y / COLLISION_CELL_SIZE)));
@@ -491,6 +508,29 @@ export class SeededWorld {
 
   public overlapsAnySolid(x: number, y: number, minGapRadius: number): boolean {
     return this.colliderIndex.overlapsAny(x, y, minGapRadius);
+  }
+
+  public overlapsAnyNonResourceSolid(x: number, y: number, minGapRadius: number): boolean {
+    if (this.colliderIndex.overlapsAnyNonResource(x, y, minGapRadius)) return true;
+    if (this.boxColliderBuckets.size === 0) return false;
+    const pad = minGapRadius + 164;
+    const minCx = Math.max(0, Math.floor((x - pad) / COLLISION_CELL_SIZE));
+    const maxCx = Math.min(this.gridCols - 1, Math.floor((x + pad) / COLLISION_CELL_SIZE));
+    const minCy = Math.max(0, Math.floor((y - pad) / COLLISION_CELL_SIZE));
+    const maxCy = Math.min(this.gridCols - 1, Math.floor((y + pad) / COLLISION_CELL_SIZE));
+    for (let cy = minCy; cy <= maxCy; cy++) {
+      for (let cx = minCx; cx <= maxCx; cx++) {
+        const boxes = this.boxColliderBuckets.get(this.bucketKey(cx, cy));
+        if (!boxes) continue;
+        for (let i = 0; i < boxes.length; i++) {
+          const b = boxes[i];
+          const dx = x - Math.max(b.x - b.halfW, Math.min(x, b.x + b.halfW));
+          const dy = y - Math.max(b.y - b.halfH, Math.min(y, b.y + b.halfH));
+          if (dx * dx + dy * dy < minGapRadius * minGapRadius) return true;
+        }
+      }
+    }
+    return false;
   }
 
   public resetAllNodes(): void {

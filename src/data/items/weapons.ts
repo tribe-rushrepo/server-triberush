@@ -198,34 +198,5 @@ export const WILDLIFE_WEAPON_ITEMS: readonly Omit<ItemDefinition, 'netId'>[] = [
       outputCount: 1,
       station: 'hand'
     }
-  },
-  {
-    id: 'antler_spear',
-    name: 'Antler Stag Spear',
-    category: 'Weapons',
-    maxStack: 1,
-    iconKey: 'antler_spear',
-    handStyle: 'spear_thrust',
-    trailTheme: 'spear',
-    toolTier: 2,
-    combat: {
-      cooldownMs: 580,
-      durationMs: 350,
-      reach: 118,
-      treeDmg: 10,
-      bushDmg: 12,
-      rockDmg: 0,
-      combatDmg: 23,
-      knockback: 245
-    },
-    recipe: {
-      costs: [
-        { itemId: 'antler', count: 2 },
-        { itemId: 'stick', count: 3 },
-        { itemId: 'rope', count: 1 }
-      ],
-      outputCount: 1,
-      station: 'hand'
-    }
   }
 ];

@@ -189,6 +189,9 @@ async function main() {
   );
 
   await fastify.listen({ port: CONFIG.PORT, host: CONFIG.HOST });
+  lastLoopSampleAt = Date.now();
+  lastEventLoopLagMs = 0;
+  maxEventLoopLagMs = 0;
   console.log(
     `[TRIBERUSH] Authoritative ${CONFIG.REGION_NAME} server (cap ${CONFIG.MAX_PLAYERS}) listening on ${CONFIG.HOST}:${CONFIG.PORT}`
   );

@@ -83,6 +83,12 @@ describe('Phase 10: Harvesting Forgiveness, Jitter-Safe Swings, 20Hz Responsive 
     hunter.activeSlot = 0;
 
     const chicken = room.animalService.animals.find((a) => a.kind === 'chicken')!;
+    for (const other of room.animalService.animals) {
+      if (other.id !== chicken.id && Math.hypot(other.x - hunter.x, other.y - hunter.y) < 180) {
+        other.x += 600;
+        other.y += 600;
+      }
+    }
     // Position chicken slightly to the side at point-blank overlap distance (dot ~ 0)
     chicken.x = hunter.x + 8;
     chicken.y = hunter.y + 34;

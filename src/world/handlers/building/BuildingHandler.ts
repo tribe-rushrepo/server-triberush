@@ -9,7 +9,7 @@ import { displacePlayersOverlappingBoat } from '../../pirateBoatCollision.js';
 import { snapGridLine, snapTileCenter, type WorldRoomContext } from '../roomContext.js';
 import { placePoleBannerCore } from './PoleBannerHandler.js';
 import { isBucketItem, isHoeItem, isPickaxeItem, isShovelItem } from '../../FarmingService.js';
-import { getStructurePlacementSpec, isMultiTileStructureKind } from './StructurePlacementMeta.js';
+import { clearCollidingResourcesAtCircle, getStructurePlacementSpec, isMultiTileStructureKind } from './StructurePlacementMeta.js';
 import { canStructureCoexistInsideBoxHut, doesWallOverlapAnyStructure } from './BoxHutInteriorHelper.js';
 import { getEffectiveStructureTiles, placeFloorTileCore } from './BenchAndFloorHandler.js';
 import {
@@ -269,9 +269,25 @@ export function placeBuildableEntityCore(
       restoreRelocatedIfFailed();
       return { ok: false, error: 'Cannot place Tribe Totem in water or mud.' };
     }
-    if (ctx.world.overlapsAnySolid(placeX, placeY, CONFIG.TOTEM_RADIUS + 10)) {
+    if (ctx.world.isPointInTallgrass(placeX, placeY, CONFIG.TOTEM_RADIUS + 8)) {
+      restoreRelocatedIfFailed();
+      return { ok: false, error: 'Cannot place Tribe Totem in tallgrass.' };
+    }
+    if (ctx.farmingService.hasFarmlandInRect(placeX, placeY, CONFIG.TOTEM_RADIUS + 4, CONFIG.TOTEM_RADIUS + 4)) {
+      restoreRelocatedIfFailed();
+      return { ok: false, error: 'Cannot place Tribe Totem on Farmland Soil.' };
+    }
+    if (ctx.world.overlapsAnyNonResourceSolid(placeX, placeY, CONFIG.TOTEM_RADIUS + 10)) {
       restoreRelocatedIfFailed();
       return { ok: false, error: 'Blocked by obstacle.' };
+    }
+    for (const s of ctx.placedStructures.values()) {
+      const shw = (s.tilesW * CONFIG.BUILD_GRID_SIZE) / 2;
+      const shh = (s.tilesH * CONFIG.BUILD_GRID_SIZE) / 2;
+      if (Math.abs(placeX - s.x) < CONFIG.TOTEM_RADIUS + 6 + shw && Math.abs(placeY - s.y) < CONFIG.TOTEM_RADIUS + 6 + shh) {
+        restoreRelocatedIfFailed();
+        return { ok: false, error: 'Blocked by existing structure.' };
+      }
     }
     if (
       ctx.totemService.doesClaimOverlapOtherTotem(
@@ -287,6 +303,7 @@ export function placeBuildableEntityCore(
     }
 
     onConsumeCost();
+    clearCollidingResourcesAtCircle(ctx, placeX, placeY, CONFIG.TOTEM_RADIUS + 10, now);
 
     const totem: WorldPlacedTotem = {
       id: ctx.nextTotemId(),

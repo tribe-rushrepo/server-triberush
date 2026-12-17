@@ -9,6 +9,7 @@ import type {
   WorldMudNode,
   WorldPondNode,
   WorldRockNode,
+  WorldTallgrassFieldNode,
   WorldTreeNode
 } from '../../models/types.js';
 import {
@@ -18,6 +19,7 @@ import {
 } from './islandArchipelago.js';
 import { populateArchipelagoOuterIslands } from './archipelagoOuterGen.js';
 import { populateMainlandOuterRim } from './mainlandOuterRimGen.js';
+import { populateMainlandCoreTallgrass } from './tallgrassFieldGen.js';
 import {
   BAKED_LAKE_POLYGONS,
   BAKED_POND_POLYGONS,
@@ -32,6 +34,7 @@ export interface BiomeGeneratorTarget {
   readonly lakes: WorldLakeNode[];
   readonly ponds: WorldPondNode[];
   readonly mudPatches: WorldMudNode[];
+  readonly tallgrassFields: WorldTallgrassFieldNode[];
   readonly fallenLogs: WorldFallenLogNode[];
   readonly trees: WorldTreeNode[];
   readonly rocks: WorldRockNode[];
@@ -45,6 +48,8 @@ export interface BiomeGeneratorTarget {
   registerTreeBucket(node: WorldTreeNode, marginRadius: number): void;
   registerRockBucket(node: WorldRockNode, marginRadius: number): void;
   registerBushBucket(node: WorldBushNode, marginRadius: number): void;
+  registerTallgrassField(field: WorldTallgrassFieldNode): void;
+  isPointInTallgrass(x: number, y: number, pad?: number): boolean;
   addWildGrass(id: number, x: number, y: number, radius: number, rotation: number, isSnow: boolean): void;
   overlapsWaterOrMud(x: number, y: number, padding?: number): boolean;
   overlapsAnySolid(x: number, y: number, minGapRadius: number): boolean;
@@ -194,6 +199,15 @@ export function populateOakBiome(target: BiomeGeneratorTarget): void {
     });
   }
 
+  // FEATURE 3.5: Pure Swaying Tallgrass Fields (Mainland Core — placed before obstacles)
+  populateMainlandCoreTallgrass({
+    seed: target.seed,
+    size: target.size,
+    tallgrassFields: target.tallgrassFields,
+    registerTallgrassField: (f) => target.registerTallgrassField(f),
+    overlapsWaterOrMud: (x, y, pad) => target.overlapsWaterOrMud(x, y, pad)
+  });
+
   // FEATURE 4: Mossy Fallen Logs & Stumps (solid 24u core + 0.78x mossy bed)
   const targetLogs = Math.max(12, Math.round(6 * scaleFactor));
   let logId = 1;
@@ -203,6 +217,7 @@ export function populateOakBiome(target: BiomeGeneratorTarget): void {
     if (Math.hypot(x - center, y - center) < 520) continue;
     if (isArchipelago && getNormalizedIslandRadialRatio(mainIsl, x, y) > 0.86) continue;
     if (target.overlapsWaterOrMud(x, y, 68)) continue;
+    if (target.isPointInTallgrass(x, y, 64)) continue;
     if (target.overlapsAnySolid(x, y, 96)) continue;
 
     const rotation = Number((rng() * Math.PI * 2).toFixed(3));
@@ -240,6 +255,7 @@ export function populateOakBiome(target: BiomeGeneratorTarget): void {
     const mainRatio = isArchipelago ? getNormalizedIslandRadialRatio(mainIsl, x, y) : 0;
     if (isArchipelago && mainRatio > 0.945) continue;
     if (target.overlapsWaterOrMud(x, y, 46)) continue;
+    if (target.isPointInTallgrass(x, y, 56)) continue;
 
     const density = forestGroveDensity(x - mainOrigin, y - mainOrigin, grovePhase);
     if (rng() > 0.3 + density * 0.7) continue;
@@ -302,6 +318,7 @@ export function populateOakBiome(target: BiomeGeneratorTarget): void {
     if (Math.hypot(x - center, y - center) < 340) continue;
     if (isArchipelago && getNormalizedIslandRadialRatio(mainIsl, x, y) > 0.94) continue;
     if (target.overlapsWaterOrMud(x, y, radius + 18)) continue;
+    if (target.isPointInTallgrass(x, y, radius + 28)) continue;
     if (target.overlapsAnySolid(x, y, radius + 44)) continue;
 
     const rotation = Number((rng() * Math.PI * 2).toFixed(3));
@@ -340,6 +357,7 @@ export function populateOakBiome(target: BiomeGeneratorTarget): void {
 
     if (isArchipelago && getNormalizedIslandRadialRatio(mainIsl, x, y) > 0.9) continue;
     if (target.overlapsWaterOrMud(x, y, radius + 10)) continue;
+    if (target.isPointInTallgrass(x, y, radius + 20)) continue;
     if (target.overlapsAnySolid(x, y, radius + 16)) continue;
 
     const rotation = Number((rng() * Math.PI * 2).toFixed(3));
@@ -374,6 +392,7 @@ export function populateOakBiome(target: BiomeGeneratorTarget): void {
 
     if (isArchipelago && getNormalizedIslandRadialRatio(mainIsl, x, y) > 0.9) continue;
     if (target.overlapsWaterOrMud(x, y, 16)) continue;
+    if (target.isPointInTallgrass(x, y, 18)) continue;
     if (target.overlapsAnySolid(x, y, 18)) continue;
 
     const rotation = Number((rng() * Math.PI * 2).toFixed(3));
@@ -390,8 +409,10 @@ export function populateOakBiome(target: BiomeGeneratorTarget): void {
   if (isArchipelago) {
     populateMainlandOuterRim({
       seed: target.seed,
+      size: target.size,
       ponds: target.ponds,
       mudPatches: target.mudPatches,
+      tallgrassFields: target.tallgrassFields,
       fallenLogs: target.fallenLogs,
       trees: target.trees,
       rocks: target.rocks,
@@ -405,12 +426,16 @@ export function populateOakBiome(target: BiomeGeneratorTarget): void {
       registerTreeBucket: (node, m) => target.registerTreeBucket(node, m),
       registerRockBucket: (node, m) => target.registerRockBucket(node, m),
       registerBushBucket: (node, m) => target.registerBushBucket(node, m),
+      registerTallgrassField: (f) => target.registerTallgrassField(f),
+      isPointInTallgrass: (x, y, pad) => target.isPointInTallgrass(x, y, pad),
       overlapsWaterOrMud: (x, y, pad) => target.overlapsWaterOrMud(x, y, pad),
       overlapsAnySolid: (x, y, gap) => target.overlapsAnySolid(x, y, gap)
     });
     populateArchipelagoOuterIslands({
       seed: target.seed,
+      size: target.size,
       lakes: target.lakes,
+      tallgrassFields: target.tallgrassFields,
       trees: target.trees,
       rocks: target.rocks,
       bushes: target.bushes,
@@ -422,6 +447,8 @@ export function populateOakBiome(target: BiomeGeneratorTarget): void {
       registerTreeBucket: (node, m) => target.registerTreeBucket(node, m),
       registerRockBucket: (node, m) => target.registerRockBucket(node, m),
       registerBushBucket: (node, m) => target.registerBushBucket(node, m),
+      registerTallgrassField: (f) => target.registerTallgrassField(f),
+      isPointInTallgrass: (x, y, pad) => target.isPointInTallgrass(x, y, pad),
       overlapsWaterOrMud: (x, y, pad) => target.overlapsWaterOrMud(x, y, pad),
       overlapsAnySolid: (x, y, gap) => target.overlapsAnySolid(x, y, gap)
     });
@@ -490,6 +517,7 @@ export function populateOakBiome(target: BiomeGeneratorTarget): void {
     }
     const radius = Math.round(24 + grassRng() * 8);
     if (target.overlapsWaterOrMud(x, y, radius + 12)) continue;
+    if (target.isPointInTallgrass(x, y, radius + 14)) continue;
     if (target.overlapsAnySolid(x, y, radius + 12)) continue;
     if (overlapsBushOrGrass(x, y, radius, 44)) continue;
     const rotation = Number((grassRng() * Math.PI * 2).toFixed(3));
@@ -518,6 +546,7 @@ export function populateOakBiome(target: BiomeGeneratorTarget): void {
         if (getNormalizedIslandRadialRatio(isl, x, y) > islMaxRatio) continue;
         const radius = Math.round(24 + grassRng() * 8);
         if (target.overlapsWaterOrMud(x, y, radius + 16)) continue;
+        if (target.isPointInTallgrass(x, y, radius + 14)) continue;
         if (target.overlapsAnySolid(x, y, radius + 12)) continue;
         if (overlapsBushOrGrass(x, y, radius, 44)) continue;
         const rotation = Number((grassRng() * Math.PI * 2).toFixed(3));

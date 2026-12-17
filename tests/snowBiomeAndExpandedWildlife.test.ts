@@ -5,7 +5,12 @@ import { getItemDef, RAW_TO_COOKED_MEAT } from '../src/data/items/index.js';
 import type { AnimalKind, PlayerProfileData } from '../src/models/types.js';
 import { WorldRoom } from '../src/world/WorldRoom.js';
 import { ANIMAL_SPECIES } from '../src/world/animals/animalConfig.js';
-import { spawnBiomeWildlifeBonusDrops } from '../src/world/animals/biomeWildlifeCatalog.js';
+import {
+  BIOME_WILDLIFE_SPECIES,
+  spawnBiomeWildlifeBonusDrops
+} from '../src/world/animals/biomeWildlifeCatalog.js';
+import { isWaterSourceAtPoint } from '../src/world/handlers/farming/FarmingGrowthHelper.js';
+import { snapGridLine } from '../src/world/handlers/roomContext.js';
 import {
   CROCODILE_GRAB_COOLDOWN_MS,
   COBRA_VENOM_DURATION_MS
@@ -35,7 +40,7 @@ const makeAcct = (id: string, username: string): PlayerProfileData => ({
   banReason: null
 });
 
-describe('Phase 28: 3x Archipelago Expansion, Snow Biome, 21 Wildlife Species & Grab-Bite/Venom', () => {
+describe('3x Archipelago Expansion, Snow Biome, Tallgrass Fields, Totem Auto-Clear & Wildlife', () => {
   it('expands world to 520,000x520,000 (3x area) with 18 asymmetric non-circular islands (11 Oak + 7 Snow) and Snow Biome flora/frozen lakes', () => {
     assert.equal(CONFIG.WORLD_SIZE, 520000);
     assert.equal(CONFIG.SPAWN_CENTER, 260000);
@@ -243,7 +248,7 @@ describe('Phase 28: 3x Archipelago Expansion, Snow Biome, 21 Wildlife Species & 
     assert.ok(events.some((e) => e.type === 'VENOM_STATE' && e.active === false));
   });
 
-  it('spawns 14 angry soldier ants when breaking an Ant Mound, drops 5x/3x Horse Leather, and registers cookable Rabbit & Venison', () => {
+  it('spawns 14 angry soldier ants when breaking an Ant Mound, disables drops on all 22 expanded wildlife species, and removes antler_spear without shifting netIds', () => {
     const room = new WorldRoom(282805);
     const raider = room.joinPlayer(makeAcct('ant-raider-1', 'ColonyBreaker')).player!;
     raider.spawnProtectedUntil = 0;
@@ -257,31 +262,140 @@ describe('Phase 28: 3x Archipelago Expansion, Snow Biome, 21 Wildlife Species & 
     assert.equal(antsAfter - antsBefore, 14);
     assert.ok(spawned.every((ant) => ant.aggroTargetId === raider.id && ant.antColonyId === mound.id));
 
-    // Verify Horse drops 5x Leather (roll < 0.35) or 3x Leather (roll >= 0.35)
+    // Verify ALL 22 expanded wildlife species drop 0 items until custom drops are defined
+    for (const [speciesKey, spec] of Object.entries(BIOME_WILDLIFE_SPECIES)) {
+      assert.equal(spec.meatMax, 0, `${speciesKey} must not drop meat`);
+      assert.equal(spec.leatherChance, 0, `${speciesKey} must not drop leather`);
+    }
     const horse = room.animalService.animals.find((a) => a.kind === 'horse')!;
     assert.ok(horse);
-    const dropsLow: Array<{ itemId: string; count: number }> = [];
-    const dropsHigh: Array<{ itemId: string; count: number }> = [];
+    const bonusDrops: Array<{ itemId: string; count: number }> = [];
     spawnBiomeWildlifeBonusDrops(
       horse,
-      { onSpawnDrop: (itemId, count) => dropsLow.push({ itemId, count }), onBroadcastProximityEvent: () => {} },
+      { onSpawnDrop: (itemId, count) => bonusDrops.push({ itemId, count }), onBroadcastProximityEvent: () => {} },
       0.2
     );
-    spawnBiomeWildlifeBonusDrops(
-      horse,
-      { onSpawnDrop: (itemId, count) => dropsHigh.push({ itemId, count }), onBroadcastProximityEvent: () => {} },
-      0.6
-    );
-    assert.deepEqual(dropsLow, [{ itemId: 'leather', count: 5 }]);
-    assert.deepEqual(dropsHigh, [{ itemId: 'leather', count: 3 }]);
+    assert.equal(bonusDrops.length, 0, 'Expanded wildlife bonus drops must be disabled');
 
-    // Verify Rabbit & Venison cookable food mappings and item catalog presence without shifting netIds
+    // Verify antler_spear removed cleanly without shifting Barrett M82A1 netId 99
     assert.equal(RAW_TO_COOKED_MEAT.raw_rabbit, 'cooked_rabbit');
     assert.equal(RAW_TO_COOKED_MEAT.raw_venison, 'cooked_venison');
-    assert.ok(getItemDef('raw_rabbit'));
-    assert.ok(getItemDef('cooked_rabbit'));
     assert.ok(getItemDef('ivory_spear'));
-    assert.ok(getItemDef('antler_spear'));
+    assert.equal(getItemDef('antler_spear'), undefined, 'antler_spear must be removed from catalog');
     assert.equal(getItemDef('barrett_m82a1')?.netId, 99, 'Barrett M82A1 netId 99 must remain intact');
+  });
+
+  it('spawns pure obstacle-free Tallgrass Fields across Mainland and all 17 outer Oak & Snow islands with 0.72x slowdown', () => {
+    const room = new WorldRoom(282809);
+    const fields = room.world.tallgrassFields;
+    assert.ok(fields.length >= 100, `Expected >= 100 tallgrass fields across archipelago, got ${fields.length}`);
+
+    // Every single island (Mainland + all 17 outer Oak & Snow islands) must have Tallgrass Fields
+    for (const isl of ARCHIPELAGO_ISLANDS) {
+      const onIsl = fields.filter((f) => f.islandId === isl.id);
+      assert.ok(onIsl.length >= 3, `Island ${isl.name} must have >= 3 tallgrass fields, got ${onIsl.length}`);
+      if (isl.biome === 'snow') {
+        assert.ok(onIsl.every((f) => f.isSnow), `Snow island ${isl.name} tallgrass must be tagged isSnow`);
+      }
+    }
+
+    // Zero natural trees, rocks, bushes, or fallen logs inside any tallgrass field
+    for (const t of room.world.trees) {
+      assert.equal(room.world.isPointInTallgrass(t.x, t.y), false, `Tree ${t.id} spawned inside tallgrass`);
+    }
+    for (const r of room.world.rocks) {
+      assert.equal(room.world.isPointInTallgrass(r.x, r.y), false, `Rock ${r.id} spawned inside tallgrass`);
+    }
+    for (const b of room.world.bushes) {
+      assert.equal(room.world.isPointInTallgrass(b.x, b.y), false, `Bush ${b.id} spawned inside tallgrass`);
+    }
+
+    // Exact 0.72x slowdown inside a tallgrass field center
+    const sampleField = fields.find((f) => f.islandId === 0)!;
+    assert.ok(room.world.isPointInTallgrass(sampleField.x, sampleField.y));
+    assert.equal(room.world.getMovementSpeedMultiplier(sampleField.x, sampleField.y), CONFIG.TALLGRASS_SPEED_MULT);
+  });
+
+  it('prevents scooping water on dry beach sand and prioritizes pouring water onto crops near water', () => {
+    const room = new WorldRoom(282811);
+    const ctx = room.getRoomContext();
+    const mainIsl = ARCHIPELAGO_ISLANDS[0];
+    // Find a dry beach sand point far enough inland from the shoreline surf edge (> 110px from water)
+    let drySandX = 0;
+    let drySandY = 0;
+    for (let deg = 0; deg < 360; deg += 5) {
+      const rad = (deg * Math.PI) / 180;
+      const px = Math.round(mainIsl.cx + Math.cos(rad) * mainIsl.rx * 0.935);
+      const py = Math.round(mainIsl.cy + Math.sin(rad) * mainIsl.ry * 0.935);
+      const info = classifyArchipelagoPoint(px, py, room.world.size);
+      if (info.zone === 'beach_sand' && info.radialRatio >= 0.92 && info.radialRatio <= 0.96) {
+        if (!room.world.overlapsWaterOrMud(px, py, 200)) {
+          drySandX = px;
+          drySandY = py;
+          break;
+        }
+      }
+    }
+    assert.ok(drySandX > 0, 'Must locate a dry Mainland beach sand sample point');
+    assert.equal(
+      isWaterSourceAtPoint(ctx, drySandX, drySandY),
+      false,
+      'Dry beach sand must NOT refill an empty Wooden Bucket'
+    );
+  });
+
+  it('allows Tribe Totem placement over colliding trees/rocks/bushes while auto-destroying ONLY colliding ones and blocking tallgrass/water', () => {
+    const room = new WorldRoom(282813);
+    const chief = room.joinPlayer(makeAcct('totem-clear-chief', 'TotemChief')).player!;
+    const tribeRes = room.handleCreateTribe(chief.id, 'Clear Test Tribe', 'CLRR', 'public');
+    assert.equal(tribeRes.ok, true);
+
+    // 1. Reject Totem placement inside a Tallgrass Field
+    const tg = room.world.tallgrassFields.find((f) => f.islandId === 0)!;
+    const tgX = snapGridLine(tg.x);
+    const tgY = snapGridLine(tg.y);
+    chief.x = tgX;
+    chief.y = tgY;
+    chief.inventory[0] = { itemId: 'tribe_totem', count: 1 };
+    chief.activeSlot = 0;
+    const tgRes = room.handleUseOrPlaceItem(chief.id, tgX, tgY);
+    assert.equal(tgRes.ok, false, 'Tribe Totem must be blocked on tallgrass');
+    assert.match(String(tgRes.error || ''), /tallgrass/i);
+
+    // 2. Allow Totem placement directly on a natural Tree, auto-destroying ONLY colliding resources
+    let targetTree = null;
+    for (const t of room.world.trees) {
+      if (t.destroyedAt !== null) continue;
+      const tx = snapGridLine(t.x);
+      const ty = snapGridLine(t.y);
+      if (Math.hypot(tx - t.x, ty - t.y) > CONFIG.TOTEM_RADIUS + t.trunkRadius - 4) continue;
+      if (room.world.overlapsWaterOrMud(tx, ty, CONFIG.TOTEM_RADIUS + 20)) continue;
+      if (room.world.isPointInTallgrass(tx, ty, CONFIG.TOTEM_RADIUS + 16)) continue;
+      if (room.world.overlapsAnyNonResourceSolid(tx, ty, CONFIG.TOTEM_RADIUS + 14)) continue;
+      if (room.npcTribeService.findNpcCampCoveringPoint(tx, ty, 1000)) continue;
+      targetTree = t;
+      break;
+    }
+    assert.ok(targetTree, 'Must find an eligible Mainland tree for Totem auto-clear test');
+    const placeX = snapGridLine(targetTree!.x);
+    const placeY = snapGridLine(targetTree!.y);
+    // Find a nearby NON-colliding tree (> 140px away) to confirm it is NOT destroyed
+    const nearbySafeTree = room.world.trees.find(
+      (t) =>
+        t.id !== targetTree!.id &&
+        t.destroyedAt === null &&
+        Math.hypot(t.x - placeX, t.y - placeY) > CONFIG.TOTEM_RADIUS + t.trunkRadius + 90 &&
+        Math.hypot(t.x - placeX, t.y - placeY) < 600
+    );
+    assert.ok(nearbySafeTree, 'Must find a nearby non-colliding tree');
+
+    chief.x = placeX;
+    chief.y = placeY;
+    chief.inventory[0] = { itemId: 'tribe_totem', count: 1 };
+    chief.activeSlot = 0;
+    const placeRes = room.handleUseOrPlaceItem(chief.id, placeX, placeY);
+    assert.equal(placeRes.ok, true, `Totem placement over tree must succeed: ${placeRes.error}`);
+    assert.notEqual(targetTree!.destroyedAt, null, 'Colliding tree must be auto-destroyed on Totem placement');
+    assert.equal(nearbySafeTree!.destroyedAt, null, 'Non-colliding nearby tree must remain intact');
   });
 });
