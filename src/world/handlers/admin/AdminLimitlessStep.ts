@@ -7,6 +7,7 @@ import {
   detonateHollowPurpleCataclysm,
   isPlayerProtectedByInfinity
 } from './LimitlessDestructionHelper.js';
+import { isDeerProtectedFromAttacker } from '../../animals/biomeWildlifeCatalog.js';
 import {
   ABILITY_COOLDOWNS_MS,
   DOMAIN_RADIUS,
@@ -75,7 +76,7 @@ export function stepAdminLimitlessWorldCore(ctx: WorldRoomContext, dt: number, n
     }
     const nearA = ctx.animalService.queryNearby(b.x, b.y, 320);
     for (const a of nearA) {
-      if (a.isDead) continue;
+      if (a.isDead || isDeerProtectedFromAttacker(owner, a.kind)) continue;
       const dx = b.x - a.x;
       const dy = b.y - a.y;
       const d = Math.hypot(dx, dy) || 1;

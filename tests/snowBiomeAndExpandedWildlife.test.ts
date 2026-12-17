@@ -8,9 +8,11 @@ import { ANIMAL_SPECIES } from '../src/world/animals/animalConfig.js';
 import {
   BIOME_WILDLIFE_SPECIES,
   HART_DEER_GREETING_TEXT,
+  isDeerProtectedFromAttacker,
   isHartDeveloperAdmin,
   spawnBiomeWildlifeBonusDrops
 } from '../src/world/animals/biomeWildlifeCatalog.js';
+import { applyLimitlessDamageToAnimal } from '../src/world/handlers/admin/LimitlessDestructionHelper.js';
 import { isWaterSourceAtPoint } from '../src/world/handlers/farming/FarmingGrowthHelper.js';
 import { isPointInsideEnclosedStructure } from '../src/world/handlers/building/BoxHutInteriorHelper.js';
 import { snapGridLine } from '../src/world/handlers/roomContext.js';
@@ -507,6 +509,51 @@ describe('3x Archipelago Expansion, Snow Biome, Tallgrass Fields, Totem Auto-Cle
       events.some((e) => e.type === 'ANIMAL_SPEAK' && e.animalId === deer.id && e.text === HART_DEER_GREETING_TEXT),
       'Deer must emit "Hi!! :>" chat bubble for verified admin Hart'
     );
+
+    // 3. Verified Admin Hart cannot hurt Deer with melee, bow arrows, or Limitless/Barrett abilities
+    const hpBefore = deer.hp;
+    assert.equal(isDeerProtectedFromAttacker(realHart, 'deer'), true);
+    assert.equal(isDeerProtectedFromAttacker(fakeHart, 'deer'), false);
+    realHart.x = deer.x - 36;
+    realHart.y = deer.y;
+    realHart.angle = 0;
+    const meleeHits = room.animalService.resolveMeleeAnimalHits(
+      realHart,
+      'stone_sword',
+      { combatDmg: 40, reach: 90, knockback: 220, woodDmg: 0, stoneDmg: 0, bushDmg: 0, structureDmg: 0, staminaCost: 0, cooldownMs: 0 },
+      { onSpawnDrop: () => {}, onBroadcastProximityEvent: () => {} },
+      t0 + 2000
+    );
+    assert.equal(meleeHits, 0, 'Verified admin Hart melee swing must not hit Deer');
+    assert.equal(deer.hp, hpBefore, 'Deer HP must remain untouched by Hart melee');
+
+    const abilityHit = applyLimitlessDamageToAnimal({
+      ctx,
+      actor: realHart,
+      animal: deer,
+      damage: 160,
+      kbVx: 500,
+      kbVy: 0,
+      weaponId: 'barrett_m82a1',
+      now: t0 + 3000,
+      oneHitKill: true
+    });
+    assert.equal(abilityHit, false, 'Verified admin Hart abilities/Barrett must not damage Deer');
+    assert.equal(deer.hp, hpBefore, 'Deer HP must remain untouched by Hart abilities/Barrett');
+
+    // Non-admin named Hart CAN still damage Deer normally
+    fakeHart.x = deer.x - 36;
+    fakeHart.y = deer.y;
+    fakeHart.angle = 0;
+    const nonAdminHits = room.animalService.resolveMeleeAnimalHits(
+      fakeHart,
+      'stone_sword',
+      { combatDmg: 25, reach: 90, knockback: 220, woodDmg: 0, stoneDmg: 0, bushDmg: 0, structureDmg: 0, staminaCost: 0, cooldownMs: 0 },
+      { onSpawnDrop: () => {}, onBroadcastProximityEvent: () => {} },
+      t0 + 4000
+    );
+    assert.equal(nonAdminHits, 1, 'Regular players must still be able to hunt Deer');
+    assert.equal(deer.hp, hpBefore - 25);
   });
 
   it('replaces NPC Tribe Townhall with scattered Timber Box Huts and spawns all garrison NPCs outside enclosed structures', () => {

@@ -1,6 +1,7 @@
 import { CONFIG } from '../config/index.js';
 import type { ActiveWorldPlayer } from '../models/types.js';
 import { ANIMAL_SPECIES } from './animals/animalConfig.js';
+import { isDeerProtectedFromAttacker } from './animals/biomeWildlifeCatalog.js';
 import {
   getClosedWallGateHalfExtents,
   getWallHalfExtents,
@@ -283,10 +284,12 @@ export class ProjectileService {
 
     // 5. Wildlife Animals (Player arrows only)
     if (!arrow.isNpc) {
+      const shooter = ctx.playersById.get(arrow.ownerId);
       const nearAnimals = ctx.animalService.queryNearby(midX, midY, segHalf + 40);
       for (let i = 0; i < nearAnimals.length; i++) {
         const a = nearAnimals[i];
         if (a.isDead || a.isHiddenByCycle || a.isAirborne) continue;
+        if (isDeerProtectedFromAttacker(shooter, a.kind)) continue;
         const t = segmentToCircleT(ax, ay, bx, by, a.x, a.y, a.radius + 5);
         if (t !== null && t < bestT) {
           bestT = t;
@@ -463,7 +466,7 @@ export class ProjectileService {
     if (hit.kind === 'animal') {
       const attackerPlayer = ctx.playersById.get(arrow.ownerId);
       const animal = ctx.animalService.animalsById.get(hit.animalId);
-      if (attackerPlayer && animal && !animal.isDead) {
+      if (attackerPlayer && animal && !animal.isDead && !isDeerProtectedFromAttacker(attackerPlayer, animal.kind)) {
         animal.hp = Math.max(0, animal.hp - arrow.damage);
         animal.lastDamagedAt = now;
         animal.kbVx = dirX * arrow.knockback;

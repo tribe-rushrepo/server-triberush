@@ -20,7 +20,7 @@ import {
 import { isBeachWildlifeSpecies, stepBeachWildlifeEntity } from './animals/beachWildlifeAi.js';
 import { stepPredatorOrBirdEntity } from './animals/predatorAndBirdAi.js';
 import { handleAnimalKillDrops } from './animals/animalDeathDrops.js';
-import { isBiomeWildlifeSpecies } from './animals/biomeWildlifeCatalog.js';
+import { isBiomeWildlifeSpecies, isDeerProtectedFromAttacker } from './animals/biomeWildlifeCatalog.js';
 import { stepBiomeWildlifeEntity } from './animals/biomeWildlifeAi.js';
 import { applyLimitlessInfinityToAnimalStep } from './handlers/admin/AdminLimitlessInfinityHelper.js';
 import { spawnInitialWildlifeEntities } from './animals/animalSpawner.js';
@@ -151,6 +151,7 @@ export class AnimalService {
     for (let i = 0; i < nearby.length; i++) {
       const animal = nearby[i];
       if (animal.isDead || animal.isHiddenByCycle) continue;
+      if (isDeerProtectedFromAttacker(attacker, animal.kind)) continue;
       if (
         (animal.kind === 'sparrow' ||
           animal.kind === 'crow' ||

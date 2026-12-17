@@ -325,14 +325,25 @@ export const HART_DEER_APPROACH_SPEED = 54;
 export const HART_DEER_SPEAK_COOLDOWN_MS = 12_000;
 
 /**
- * Server-authoritative check identifying Developer "Hart":
+ * Server-authoritative check identifying verified Developer Admin "Hart":
  * Requires BOTH verified `isAdmin === true` (so regular players cannot spoof the name)
  * AND either the `deer_friend_hart` SQL admin grant OR username === 'Hart' (case-insensitive).
  */
-export function isHartDeveloperAdmin(player: ActiveWorldPlayer): boolean {
-  if (!player.isAdmin || player.isDead || player.aboardBoatId) return false;
+export function isVerifiedHartAdmin(player: ActiveWorldPlayer | null | undefined): boolean {
+  if (!player || !player.isAdmin) return false;
   if (player.hasDeerFriendGrant) return true;
   return player.username.trim().toLowerCase() === 'hart';
+}
+
+export function isHartDeveloperAdmin(player: ActiveWorldPlayer): boolean {
+  return !player.isDead && !player.aboardBoatId && isVerifiedHartAdmin(player);
+}
+
+export function isDeerProtectedFromAttacker(
+  attacker: ActiveWorldPlayer | null | undefined,
+  animalKind: AnimalKind
+): boolean {
+  return animalKind === 'deer' && isVerifiedHartAdmin(attacker);
 }
 
 export function findNearbyHartAdmin(

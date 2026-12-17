@@ -1,6 +1,7 @@
 import { CONFIG } from '../../../config/index.js';
 import type { ActiveWorldPlayer, ItemId, WorldAnimalEntity } from '../../../models/types.js';
 import { ANIMAL_RESPAWN_MS, ANIMAL_SPECIES } from '../../AnimalService.js';
+import { isDeerProtectedFromAttacker } from '../../animals/biomeWildlifeCatalog.js';
 import { BUSH_FRUIT_ITEMS, type WorldRoomContext } from '../roomContext.js';
 
 export function isOwnProtectedBuild(
@@ -146,6 +147,7 @@ export function applyLimitlessDamageToAnimal(params: {
 }): boolean {
   const { ctx, actor, animal, kbVx, kbVy, weaponId, now, oneHitKill } = params;
   if (animal.isDead || animal.isHiddenByCycle) return false;
+  if (isDeerProtectedFromAttacker(actor, animal.kind)) return false;
   if (!oneHitKill && now - animal.lastDamagedAt < CONFIG.HIT_IFRAME_MS) return false;
 
   const domainAmp = now < (animal.domainDamageAmpUntil || 0) ? 1.5 : 1;

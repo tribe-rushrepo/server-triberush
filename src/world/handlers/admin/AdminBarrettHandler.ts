@@ -10,6 +10,7 @@ import {
   isOwnProtectedBuild,
   isPlayerProtectedByInfinity
 } from './LimitlessDestructionHelper.js';
+import { isDeerProtectedFromAttacker } from '../../animals/biomeWildlifeCatalog.js';
 import {
   getClosedWallGateHalfExtents,
   getWallHalfExtents,
@@ -405,6 +406,7 @@ export async function handleBarrettFireAsync(params: {
 
   for (const a of ctx.animalService.queryNearby(midX, midY, segHalf + 40)) {
     if (a.isDead || a.isHiddenByCycle || a.isAirborne) continue;
+    if (isDeerProtectedFromAttacker(player, a.kind)) continue;
     const t = segmentToCircleT(ax, ay, bx, by, a.x, a.y, a.radius + 5);
     if (t !== null && t < bestT) {
       bestT = t;
