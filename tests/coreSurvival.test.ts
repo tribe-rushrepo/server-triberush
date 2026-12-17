@@ -838,12 +838,16 @@ describe('3. Phase 5: Random Safe Spawning, 10s Spawn Protection, 15s Combat Mod
       assert.strictEqual(rejoined.tribeId, pTribeId);
       assert.strictEqual(rebootedRoom.blueprintService.getSlot(pTribeId)?.totemLevel, 1);
 
-      // Obstructed 20x20 territory (trees/rocks inside square) MUST block Load Base!
-      const obstructedLoad = rebootedRoom.handleLoadBlueprintBuild('king-persist', TEST_C, TEST_C);
-      assert.strictEqual(obstructedLoad.ok, false);
-      assert.match(obstructedLoad.error || '', /clear|trees|rocks|bushes/i);
+      // Permanent hazard (lake/water inside territory) MUST still block Load Base,
+      // while natural trees/rocks/bushes no longer block deployment and auto-clear on colliding builds!
+      const lakeObstruction = rebootedRoom.world.lakes[0];
+      if (lakeObstruction) {
+        const lakeLoad = rebootedRoom.handleLoadBlueprintBuild('king-persist', lakeObstruction.x, lakeObstruction.y);
+        assert.strictEqual(lakeLoad.ok, false);
+        assert.match(lakeLoad.error || '', /water/i);
+      }
 
-      // Clear 20x20 resources -> Load Base succeeds!
+      // Clear any mud/logs around TEST_C and deploy directly over trees/rocks -> Load Base succeeds!
       clear20x20ForTest(rebootedRoom, TEST_C, TEST_C);
       assert.strictEqual(rebootedRoom.handleLoadBlueprintBuild('king-persist', TEST_C, TEST_C).ok, true);
       await rebootedRoom.blueprintService.flushPendingDiskWrite();

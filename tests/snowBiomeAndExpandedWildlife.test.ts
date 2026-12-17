@@ -589,4 +589,98 @@ describe('3x Archipelago Expansion, Snow Biome, Tallgrass Fields, Totem Auto-Cle
       }
     }
   });
+
+  it('allows Load Base over trees/rocks/bushes and selectively destroys ONLY resources colliding with deployed structures or farmland', () => {
+    const room = new WorldRoom(282823);
+    const ctx = room.getRoomContext();
+    const now = Date.now();
+    const chief = room.joinPlayer(makeAcct('lb-chief', 'BaseLoader')).player!;
+    chief.spawnProtectedUntil = 0;
+    const tribeRes = room.handleCreateTribe(chief.id, 'Builders', 'BLDR', 'public');
+    assert.equal(tribeRes.ok, true);
+    const tribeId = chief.tribeId!;
+
+    // Find a clean dry spot (no lakes/ponds/mud/logs) on Mainland that STILL has natural trees & rocks nearby
+    const halfPx = (CONFIG.TOTEM_SIZE_TILES * CONFIG.BUILD_GRID_SIZE) / 2;
+    let cx = 256000;
+    let cy = 256000;
+    let found = false;
+    for (let tx = 251000; tx <= 258500 && !found; tx += 320) {
+      for (let ty = 251000; ty <= 258500 && !found; ty += 320) {
+        const gx = snapGridLine(tx);
+        const gy = snapGridLine(ty);
+        if (findTerritoryObstructionCore(ctx, gx, gy, halfPx) !== null) continue;
+        const nearRocks = room.world.rocks.filter(
+          (r) => r.destroyedAt === null && Math.abs(r.x - gx) < halfPx - 240 && Math.abs(r.y - gy) < halfPx - 240
+        );
+        const nearTrees = room.world.trees.filter(
+          (t) => t.destroyedAt === null && Math.abs(t.x - gx) < halfPx - 240 && Math.abs(t.y - gy) < halfPx - 240
+        );
+        if (nearRocks.length >= 2 && nearTrees.length >= 2) {
+          cx = gx;
+          cy = gy;
+          found = true;
+        }
+      }
+    }
+    assert.equal(found, true, 'Must find a dry 30x30 territory containing >= 2 rocks and >= 2 trees');
+
+    const rocksInPlot = room.world.rocks.filter(
+      (r) => r.destroyedAt === null && Math.abs(r.x - cx) < halfPx - 240 && Math.abs(r.y - cy) < halfPx - 240
+    );
+    const treesInPlot = room.world.trees.filter(
+      (t) => t.destroyedAt === null && Math.abs(t.x - cx) < halfPx - 240 && Math.abs(t.y - cy) < halfPx - 240
+    );
+    const hitRock = rocksInPlot[0];
+    const hitTree = treesInPlot[0];
+    // Pick a rock & tree well clear of the totem, Timber Box Hut (centered on hitRock), and Farmland (centered on hitTree)
+    const safeRock = rocksInPlot.find(
+      (r) =>
+        r.id !== hitRock.id &&
+        Math.hypot(r.x - hitRock.x, r.y - hitRock.y) > 260 &&
+        Math.hypot(r.x - hitTree.x, r.y - hitTree.y) > 180 &&
+        Math.hypot(r.x - cx, r.y - cy) > 180
+    );
+    const safeTree = treesInPlot.find(
+      (t) =>
+        t.id !== hitTree.id &&
+        Math.hypot(t.x - hitRock.x, t.y - hitRock.y) > 260 &&
+        Math.hypot(t.x - hitTree.x, t.y - hitTree.y) > 180 &&
+        Math.hypot(t.x - cx, t.y - cy) > 180
+    );
+    assert.ok(safeRock && safeTree, 'Must identify non-colliding rock and tree inside the 30x30 plot');
+
+    // Save a Blueprint slot with a Timber Box Hut landing on hitRock and a Farmland tile landing on hitTree
+    room.blueprintService.saveSlot({
+      ownerId: tribeId,
+      totem: {
+        id: 1, tribeId, tribeTag: 'BLDR', tribeName: 'Builders', ownerId: chief.id,
+        x: cx, y: cy, claimX: cx, claimY: cy, radius: CONFIG.TOTEM_RADIUS,
+        level: 1, sizeTiles: CONFIG.TOTEM_SIZE_TILES, hp: CONFIG.TOTEM_MAX_HP, maxHp: CONFIG.TOTEM_MAX_HP,
+        huntCounts: { chicken: 0, cow: 0, sheep: 0, pig: 0, wolf: 0 }, createdAt: now, lastDamagedAt: 0
+      },
+      walls: [],
+      structures: [{
+        id: 2, kind: 'hut_box', x: hitRock.x, y: hitRock.y, tilesW: 3, tilesH: 3, rotationQuarter: 0,
+        hp: 260, maxHp: 260, ownerId: chief.id, tribeId, createdAt: now, lastDamagedAt: 0
+      }],
+      chests: [],
+      torches: [],
+      farmland: [{
+        key: `${hitTree.x},${hitTree.y}`, gx: hitTree.x, gy: hitTree.y, ownerId: chief.id, tribeId,
+        cropType: 'wheat', stage: 1, stageProgressMs: 0, daysGrown: 0, wateredDay: 0, wateredUntil: 0, createdAt: now
+      }],
+      floorTiles: [],
+      now
+    });
+
+    chief.x = cx;
+    chief.y = cy;
+    const loadRes = room.handleLoadBlueprintBuild(chief.id, cx, cy);
+    assert.equal(loadRes.ok, true, `Load Base must succeed over natural trees/rocks: ${loadRes.error}`);
+    assert.notEqual(hitRock.destroyedAt, null, 'Rock colliding with deployed Timber Box Hut must be destroyed');
+    assert.notEqual(hitTree.destroyedAt, null, 'Tree colliding with deployed Farmland must be destroyed');
+    assert.equal(safeRock!.destroyedAt, null, 'Non-colliding rock inside territory must remain intact');
+    assert.equal(safeTree!.destroyedAt, null, 'Non-colliding tree inside territory must remain intact');
+  });
 });

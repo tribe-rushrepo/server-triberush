@@ -320,21 +320,8 @@ export function findTerritoryObstructionCore(
   cy: number,
   halfPx: number
 ): string | null {
-  for (let i = 0; i < ctx.world.trees.length; i++) {
-    const t = ctx.world.trees[i];
-    if (t.destroyedAt !== null) continue;
-    if (circleIntersectsSquare(t.x, t.y, t.trunkRadius, cx, cy, halfPx)) return 'trees';
-  }
-  for (let i = 0; i < ctx.world.rocks.length; i++) {
-    const r = ctx.world.rocks[i];
-    if (r.destroyedAt !== null) continue;
-    if (circleIntersectsSquare(r.x, r.y, r.radius, cx, cy, halfPx)) return 'rocks';
-  }
-  for (let i = 0; i < ctx.world.bushes.length; i++) {
-    const b = ctx.world.bushes[i];
-    if (b.destroyedAt !== null || b.kind === 12) continue;
-    if (circleIntersectsSquare(b.x, b.y, b.radius, cx, cy, halfPx)) return 'bushes or resources';
-  }
+  // Natural trees, rocks, and bushes do NOT block Load Base; any node colliding with a
+  // deployed structure, wall, chest, torch, totem, farmland, or floor tile is auto-cleared.
   for (let i = 0; i < ctx.world.fallenLogs.length; i++) {
     const l = ctx.world.fallenLogs[i];
     if (circleIntersectsSquare(l.x, l.y, l.coreRadius, cx, cy, halfPx)) return 'fallen logs';

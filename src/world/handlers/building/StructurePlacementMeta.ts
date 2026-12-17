@@ -253,3 +253,87 @@ export function clearCollidingResourcesAtCircle(
 
   return { treesCleared, rocksCleared, bushesCleared };
 }
+
+function circleIntersectsBox(
+  nx: number,
+  ny: number,
+  r: number,
+  cx: number,
+  cy: number,
+  halfW: number,
+  halfH: number
+): boolean {
+  const qx = Math.max(cx - halfW, Math.min(nx, cx + halfW));
+  const qy = Math.max(cy - halfH, Math.min(ny, cy + halfH));
+  const dx = nx - qx;
+  const dy = ny - qy;
+  return dx * dx + dy * dy < r * r;
+}
+
+/**
+ * Destroys ONLY natural trees, rocks, and bushes colliding with a rectangular build footprint
+ * (structures, timber box huts, walls, farmland tiles, floor tiles), leaving non-colliding nodes intact.
+ */
+export function clearCollidingResourcesInBox(
+  ctx: WorldRoomContext,
+  cx: number,
+  cy: number,
+  halfW: number,
+  halfH: number,
+  now: number
+): { treesCleared: number; rocksCleared: number; bushesCleared: number } {
+  let treesCleared = 0;
+  let rocksCleared = 0;
+  let bushesCleared = 0;
+
+  const trees = ctx.world.queryNearbyTrees(cx, cy);
+  for (let i = 0; i < trees.length; i++) {
+    const t = trees[i];
+    if (t.destroyedAt !== null) continue;
+    if (!circleIntersectsBox(t.x, t.y, t.trunkRadius + 4, cx, cy, halfW, halfH)) continue;
+    t.hp = 0;
+    t.destroyedAt = now;
+    ctx.world.alteredTreeIds.add(t.id);
+    ctx.pendingTreeRespawns.add(t);
+    ctx.world.removeSolidCollider('tree', t.id, t.x, t.y, t.trunkRadius);
+    ctx.emitRosterEvent({ type: 'TREE_HIT', id: t.id, hp: 0, maxHp: t.maxHp, destroyed: true });
+    treesCleared++;
+  }
+
+  const rocks = ctx.world.queryNearbyRocks(cx, cy);
+  for (let i = 0; i < rocks.length; i++) {
+    const r = rocks[i];
+    if (r.destroyedAt !== null) continue;
+    if (!circleIntersectsBox(r.x, r.y, r.radius + 4, cx, cy, halfW, halfH)) continue;
+    r.hp = 0;
+    r.destroyedAt = now;
+    ctx.world.alteredRockIds.add(r.id);
+    ctx.pendingRockRespawns.add(r);
+    ctx.world.removeSolidCollider('rock', r.id, r.x, r.y, r.radius);
+    ctx.emitRosterEvent({ type: 'ROCK_HIT', id: r.id, hp: 0, maxHp: r.maxHp, destroyed: true });
+    rocksCleared++;
+  }
+
+  const bushes = ctx.world.queryNearbyBushes(cx, cy);
+  for (let i = 0; i < bushes.length; i++) {
+    const b = bushes[i];
+    if (b.destroyedAt !== null) continue;
+    if (!circleIntersectsBox(b.x, b.y, b.radius + 4, cx, cy, halfW, halfH)) continue;
+    b.hp = 0;
+    b.destroyedAt = now;
+    b.hasFruit = false;
+    ctx.world.alteredBushIds.add(b.id);
+    ctx.pendingBushRespawns.add(b);
+    ctx.emitRosterEvent({
+      type: 'BUSH_HIT',
+      id: b.id,
+      hp: 0,
+      maxHp: b.maxHp,
+      hasFruit: false,
+      destroyed: true
+    });
+    bushesCleared++;
+  }
+
+  return { treesCleared, rocksCleared, bushesCleared };
+}

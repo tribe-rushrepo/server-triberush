@@ -1,6 +1,10 @@
 import { CONFIG } from '../../../config/index.js';
 import { getItemDef } from '../../../data/items/index.js';
-import { getStructurePlacementSpec } from './StructurePlacementMeta.js';
+import {
+  clearCollidingResourcesAtCircle,
+  clearCollidingResourcesInBox,
+  getStructurePlacementSpec
+} from './StructurePlacementMeta.js';
 import { deployFloorTilesFromBlueprintCore, getEffectiveStructureTiles } from './BenchAndFloorHandler.js';
 import type {
   InventorySlotItem,
@@ -155,6 +159,7 @@ export function handleLoadBlueprintBuildCore(
 
   const totemX = cx + (typeof consumed.totemDx === 'number' ? consumed.totemDx : 0);
   const totemY = cy + (typeof consumed.totemDy === 'number' ? consumed.totemDy : 0);
+  clearCollidingResourcesAtCircle(ctx, totemX, totemY, CONFIG.TOTEM_RADIUS + 8, now);
   const totem: WorldPlacedTotem = {
     id: ctx.nextTotemId(),
     tribeId: tribe.id,
@@ -216,6 +221,7 @@ export function handleLoadBlueprintBuildCore(
       createdAt: now,
       lastDamagedAt: 0
     };
+    clearCollidingResourcesInBox(ctx, wall.x, wall.y, halfW + 4, halfH + 4, now);
     ctx.placedWalls.set(wall.id, wall);
     ctx.world.addBoxCollider({
       kind: 'wall',
@@ -249,6 +255,14 @@ export function handleLoadBlueprintBuildCore(
       ...(spec.isFuelBurner ? { litUntil: 0 } : {}),
       ...(spec.isWindmill ? { millHopperWheat: 0, millOutputRice: 0, millOutputFlour: 0, millMode: 'rice', millNextBatchAt: 0 } : {})
     };
+    clearCollidingResourcesInBox(
+      ctx,
+      structure.x,
+      structure.y,
+      (eff.tilesW * CONFIG.BUILD_GRID_SIZE) / 2,
+      (eff.tilesH * CONFIG.BUILD_GRID_SIZE) / 2,
+      now
+    );
     ctx.placedStructures.set(structure.id, structure);
     ctx.registerStructureColliders(structure);
     deployedStructures.push(structure);
@@ -290,6 +304,7 @@ export function handleLoadBlueprintBuildCore(
       slots: restoredSlots,
       createdAt: now
     };
+    clearCollidingResourcesAtCircle(ctx, chest.x, chest.y, chest.radius + 6, now);
     ctx.placedChests.set(chest.id, chest);
     ctx.world.addSolidCollider({
       kind: 'chest',
@@ -320,6 +335,7 @@ export function handleLoadBlueprintBuildCore(
       ownerTribeId: tribe.id,
       createdAt: now
     };
+    clearCollidingResourcesAtCircle(ctx, torch.x, torch.y, 18, now);
     ctx.placedTorches.set(torch.id, torch);
     deployedTorches.push(torch);
   }
@@ -328,6 +344,7 @@ export function handleLoadBlueprintBuildCore(
     for (const f of consumed.farmland) {
       const gx = snapTileCenter(cx + f.dx);
       const gy = snapTileCenter(cy + f.dy);
+      clearCollidingResourcesInBox(ctx, gx, gy, CONFIG.BUILD_GRID_SIZE / 2, CONFIG.BUILD_GRID_SIZE / 2, now);
       const key = farmlandKey(gx, gy);
       const cropType = f.cropType === 'wheat' || f.cropType === 'corn' || f.cropType === 'potato' ? f.cropType : null;
       const stage = cropType && typeof f.stage === 'number' && f.stage >= 0 && f.stage <= 3 ? (Math.floor(f.stage) as 0 | 1 | 2 | 3) : null;
@@ -348,6 +365,13 @@ export function handleLoadBlueprintBuildCore(
       });
     }
     ctx.emitRosterEvent({ type: 'FARMLAND_SYNC', farmland: ctx.farmingService.serializeAll() });
+  }
+  if (Array.isArray(consumed.floorTiles) && consumed.floorTiles.length > 0) {
+    for (const ft of consumed.floorTiles) {
+      const gx = snapTileCenter(cx + ft.dx);
+      const gy = snapTileCenter(cy + ft.dy);
+      clearCollidingResourcesInBox(ctx, gx, gy, CONFIG.BUILD_GRID_SIZE / 2, CONFIG.BUILD_GRID_SIZE / 2, now);
+    }
   }
   deployFloorTilesFromBlueprintCore(ctx, tribe, cx, cy, consumed.floorTiles, now);
 
