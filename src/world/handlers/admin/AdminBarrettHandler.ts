@@ -12,6 +12,7 @@ import {
 } from './LimitlessDestructionHelper.js';
 import { isDeerProtectedFromAttacker } from '../../animals/biomeWildlifeCatalog.js';
 import {
+  findElevatedWatchtowerForPoint,
   getClosedWallGateHalfExtents,
   getWallHalfExtents,
   segmentIntersectsAabb
@@ -333,19 +334,28 @@ export async function handleBarrettFireAsync(params: {
 
   let bestT = 1.0001;
   let bestHit: RayHit | null = null;
+  const shooterWatchtower = findElevatedWatchtowerForPoint(
+    ctx.placedStructures.values(),
+    player.x,
+    player.y
+  );
+  const isElevated = shooterWatchtower !== null;
 
-  for (const wall of ctx.placedWalls.values()) {
-    const { halfW, halfH } = getWallHalfExtents(wall);
-    if (Math.abs(wall.x - midX) > halfW + segHalf || Math.abs(wall.y - midY) > halfH + segHalf) continue;
-    const t = segmentIntersectsAabb(ax, ay, bx, by, wall.x - halfW - 3, wall.x + halfW + 3, wall.y - halfH - 3, wall.y + halfH + 3);
-    if (t !== null && t < bestT) {
-      bestT = t;
-      bestHit = { kind: 'wall', t, x: ax + (bx - ax) * t, y: ay + (by - ay) * t, wallId: wall.id };
+  if (!isElevated) {
+    for (const wall of ctx.placedWalls.values()) {
+      const { halfW, halfH } = getWallHalfExtents(wall);
+      if (Math.abs(wall.x - midX) > halfW + segHalf || Math.abs(wall.y - midY) > halfH + segHalf) continue;
+      const t = segmentIntersectsAabb(ax, ay, bx, by, wall.x - halfW - 3, wall.x + halfW + 3, wall.y - halfH - 3, wall.y + halfH + 3);
+      if (t !== null && t < bestT) {
+        bestT = t;
+        bestHit = { kind: 'wall', t, x: ax + (bx - ax) * t, y: ay + (by - ay) * t, wallId: wall.id };
+      }
     }
   }
 
   for (const s of ctx.placedStructures.values()) {
-    if (s.kind === 'wall_gate' && s.gateOpen) continue;
+    if (s.kind === 'wall_gate' && (s.gateOpen || isElevated)) continue;
+    if (s.kind === 'watchtower' && shooterWatchtower && s.id === shooterWatchtower.id) continue;
     if (s.kind !== 'wall_gate' && s.kind !== 'hut' && s.kind !== 'hut_box' && s.kind !== 'townhall' && s.kind !== 'dock_hut' && s.kind !== 'watchtower') continue;
     let halfW: number;
     let halfH: number;

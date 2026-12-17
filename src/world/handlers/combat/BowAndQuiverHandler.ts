@@ -1,6 +1,7 @@
 import { CONFIG } from '../../../config/index.js';
 import { getItemDef, getMaxStack } from '../../../data/items/index.js';
 import type { ActiveWorldPlayer, InventorySlotItem, WorldPlacedChest } from '../../../models/types.js';
+import { findElevatedWatchtowerForPoint } from '../building/StructureWallOcclusionHelper.js';
 import type { WorldRoomContext } from '../roomContext.js';
 
 export function ensureQuiverSlots(
@@ -336,6 +337,11 @@ export function handleBowActionCore(
   const muzzleX = player.x + Math.cos(player.angle) * (CONFIG.PLAYER_RADIUS + 18);
   const muzzleY = player.y + Math.sin(player.angle) * (CONFIG.PLAYER_RADIUS + 18);
   const ownerName = player.tribeTag ? `[${player.tribeTag}] ${player.username}` : player.username;
+  const shooterWatchtower = findElevatedWatchtowerForPoint(
+    ctx.placedStructures.values(),
+    player.x,
+    player.y
+  );
 
   const arrow = ctx.projectileService.spawnArrow(
     ctx,
@@ -348,7 +354,8 @@ export function handleBowActionCore(
       x: muzzleX,
       y: muzzleY,
       angle: player.angle,
-      charge
+      charge,
+      elevatedWatchtowerId: shooterWatchtower ? shooterWatchtower.id : null
     },
     now
   );

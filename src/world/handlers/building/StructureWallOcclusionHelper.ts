@@ -168,3 +168,21 @@ export function findOccludingWallOrClosedGate(
 
   return bestHit;
 }
+
+/**
+ * Returns the Wooden Watchtower whose elevated deck contains `(px, py)`, or null if the shooter is at ground level.
+ * Parapet outer faces sit at +/-57u (outside players >= 79u, ladder dismount at 78u), so +/-54u strictly matches the deck.
+ */
+export function findElevatedWatchtowerForPoint(
+  placedStructures: Iterable<WorldPlacedStructure>,
+  px: number,
+  py: number
+): WorldPlacedStructure | null {
+  for (const s of placedStructures) {
+    if (s.kind !== 'watchtower') continue;
+    if (Math.abs(px - s.x) <= 54 && Math.abs(py - s.y) <= 54) {
+      return s;
+    }
+  }
+  return null;
+}

@@ -180,6 +180,12 @@ export function handleJoinTribeCore(
   if (now < player.combatUntil) {
     return { ok: false, error: 'Cannot change Tribe during Combat Mode.' };
   }
+  if (
+    ctx.tribeManager.hasTribe(tribeId) &&
+    ctx.tribeManager.isAllMembersOffline(tribeId, ctx.playersById)
+  ) {
+    return { ok: false, error: 'That Tribe currently has no online members.' };
+  }
 
   const res = ctx.tribeManager.joinTribe(player, tribeId, now);
   if (!res.ok) return { ok: false, error: res.error };

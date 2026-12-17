@@ -28,6 +28,7 @@ export interface ActiveArrowProjectile {
   knockback: number;
   remainingRange: number;
   bornAt: number;
+  elevatedWatchtowerId: number | null;
 }
 
 function segmentToCircleT(
@@ -73,6 +74,7 @@ export class ProjectileService {
       y: number;
       angle: number;
       charge: number;
+      elevatedWatchtowerId?: number | null;
     },
     now: number = Date.now()
   ): ActiveArrowProjectile {
@@ -109,7 +111,8 @@ export class ProjectileService {
       damage,
       knockback,
       remainingRange: range,
-      bornAt: now
+      bornAt: now,
+      elevatedWatchtowerId: params.elevatedWatchtowerId ?? null
     };
     this.arrows.set(arrow.id, arrow);
 
@@ -199,24 +202,29 @@ export class ProjectileService {
     const midY = (ay + by) * 0.5;
     const segHalf = Math.hypot(bx - ax, by - ay) * 0.5 + 80;
 
-    // 1. Placed Walls (both friendly & hostile walls physically block arrows!)
-    for (const wall of ctx.placedWalls.values()) {
-      const { halfW, halfH } = getWallHalfExtents(wall);
-      if (Math.abs(wall.x - midX) > halfW + segHalf || Math.abs(wall.y - midY) > halfH + segHalf) continue;
-      const t = segmentIntersectsAabb(
-        ax, ay, bx, by,
-        wall.x - halfW - 3, wall.x + halfW + 3,
-        wall.y - halfH - 3, wall.y + halfH + 3
-      );
-      if (t !== null && t < bestT) {
-        bestT = t;
-        best = { kind: 'wall', t, x: ax + (bx - ax) * t, y: ay + (by - ay) * t, wallId: wall.id };
+    const isElevated = arrow.elevatedWatchtowerId !== null;
+
+    // 1. Placed Walls (ground arrows are blocked; elevated Watchtower arrows clear walls!)
+    if (!isElevated) {
+      for (const wall of ctx.placedWalls.values()) {
+        const { halfW, halfH } = getWallHalfExtents(wall);
+        if (Math.abs(wall.x - midX) > halfW + segHalf || Math.abs(wall.y - midY) > halfH + segHalf) continue;
+        const t = segmentIntersectsAabb(
+          ax, ay, bx, by,
+          wall.x - halfW - 3, wall.x + halfW + 3,
+          wall.y - halfH - 3, wall.y + halfH + 3
+        );
+        if (t !== null && t < bestT) {
+          bestT = t;
+          best = { kind: 'wall', t, x: ax + (bx - ax) * t, y: ay + (by - ay) * t, wallId: wall.id };
+        }
       }
     }
 
     // 2. Closed Wall Gates & Enclosed Buildings (huts, townhall, dock_hut, watchtower)
     for (const s of ctx.placedStructures.values()) {
-      if (s.kind === 'wall_gate' && s.gateOpen) continue;
+      if (s.kind === 'wall_gate' && (s.gateOpen || isElevated)) continue;
+      if (s.kind === 'watchtower' && s.id === arrow.elevatedWatchtowerId) continue;
       if (
         s.kind !== 'wall_gate' &&
         s.kind !== 'hut' &&

@@ -99,6 +99,7 @@ export class TribeManager {
         if (typeof m.shortId === 'number') memberShortIds.push(m.shortId);
         if (hasBlueprintBuildRole(m.role)) builderIds.push(m.playerId);
       }
+      if (memberShortIds.length === 0) continue;
       const chiefRec = t.members.get(t.leaderId);
       if (chiefRec && playersById.has(t.leaderId)) {
         t.leaderName = playersById.get(t.leaderId)!.username;
