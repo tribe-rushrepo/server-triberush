@@ -9,6 +9,11 @@ const MAX_QUEUED_INPUTS = 24;
 const MAX_SINGLE_INPUT_DT = 0.12;
 const ACTIVE_TIME_CREDIT_CAP = 0.16;
 const IDLE_TIME_CREDIT_CAP = 0.065;
+const resolvePosScratch = { x: 0, y: 0 };
+const stepResultScratch: { vitalsChanged: boolean; damageEvent: SurvivalDamageEvent | null } = {
+  vitalsChanged: false,
+  damageEvent: null
+};
 
 export function enqueuePlayerInputState(
   player: ActiveWorldPlayer,
@@ -105,25 +110,35 @@ function applySingleMovementSlice(
     p.kbVy = 0;
   }
 
-  const infVel = applyLimitlessInfinityMovement(ctx, p, p.vx + p.kbVx, p.vy + p.kbVy);
-  const totalVx = infVel.vx;
-  const totalVy = infVel.vy;
+  let totalVx = p.vx + p.kbVx;
+  let totalVy = p.vy + p.kbVy;
+  if (ctx.playersById.size > 1) {
+    const infVel = applyLimitlessInfinityMovement(ctx, p, totalVx, totalVy);
+    totalVx = infVel.vx;
+    totalVy = infVel.vy;
+  }
   if (totalVx !== 0 || totalVy !== 0) {
-    const resolved = ctx.world.resolvePlayerPosition(
+    const resolved = ctx.world.resolvePositionInto(
       p.x + totalVx * sliceDt,
       p.y + totalVy * sliceDt,
-      CONFIG.PLAYER_RADIUS
+      CONFIG.PLAYER_RADIUS,
+      resolvePosScratch
     );
-    const boatResolved = resolvePlayerOutOfBoats(
-      ctx.placedBoats.values(),
-      resolved.x,
-      resolved.y,
-      p.aboardBoatId,
-      ctx.world,
-      CONFIG.PLAYER_RADIUS
-    );
-    p.x = boatResolved.x;
-    p.y = boatResolved.y;
+    if (ctx.placedBoats.size > 0) {
+      const boatResolved = resolvePlayerOutOfBoats(
+        ctx.placedBoats.values(),
+        resolved.x,
+        resolved.y,
+        p.aboardBoatId,
+        ctx.world,
+        CONFIG.PLAYER_RADIUS
+      );
+      p.x = boatResolved.x;
+      p.y = boatResolved.y;
+    } else {
+      p.x = resolved.x;
+      p.y = resolved.y;
+    }
   } else if (ctx.placedBoats.size > 0) {
     const boatResolved = resolvePlayerOutOfBoats(
       ctx.placedBoats.values(),
@@ -151,7 +166,9 @@ export function stepActivePlayerMovementCore(
     if (p.pendingInputSeq !== undefined) {
       p.lastProcessedInputSeq = p.pendingInputSeq;
     }
-    return { vitalsChanged: surv.vitalsChanged, damageEvent: surv.damageEvent };
+    stepResultScratch.vitalsChanged = surv.vitalsChanged;
+    stepResultScratch.damageEvent = surv.damageEvent;
+    return stepResultScratch;
   }
 
   const queue = p.inputQueue;
@@ -227,5 +244,7 @@ export function stepActivePlayerMovementCore(
     p.isSprinting = lastSliceSprint;
   }
 
-  return { vitalsChanged, damageEvent };
+  stepResultScratch.vitalsChanged = vitalsChanged;
+  stepResultScratch.damageEvent = damageEvent;
+  return stepResultScratch;
 }

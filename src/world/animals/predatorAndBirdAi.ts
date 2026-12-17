@@ -71,6 +71,9 @@ function pointHitsWater(world: SeededWorld, x: number, y: number): boolean {
   return false;
 }
 
+const DEFLECT_OFFSETS = [0.85, -0.85, 1.45, -1.45, 2.3, -2.3] as const;
+const predPosScratch = { x: 0, y: 0 };
+
 function advanceGroundedAnimal(
   world: SeededWorld,
   a: WorldAnimalEntity,
@@ -84,25 +87,29 @@ function advanceGroundedAnimal(
   const totalVy = vy + a.kbVy;
   if (totalVx === 0 && totalVy === 0) return false;
 
-  const isBlocked = (px: number, py: number): boolean =>
-    pointHitsWater(world, px, py) ||
-    (isBird && isPointInsideEnclosedStructure(placedStructures, px, py, 14));
-
   const candX = a.x + totalVx * dt;
   const candY = a.y + totalVy * dt;
-  const resolved = world.resolvePlayerPosition(candX, candY, a.radius);
-  if (!isBlocked(resolved.x, resolved.y)) {
+  const resolved = world.resolvePositionInto(candX, candY, a.radius, predPosScratch);
+  if (
+    !pointHitsWater(world, resolved.x, resolved.y) &&
+    !(isBird && isPointInsideEnclosedStructure(placedStructures, resolved.x, resolved.y, 14))
+  ) {
     a.x = resolved.x;
     a.y = resolved.y;
     return true;
   }
   // Deflect smoothly around shoreline or enclosed structure doorways
   const baseAngle = Math.atan2(totalVy, totalVx);
-  for (const offset of [0.85, -0.85, 1.45, -1.45, 2.3, -2.3]) {
-    const altX = a.x + Math.cos(baseAngle + offset) * Math.hypot(totalVx, totalVy) * dt;
-    const altY = a.y + Math.sin(baseAngle + offset) * Math.hypot(totalVx, totalVy) * dt;
-    const altRes = world.resolvePlayerPosition(altX, altY, a.radius);
-    if (!isBlocked(altRes.x, altRes.y)) {
+  const speedDt = Math.hypot(totalVx, totalVy) * dt;
+  for (let i = 0; i < DEFLECT_OFFSETS.length; i++) {
+    const offset = DEFLECT_OFFSETS[i];
+    const altX = a.x + Math.cos(baseAngle + offset) * speedDt;
+    const altY = a.y + Math.sin(baseAngle + offset) * speedDt;
+    const altRes = world.resolvePositionInto(altX, altY, a.radius, predPosScratch);
+    if (
+      !pointHitsWater(world, altRes.x, altRes.y) &&
+      !(isBird && isPointInsideEnclosedStructure(placedStructures, altRes.x, altRes.y, 14))
+    ) {
       a.x = altRes.x;
       a.y = altRes.y;
       a.angle = baseAngle + offset;

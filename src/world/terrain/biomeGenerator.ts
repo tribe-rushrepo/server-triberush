@@ -45,6 +45,7 @@ export interface BiomeGeneratorTarget {
   registerTreeBucket(node: WorldTreeNode, marginRadius: number): void;
   registerRockBucket(node: WorldRockNode, marginRadius: number): void;
   registerBushBucket(node: WorldBushNode, marginRadius: number): void;
+  addWildGrass(id: number, x: number, y: number, radius: number, rotation: number, isSnow: boolean): void;
   overlapsWaterOrMud(x: number, y: number, padding?: number): boolean;
   overlapsAnySolid(x: number, y: number, minGapRadius: number): boolean;
 }
@@ -492,24 +493,7 @@ export function populateOakBiome(target: BiomeGeneratorTarget): void {
     if (target.overlapsAnySolid(x, y, radius + 12)) continue;
     if (overlapsBushOrGrass(x, y, radius, 44)) continue;
     const rotation = Number((grassRng() * Math.PI * 2).toFixed(3));
-    const node: WorldBushNode = {
-      id: nextGrassBushId++,
-      kind: 12,
-      x,
-      y,
-      radius,
-      rotation,
-      spawnsFruit: false,
-      hasFruit: false,
-      fruitRegrowAt: null,
-      stickDrops: 1,
-      hp: 20,
-      maxHp: 20,
-      destroyedAt: null
-    };
-    target.bushes.push(node);
-    target.bushesById.set(node.id, node);
-    target.registerBushBucket(node, radius + 180);
+    target.addWildGrass(nextGrassBushId++, x, y, radius, rotation, false);
     addOcc(x, y, radius);
     placedMainWildGrass++;
   }
@@ -537,25 +521,7 @@ export function populateOakBiome(target: BiomeGeneratorTarget): void {
         if (target.overlapsAnySolid(x, y, radius + 12)) continue;
         if (overlapsBushOrGrass(x, y, radius, 44)) continue;
         const rotation = Number((grassRng() * Math.PI * 2).toFixed(3));
-        const node: WorldBushNode = {
-          id: nextGrassBushId++,
-          kind: 12,
-          x,
-          y,
-          radius,
-          rotation,
-          spawnsFruit: false,
-          hasFruit: false,
-          fruitRegrowAt: null,
-          stickDrops: 1,
-          hp: 20,
-          maxHp: 20,
-          destroyedAt: null,
-          ...(isSnowIsl ? { isSnow: true } : {})
-        };
-        target.bushes.push(node);
-        target.bushesById.set(node.id, node);
-        target.registerBushBucket(node, radius + 180);
+        target.addWildGrass(nextGrassBushId++, x, y, radius, rotation, isSnowIsl);
         addOcc(x, y, radius);
         placedIslGrass++;
       }

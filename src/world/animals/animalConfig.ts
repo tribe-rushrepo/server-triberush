@@ -319,3 +319,42 @@ export function encodeBinaryAnimalSnapshotBuffer(
 
   return buf;
 }
+
+export function createMonomorphicAnimalEntity(
+  id: number,
+  kind: AnimalKind,
+  x: number,
+  y: number,
+  homeX: number,
+  homeY: number,
+  homeRadius: number,
+  rng: () => number,
+  waterMeta?: { waterKind: 'pond' | 'lake' | 'sea_cove'; waterId: number }
+): WorldAnimalEntity {
+  const spec = ANIMAL_SPECIES[kind];
+  const angle = Number(((rng() * 2 - 1) * Math.PI).toFixed(3));
+  const rx = Math.round(x);
+  const ry = Math.round(y);
+  return {
+    id, kind, x: rx, y: ry, isDead: false, isHiddenByCycle: false,
+    homeX: Math.round(homeX), homeY: Math.round(homeY), homeRadius,
+    homeWaterKind: waterMeta?.waterKind, homeWaterId: waterMeta?.waterId, islandId: undefined,
+    radius: spec.radius, angle, hp: spec.maxHp, maxHp: spec.maxHp,
+    roamSpeed: spec.roamSpeed, fleeSpeed: spec.fleeSpeed,
+    wanderTargetX: rx, wanderTargetY: ry,
+    wanderWaitUntil: Date.now() + Math.floor(rng() * 2500),
+    fleeUntil: 0, fleeDirX: Math.cos(angle), fleeDirY: Math.sin(angle),
+    kbVx: 0, kbVy: 0, isMoving: false, respawnAt: null, lastDamagedAt: 0,
+    isAirborne: false, birdPhaseUntil: 0, aggroTargetId: null,
+    lionSneakReady: false, lionSpotted: false, nextAttackAt: 0, attackAnimUntil: 0,
+    targetDropId: null, targetFarmKey: null, cropPeckUntil: 0,
+    carriedItemId: null, carriedItemCount: 0, dropOffX: 0, dropOffY: 0, stealCooldownUntil: 0,
+    sizeVariant: 0, stealFlightEndAt: 0, domainParalyzedUntil: 0, domainDamageAmpUntil: 0,
+    parentAnimalId: null, perchTreeId: null, isTreeClimbing: false, treeClimbUntil: 0,
+    isBellySliding: false, hoodFlared: false, peacockState: undefined,
+    peacockTargetPlayerId: null, peacockDisplayUntil: 0,
+    grabTargetPlayerId: null, grabTargetAnimalId: null, grabCooldownUntil: 0,
+    grabEscapeProgress: 0, grabNextDmgAt: 0, bearInsidePlayerIds: undefined,
+    antColonyId: null, despawnAt: null, storedFoodItems: undefined, stealthCooldownUntil: 0
+  };
+}

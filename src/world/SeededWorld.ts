@@ -4,13 +4,19 @@ import type {
   WorldLakeNode, WorldMudNode, WorldMushroomNode, WorldPondNode, WorldRockNode, WorldTreeNode
 } from '../models/types.js';
 import { populateOakBiome } from './terrain/biomeGenerator.js';
+import { CompactColliderIndex } from './terrain/CompactColliderIndex.js';
+import { CompactNodeSpatialIndex } from './terrain/CompactNodeSpatialIndex.js';
+import { CompactWildGrassStore } from './terrain/CompactWildGrassStore.js';
 import { populateWorldMushrooms } from './terrain/mushroomWorldGen.js';
 import { buildBoxHutWallColliders } from './handlers/building/BoxHutInteriorHelper.js';
 import {
   ARCHIPELAGO_ISLANDS,
   MAINLAND_LEGACY_OFFSET,
+  SHALLOW_SEA_MAX_RATIO,
   clampFootPositionWithPiers,
   classifyArchipelagoPoint,
+  getArchipelagoRadialRatioFast,
+  getArchipelagoSpeedMultFast,
   getDockHutWingBoxes,
   getNormalizedIslandRadialRatio,
   getWatchtowerParapetBoxes,
@@ -56,14 +62,17 @@ export class SeededWorld {
   public readonly lakesById: Map<number, WorldLakeNode> = new Map();
   public readonly pondsById: Map<number, WorldPondNode> = new Map();
 
-  private colliderBuckets: Map<number, SolidCollider[]> = new Map();
+  private readonly colliderIndex: CompactColliderIndex;
   private readonly boxColliderBuckets: Map<number, BoxCollider[]> = new Map();
   private readonly walkablePierZones: Map<number, WalkablePierZone> = new Map();
   private speedZoneBuckets: Map<number, SpeedZone[]> = new Map();
-  private treeBuckets: Map<number, WorldTreeNode[]> = new Map();
-  private rockBuckets: Map<number, WorldRockNode[]> = new Map();
-  private bushBuckets: Map<number, WorldBushNode[]> = new Map();
-  private mushroomBuckets: Map<number, WorldMushroomNode[]> = new Map();
+  private treeIndex: CompactNodeSpatialIndex<WorldTreeNode>;
+  private rockIndex: CompactNodeSpatialIndex<WorldRockNode>;
+  private bushIndex: CompactNodeSpatialIndex<WorldBushNode>;
+  private mushroomIndex: CompactNodeSpatialIndex<WorldMushroomNode>;
+  public readonly wildGrass: CompactWildGrassStore;
+  private readonly nearbyBushesScratch: WorldBushNode[] = [];
+  private readonly resolveScratch: { x: number; y: number } = { x: 0, y: 0 };
   public readonly alteredTreeIds: Set<number> = new Set();
   public readonly alteredRockIds: Set<number> = new Set();
   public readonly alteredBushIds: Set<number> = new Set();
@@ -77,6 +86,12 @@ export class SeededWorld {
     this.seed = seed;
     this.size = size;
     this.gridCols = Math.ceil(size / COLLISION_CELL_SIZE);
+    this.colliderIndex = new CompactColliderIndex(size, COLLISION_CELL_SIZE);
+    this.treeIndex = new CompactNodeSpatialIndex(this.trees, size, COLLISION_CELL_SIZE);
+    this.rockIndex = new CompactNodeSpatialIndex(this.rocks, size, COLLISION_CELL_SIZE);
+    this.bushIndex = new CompactNodeSpatialIndex(this.bushes, size, COLLISION_CELL_SIZE);
+    this.mushroomIndex = new CompactNodeSpatialIndex(this.mushrooms, size, COLLISION_CELL_SIZE);
+    this.wildGrass = new CompactWildGrassStore(size, COLLISION_CELL_SIZE);
     this.generateOakBiome();
   }
 
@@ -87,9 +102,9 @@ export class SeededWorld {
     this.rocks.length = 0; this.bushes.length = 0; this.flowers.length = 0; this.mushrooms.length = 0;
     this.treesById.clear(); this.rocksById.clear(); this.bushesById.clear(); this.mushroomsById.clear();
     this.lakesById.clear(); this.pondsById.clear();
-    this.colliderBuckets.clear(); this.boxColliderBuckets.clear(); this.walkablePierZones.clear();
-    this.speedZoneBuckets.clear(); this.treeBuckets.clear(); this.rockBuckets.clear();
-    this.bushBuckets.clear(); this.mushroomBuckets.clear();
+    this.colliderIndex.clear(); this.boxColliderBuckets.clear(); this.walkablePierZones.clear();
+    this.speedZoneBuckets.clear(); this.treeIndex.clear(); this.rockIndex.clear();
+    this.bushIndex.clear(); this.mushroomIndex.clear(); this.wildGrass.clear();
     this.alteredTreeIds.clear(); this.alteredRockIds.clear(); this.alteredBushIds.clear(); this.alteredMushroomIds.clear();
     this.relocatedTreeIds.clear(); this.relocatedRockIds.clear(); this.relocatedBushIds.clear();
     this.generateOakBiome();
@@ -112,9 +127,10 @@ export class SeededWorld {
       bushesById: this.bushesById,
       addSolidCollider: (col) => this.addSolidCollider(col),
       addSpeedZone: (zone) => this.addSpeedZone(zone),
-      registerTreeBucket: (node, margin) => this.insertNodeBucket(this.treeBuckets, node, margin),
-      registerRockBucket: (node, margin) => this.insertNodeBucket(this.rockBuckets, node, margin),
-      registerBushBucket: (node, margin) => this.insertNodeBucket(this.bushBuckets, node, margin),
+      registerTreeBucket: (node) => this.treeIndex.insert(node, this.trees.length - 1),
+      registerRockBucket: (node) => this.rockIndex.insert(node, this.rocks.length - 1),
+      registerBushBucket: (node) => this.bushIndex.insert(node, this.bushes.length - 1),
+      addWildGrass: (id, x, y, radius, rotation, isSnow) => this.wildGrass.add(id, x, y, radius, rotation, isSnow),
       overlapsWaterOrMud: (x, y, pad) => this.overlapsWaterOrMud(x, y, pad),
       overlapsAnySolid: (x, y, gap) => this.overlapsAnySolid(x, y, gap)
     });
@@ -123,7 +139,7 @@ export class SeededWorld {
     populateWorldMushrooms({
       seed: this.seed, size: this.size, trees: this.trees,
       mushrooms: this.mushrooms, mushroomsById: this.mushroomsById,
-      registerMushroomBucket: (node, m) => this.insertNodeBucket(this.mushroomBuckets, node, m),
+      registerMushroomBucket: (node) => this.mushroomIndex.insert(node, this.mushrooms.length - 1),
       overlapsWaterOrMud: (x, y, pad) => this.overlapsWaterOrMud(x, y, pad),
       overlapsAnySolid: (x, y, gap) => this.overlapsAnySolid(x, y, gap)
     });
@@ -131,52 +147,6 @@ export class SeededWorld {
 
   private bucketKey(cx: number, cy: number): number {
     return cy * this.gridCols + cx;
-  }
-
-  private removeNodeBucket<T extends { id: number; x: number; y: number }>(
-    buckets: Map<number, T[]>,
-    node: T,
-    marginRadius: number
-  ): void {
-    const minCx = Math.max(0, Math.floor((node.x - marginRadius) / COLLISION_CELL_SIZE));
-    const maxCx = Math.min(this.gridCols - 1, Math.floor((node.x + marginRadius) / COLLISION_CELL_SIZE));
-    const minCy = Math.max(0, Math.floor((node.y - marginRadius) / COLLISION_CELL_SIZE));
-    const maxCy = Math.min(this.gridCols - 1, Math.floor((node.y + marginRadius) / COLLISION_CELL_SIZE));
-
-    for (let cy = minCy; cy <= maxCy; cy++) {
-      for (let cx = minCx; cx <= maxCx; cx++) {
-        const list = buckets.get(this.bucketKey(cx, cy));
-        if (!list) continue;
-        for (let i = list.length - 1; i >= 0; i--) {
-          if (list[i].id === node.id) {
-            list.splice(i, 1);
-          }
-        }
-      }
-    }
-  }
-
-  private insertNodeBucket<T extends { x: number; y: number }>(
-    buckets: Map<number, T[]>,
-    node: T,
-    marginRadius: number
-  ): void {
-    const minCx = Math.max(0, Math.floor((node.x - marginRadius) / COLLISION_CELL_SIZE));
-    const maxCx = Math.min(this.gridCols - 1, Math.floor((node.x + marginRadius) / COLLISION_CELL_SIZE));
-    const minCy = Math.max(0, Math.floor((node.y - marginRadius) / COLLISION_CELL_SIZE));
-    const maxCy = Math.min(this.gridCols - 1, Math.floor((node.y + marginRadius) / COLLISION_CELL_SIZE));
-
-    for (let cy = minCy; cy <= maxCy; cy++) {
-      for (let cx = minCx; cx <= maxCx; cx++) {
-        const key = this.bucketKey(cx, cy);
-        let list = buckets.get(key);
-        if (!list) {
-          list = [];
-          buckets.set(key, list);
-        }
-        list.push(node);
-      }
-    }
   }
 
   private findRandomResourceSpawn(
@@ -216,11 +186,9 @@ export class SeededWorld {
   ): boolean {
     const nextPos = this.findRandomResourceSpawn(tree.trunkRadius + 14, isBlockedByTerritory, tree.kind >= 5);
     if (!nextPos) return false;
-    const margin = Math.max(tree.canopyRadius + 90, tree.trunkRadius + 220);
-    this.removeNodeBucket(this.treeBuckets, tree, margin);
     tree.x = nextPos.x;
     tree.y = nextPos.y;
-    this.insertNodeBucket(this.treeBuckets, tree, margin);
+    this.treeIndex.relocate(tree);
     this.relocatedTreeIds.add(tree.id);
     return true;
   }
@@ -242,10 +210,9 @@ export class SeededWorld {
     };
     const nextPos = this.findRandomResourceSpawn(rock.radius + 14, isBlocked, rock.kind >= 4);
     if (!nextPos) return false;
-    this.removeNodeBucket(this.rockBuckets, rock, rock.radius + 220);
     rock.x = nextPos.x;
     rock.y = nextPos.y;
-    this.insertNodeBucket(this.rockBuckets, rock, rock.radius + 220);
+    this.rockIndex.relocate(rock);
     this.relocatedRockIds.add(rock.id);
     return true;
   }
@@ -257,55 +224,45 @@ export class SeededWorld {
     const onOuter = this.size >= 50000 && classifyArchipelagoPoint(bush.x, bush.y, this.size).island?.isMain === false;
     const nextPos = this.findRandomResourceSpawn(bush.radius + 10, isBlockedByTerritory, onOuter);
     if (!nextPos) return false;
-    this.removeNodeBucket(this.bushBuckets, bush, bush.radius + 220);
     bush.x = nextPos.x;
     bush.y = nextPos.y;
-    this.insertNodeBucket(this.bushBuckets, bush, bush.radius + 220);
+    if (bush.kind === 12) this.wildGrass.relocate(bush);
+    else this.bushIndex.relocate(bush);
     this.relocatedBushIds.add(bush.id);
     return true;
   }
 
+  public getBushById(id: number): WorldBushNode | undefined {
+    return this.bushesById.get(id) ?? this.wildGrass.getById(id);
+  }
+
+  public collectWildGrassInRect(cx: number, cy: number, halfPx: number): WorldBushNode[] {
+    return this.wildGrass.collectInRect(cx, cy, halfPx, this.alteredBushIds, this.relocatedBushIds);
+  }
+
   public queryNearbyTrees(x: number, y: number): ReadonlyArray<WorldTreeNode> {
-    const cx = Math.max(0, Math.min(this.gridCols - 1, Math.floor(x / COLLISION_CELL_SIZE)));
-    const cy = Math.max(0, Math.min(this.gridCols - 1, Math.floor(y / COLLISION_CELL_SIZE)));
-    return this.treeBuckets.get(this.bucketKey(cx, cy)) || [];
+    return this.treeIndex.query3x3(x, y);
   }
 
   public queryNearbyRocks(x: number, y: number): ReadonlyArray<WorldRockNode> {
-    const cx = Math.max(0, Math.min(this.gridCols - 1, Math.floor(x / COLLISION_CELL_SIZE)));
-    const cy = Math.max(0, Math.min(this.gridCols - 1, Math.floor(y / COLLISION_CELL_SIZE)));
-    return this.rockBuckets.get(this.bucketKey(cx, cy)) || [];
+    return this.rockIndex.query3x3(x, y);
   }
 
   public queryNearbyBushes(x: number, y: number): ReadonlyArray<WorldBushNode> {
-    const cx = Math.max(0, Math.min(this.gridCols - 1, Math.floor(x / COLLISION_CELL_SIZE)));
-    const cy = Math.max(0, Math.min(this.gridCols - 1, Math.floor(y / COLLISION_CELL_SIZE)));
-    return this.bushBuckets.get(this.bucketKey(cx, cy)) || [];
+    const regular = this.bushIndex.query3x3(x, y);
+    const out = this.nearbyBushesScratch;
+    out.length = 0;
+    for (let i = 0; i < regular.length; i++) out.push(regular[i]);
+    this.wildGrass.query3x3Into(x, y, out, this.alteredBushIds, this.relocatedBushIds);
+    return out;
   }
 
   public queryNearbyMushrooms(x: number, y: number): ReadonlyArray<WorldMushroomNode> {
-    const cx = Math.max(0, Math.min(this.gridCols - 1, Math.floor(x / COLLISION_CELL_SIZE)));
-    const cy = Math.max(0, Math.min(this.gridCols - 1, Math.floor(y / COLLISION_CELL_SIZE)));
-    return this.mushroomBuckets.get(this.bucketKey(cx, cy)) || [];
+    return this.mushroomIndex.query3x3(x, y);
   }
 
   public addSolidCollider(col: SolidCollider): void {
-    const minCx = Math.max(0, Math.floor((col.x - col.radius) / COLLISION_CELL_SIZE));
-    const maxCx = Math.min(this.gridCols - 1, Math.floor((col.x + col.radius) / COLLISION_CELL_SIZE));
-    const minCy = Math.max(0, Math.floor((col.y - col.radius) / COLLISION_CELL_SIZE));
-    const maxCy = Math.min(this.gridCols - 1, Math.floor((col.y + col.radius) / COLLISION_CELL_SIZE));
-
-    for (let cy = minCy; cy <= maxCy; cy++) {
-      for (let cx = minCx; cx <= maxCx; cx++) {
-        const key = this.bucketKey(cx, cy);
-        let list = this.colliderBuckets.get(key);
-        if (!list) {
-          list = [];
-          this.colliderBuckets.set(key, list);
-        }
-        list.push(col);
-      }
-    }
+    this.colliderIndex.add(col);
   }
 
   public removeSolidCollider(
@@ -315,22 +272,7 @@ export class SeededWorld {
     y: number,
     radius: number
   ): void {
-    const minCx = Math.max(0, Math.floor((x - radius) / COLLISION_CELL_SIZE));
-    const maxCx = Math.min(this.gridCols - 1, Math.floor((x + radius) / COLLISION_CELL_SIZE));
-    const minCy = Math.max(0, Math.floor((y - radius) / COLLISION_CELL_SIZE));
-    const maxCy = Math.min(this.gridCols - 1, Math.floor((y + radius) / COLLISION_CELL_SIZE));
-
-    for (let cy = minCy; cy <= maxCy; cy++) {
-      for (let cx = minCx; cx <= maxCx; cx++) {
-        const list = this.colliderBuckets.get(this.bucketKey(cx, cy));
-        if (!list) continue;
-        for (let i = list.length - 1; i >= 0; i--) {
-          if (list[i].kind === kind && list[i].id === id) {
-            list.splice(i, 1);
-          }
-        }
-      }
-    }
+    this.colliderIndex.remove(kind, id, x, y, radius);
   }
 
   public clearBoxColliders(): void {
@@ -465,7 +407,7 @@ export class SeededWorld {
   public getMovementSpeedMultiplier(x: number, y: number): number {
     let minMult = 1.0;
     if (this.size >= 50000 && !this.isPointOnWalkablePier(x, y)) {
-      minMult = Math.min(minMult, classifyArchipelagoPoint(x, y, this.size).speedMult);
+      minMult = Math.min(minMult, getArchipelagoSpeedMultFast(x, y, this.size));
     }
     const cx = Math.max(0, Math.min(this.gridCols - 1, Math.floor(x / COLLISION_CELL_SIZE)));
     const cy = Math.max(0, Math.min(this.gridCols - 1, Math.floor(y / COLLISION_CELL_SIZE)));
@@ -548,27 +490,7 @@ export class SeededWorld {
   }
 
   public overlapsAnySolid(x: number, y: number, minGapRadius: number): boolean {
-    const minCx = Math.max(0, Math.floor((x - minGapRadius) / COLLISION_CELL_SIZE));
-    const maxCx = Math.min(this.gridCols - 1, Math.floor((x + minGapRadius) / COLLISION_CELL_SIZE));
-    const minCy = Math.max(0, Math.floor((y - minGapRadius) / COLLISION_CELL_SIZE));
-    const maxCy = Math.min(this.gridCols - 1, Math.floor((y + minGapRadius) / COLLISION_CELL_SIZE));
-
-    for (let cy = minCy; cy <= maxCy; cy++) {
-      for (let cx = minCx; cx <= maxCx; cx++) {
-        const list = this.colliderBuckets.get(this.bucketKey(cx, cy));
-        if (!list) continue;
-        for (let i = 0; i < list.length; i++) {
-          const c = list[i];
-          const dx = x - c.x;
-          const dy = y - c.y;
-          const minDist = minGapRadius + c.radius;
-          if (dx * dx + dy * dy < minDist * minDist) {
-            return true;
-          }
-        }
-      }
-    }
-    return false;
+    return this.colliderIndex.overlapsAny(x, y, minGapRadius);
   }
 
   public resetAllNodes(): void {
@@ -592,62 +514,81 @@ export class SeededWorld {
       b.hasFruit = b.spawnsFruit;
       b.fruitRegrowAt = null;
     }
+    this.wildGrass.resetAll();
     for (let i = 0; i < this.mushrooms.length; i++) this.mushrooms[i].pickedAt = null;
     this.alteredTreeIds.clear(); this.alteredRockIds.clear(); this.alteredBushIds.clear(); this.alteredMushroomIds.clear();
   }
 
-  public resolvePlayerPosition(nextX: number, nextY: number, playerRadius: number = CONFIG.PLAYER_RADIUS): { x: number; y: number } {
+  public resolvePositionInto(
+    nextX: number,
+    nextY: number,
+    playerRadius: number,
+    out: { x: number; y: number }
+  ): { x: number; y: number } {
     const pad = playerRadius + 14;
-    let rx = Math.max(pad, Math.min(this.size - pad, nextX));
-    let ry = Math.max(pad, Math.min(this.size - pad, nextY));
+    out.x = Math.max(pad, Math.min(this.size - pad, nextX));
+    out.y = Math.max(pad, Math.min(this.size - pad, nextY));
     const queryRadius = playerRadius + 164;
-    const minCx = Math.max(0, Math.floor((rx - queryRadius) / COLLISION_CELL_SIZE));
-    const maxCx = Math.min(this.gridCols - 1, Math.floor((rx + queryRadius) / COLLISION_CELL_SIZE));
-    const minCy = Math.max(0, Math.floor((ry - queryRadius) / COLLISION_CELL_SIZE));
-    const maxCy = Math.min(this.gridCols - 1, Math.floor((ry + queryRadius) / COLLISION_CELL_SIZE));
+    const minCx = Math.max(0, Math.floor((out.x - queryRadius) / COLLISION_CELL_SIZE));
+    const maxCx = Math.min(this.gridCols - 1, Math.floor((out.x + queryRadius) / COLLISION_CELL_SIZE));
+    const minCy = Math.max(0, Math.floor((out.y - queryRadius) / COLLISION_CELL_SIZE));
+    const maxCy = Math.min(this.gridCols - 1, Math.floor((out.y + queryRadius) / COLLISION_CELL_SIZE));
+    const hasBoxes = this.boxColliderBuckets.size > 0;
 
     for (let pass = 0; pass < 2; pass++) {
       for (let cy = minCy; cy <= maxCy; cy++) {
         for (let cx = minCx; cx <= maxCx; cx++) {
-          const list = this.colliderBuckets.get(this.bucketKey(cx, cy));
-          if (list) {
-            for (let i = 0; i < list.length; i++) {
-              const obs = list[i];
-              const dx = rx - obs.x, dy = ry - obs.y, minDist = playerRadius + obs.radius;
-              const distSq = dx * dx + dy * dy;
-              if (distSq < minDist * minDist) {
-                const dist = Math.sqrt(distSq);
-                if (dist > 0.0001) { const push = (minDist - dist) / dist; rx += dx * push; ry += dy * push; }
-                else rx += minDist;
-              }
-            }
-          }
-          const boxes = this.boxColliderBuckets.get(this.bucketKey(cx, cy));
-          if (boxes) {
-            for (let i = 0; i < boxes.length; i++) {
-              const b = boxes[i];
-              const dx = rx - Math.max(b.x - b.halfW, Math.min(rx, b.x + b.halfW));
-              const dy = ry - Math.max(b.y - b.halfH, Math.min(ry, b.y + b.halfH));
-              const distSq = dx * dx + dy * dy;
-              if (distSq < playerRadius * playerRadius) {
-                if (distSq > 0.0001) { const dist = Math.sqrt(distSq); const push = (playerRadius - dist) / dist; rx += dx * push; ry += dy * push; }
-                else {
-                  const penX = b.halfW + playerRadius - Math.abs(rx - b.x);
-                  const penY = b.halfH + playerRadius - Math.abs(ry - b.y);
-                  if (penX < penY) rx += rx >= b.x ? penX : -penX;
-                  else ry += ry >= b.y ? penY : -penY;
+          this.colliderIndex.resolveCirclesInCell(cx, cy, playerRadius, out);
+          if (hasBoxes) {
+            const boxes = this.boxColliderBuckets.get(this.bucketKey(cx, cy));
+            if (boxes) {
+              let rx = out.x;
+              let ry = out.y;
+              for (let i = 0; i < boxes.length; i++) {
+                const b = boxes[i];
+                const dx = rx - Math.max(b.x - b.halfW, Math.min(rx, b.x + b.halfW));
+                const dy = ry - Math.max(b.y - b.halfH, Math.min(ry, b.y + b.halfH));
+                const distSq = dx * dx + dy * dy;
+                if (distSq < playerRadius * playerRadius) {
+                  if (distSq > 0.0001) {
+                    const dist = Math.sqrt(distSq);
+                    const push = (playerRadius - dist) / dist;
+                    rx += dx * push;
+                    ry += dy * push;
+                  } else {
+                    const penX = b.halfW + playerRadius - Math.abs(rx - b.x);
+                    const penY = b.halfH + playerRadius - Math.abs(ry - b.y);
+                    if (penX < penY) rx += rx >= b.x ? penX : -penX;
+                    else ry += ry >= b.y ? penY : -penY;
+                  }
                 }
               }
+              out.x = rx;
+              out.y = ry;
             }
           }
         }
       }
     }
     if (this.size >= 50000) {
-      const clamped = clampFootPositionWithPiers(rx, ry, this.size, this.walkablePierZones);
-      rx = clamped.x; ry = clamped.y;
+      const maxRatio = SHALLOW_SEA_MAX_RATIO - 0.003;
+      if (
+        !isPointInsideAnyPier(this.walkablePierZones, out.x, out.y) &&
+        getArchipelagoRadialRatioFast(out.x, out.y, this.size) > maxRatio
+      ) {
+        const clamped = clampFootPositionWithPiers(out.x, out.y, this.size, this.walkablePierZones);
+        out.x = clamped.x;
+        out.y = clamped.y;
+      }
     }
-    return { x: Math.max(pad, Math.min(this.size - pad, rx)), y: Math.max(pad, Math.min(this.size - pad, ry)) };
+    out.x = Math.max(pad, Math.min(this.size - pad, out.x));
+    out.y = Math.max(pad, Math.min(this.size - pad, out.y));
+    return out;
+  }
+
+  public resolvePlayerPosition(nextX: number, nextY: number, playerRadius: number = CONFIG.PLAYER_RADIUS): { x: number; y: number } {
+    this.resolvePositionInto(nextX, nextY, playerRadius, this.resolveScratch);
+    return { x: this.resolveScratch.x, y: this.resolveScratch.y };
   }
 
   public getSafeSpawnPosition(seedOffset: number = 0): { x: number; y: number } {

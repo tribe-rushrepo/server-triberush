@@ -115,7 +115,7 @@ export function buildDynamicWorldStateSnapshot(ctx: WorldRoomContext) {
   const seenBushIds = new Set<number>();
   for (const id of ctx.world.alteredBushIds) {
     seenBushIds.add(id);
-    const b = ctx.world.bushesById.get(id);
+    const b = ctx.world.getBushById(id);
     if (!b) continue;
     const relocated = ctx.world.relocatedBushIds.has(id);
     if (b.destroyedAt !== null || b.hp < b.maxHp || b.hasFruit !== b.spawnsFruit || relocated) {
@@ -130,7 +130,7 @@ export function buildDynamicWorldStateSnapshot(ctx: WorldRoomContext) {
   }
   for (const id of ctx.world.relocatedBushIds) {
     if (seenBushIds.has(id)) continue;
-    const b = ctx.world.bushesById.get(id);
+    const b = ctx.world.getBushById(id);
     if (!b) continue;
     alteredBushes.push({
       id: b.id,

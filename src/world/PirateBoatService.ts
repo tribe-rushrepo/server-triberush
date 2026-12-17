@@ -73,6 +73,8 @@ export function getBoatWheelWorldPoint(
   return boatLocalToWorld(boat, BOAT_WHEEL_LOCAL_X, BOAT_WHEEL_LOCAL_Y);
 }
 
+const EMPTY_MOVING_BOATS: WorldPirateBoat[] = [];
+
 export class PirateBoatService {
   public canPlaceBoatAt(
     world: SeededWorld,
@@ -424,7 +426,7 @@ export class PirateBoatService {
     playersById: Map<string, ActiveWorldPlayer>;
   }): WorldPirateBoat[] {
     const { dt, world, boats, playersById } = params;
-    if (boats.size === 0) return [];
+    if (boats.size === 0) return EMPTY_MOVING_BOATS;
     const activeMovingBoats: WorldPirateBoat[] = [];
     const boatList = Array.from(boats.values());
 

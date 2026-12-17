@@ -218,9 +218,39 @@ export function classifyArchipelagoPoint(
   };
 }
 
+export function getArchipelagoRadialRatioFast(
+  x: number,
+  y: number,
+  worldSize: number
+): number {
+  if (worldSize < 50000) return 0;
+  let bestRatio = 999;
+  for (let i = 0; i < ARCHIPELAGO_ISLANDS.length; i++) {
+    const r = getNormalizedIslandRadialRatio(ARCHIPELAGO_ISLANDS[i], x, y);
+    if (r < bestRatio) {
+      bestRatio = r;
+      if (r <= 0.85) return r;
+    }
+  }
+  return bestRatio;
+}
+
+export function getArchipelagoSpeedMultFast(
+  x: number,
+  y: number,
+  worldSize: number
+): number {
+  if (worldSize < 50000) return 1.0;
+  const r = getArchipelagoRadialRatioFast(x, y, worldSize);
+  if (r <= 1.0) return 1.0;
+  if (r <= SHALLOW_SEA_MAX_RATIO) return 0.68;
+  if (r <= MID_SEA_MAX_RATIO) return 0.6;
+  return 0.55;
+}
+
 /**
  * Returns true strictly when (x, y) lies inside dry island turf (green grass OR snow turf),
- * never on sandy beaches and never in shallow/deep seawater.
+ * never on sandy beaches and never in shallow/deep seawater. Zero object allocation.
  */
 export function isStrictLandGrassPoint(
   x: number,
@@ -229,9 +259,19 @@ export function isStrictLandGrassPoint(
   marginRatio: number = 0.02
 ): boolean {
   if (worldSize < 50000) return true;
-  const info = classifyArchipelagoPoint(x, y, worldSize);
-  if (!info.island || info.isSeawater || info.isSandy) return false;
-  return info.radialRatio <= info.island.greenRatio - marginRatio;
+  let bestIsl: IslandSpec | null = null;
+  let bestRatio = 999;
+  for (let i = 0; i < ARCHIPELAGO_ISLANDS.length; i++) {
+    const isl = ARCHIPELAGO_ISLANDS[i];
+    const r = getNormalizedIslandRadialRatio(isl, x, y);
+    if (r < bestRatio) {
+      bestRatio = r;
+      bestIsl = isl;
+      if (r <= 0.85) break;
+    }
+  }
+  if (!bestIsl || bestRatio > 1.0) return false;
+  return bestRatio <= bestIsl.greenRatio - marginRatio;
 }
 
 export function clampFootPositionToIslandShalllows(
@@ -250,7 +290,8 @@ export function clampFootPositionToIslandShalllows(
     if (r < bestRatio) {
       bestRatio = r;
       bestIsl = isl;
-    } else if (r === 999) {
+      if (r <= 0.85) break;
+    } else if (r === 999 && bestRatio > maxAllowedRatio) {
       const approx = Math.hypot((x - isl.cx) / isl.rx, (y - isl.cy) / isl.ry);
       if (approx < bestRatio) {
         bestRatio = approx;
@@ -394,6 +435,7 @@ export function isPointInsideAnyPier(
   x: number,
   y: number
 ): boolean {
+  if (piers.size === 0) return false;
   for (const p of piers.values()) {
     if (Math.abs(x - p.x) <= p.halfW && Math.abs(y - p.y) <= p.halfH) {
       return true;

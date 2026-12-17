@@ -13,11 +13,14 @@ import { buildTownhallWallColliders } from './BoxHutInteriorHelper.js';
 import { packAndVanishTribeBaseCore } from './TotemLifecycleHandler.js';
 import type { WorldRoomContext } from '../roomContext.js';
 
+const NO_SHELTER = Object.freeze({ nearCampfire: false, insideHut: false });
+
 export function checkPlayerShelterCore(
   ctx: WorldRoomContext,
   x: number,
   y: number
 ): { nearCampfire: boolean; insideHut: boolean } {
+  if (ctx.placedStructures.size === 0) return NO_SHELTER;
   let nearCampfire = false;
   let insideHut = false;
   const now = Date.now();
@@ -40,6 +43,7 @@ export function checkPlayerShelterCore(
     }
     if (nearCampfire && insideHut) break;
   }
+  if (!nearCampfire && !insideHut) return NO_SHELTER;
   return { nearCampfire, insideHut };
 }
 

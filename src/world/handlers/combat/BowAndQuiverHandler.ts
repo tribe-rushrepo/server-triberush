@@ -115,6 +115,9 @@ export function isBowReloading(player: ActiveWorldPlayer, now: number): boolean 
  * - Reloading after shot (580ms): 0.92x
  * - Normal walking/sprinting: 1.0x
  */
+const NORMAL_BOW_MOVE = Object.freeze({ speedMult: 1.0, allowSprint: true });
+const RELOAD_BOW_MOVE = Object.freeze({ speedMult: 0.92, allowSprint: false });
+
 export function computeBowMovementMultiplier(player: ActiveWorldPlayer, now: number): {
   speedMult: number;
   allowSprint: boolean;
@@ -125,9 +128,9 @@ export function computeBowMovementMultiplier(player: ActiveWorldPlayer, now: num
     return { speedMult: mult, allowSprint: false };
   }
   if (isBowReloading(player, now)) {
-    return { speedMult: 0.92, allowSprint: false };
+    return RELOAD_BOW_MOVE;
   }
-  return { speedMult: 1.0, allowSprint: true };
+  return NORMAL_BOW_MOVE;
 }
 
 export function clearBowStateForPlayer(player: ActiveWorldPlayer): void {

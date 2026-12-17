@@ -130,24 +130,23 @@ export function handleLoadBlueprintBuildCore(
   if (!consumed) return { ok: false, error: 'Blueprint slot unavailable.' };
 
   // Auto-trim passable wild/long grass (kind === 12) inside the deployed base territory
-  for (let i = 0; i < ctx.world.bushes.length; i++) {
-    const b = ctx.world.bushes[i];
-    if (b.destroyedAt !== null || b.kind !== 12) continue;
-    if (Math.abs(b.x - cx) <= halfPx + b.radius && Math.abs(b.y - cy) <= halfPx + b.radius) {
-      b.hp = 0;
-      b.destroyedAt = now;
-      b.hasFruit = false;
-      ctx.world.alteredBushIds.add(b.id);
-      ctx.pendingBushRespawns.add(b);
-      ctx.emitRosterEvent({
-        type: 'BUSH_HIT',
-        id: b.id,
-        hp: 0,
-        maxHp: b.maxHp,
-        hasFruit: false,
-        destroyed: true
-      });
-    }
+  const grassInRect = ctx.world.collectWildGrassInRect(cx, cy, halfPx);
+  for (let i = 0; i < grassInRect.length; i++) {
+    const b = grassInRect[i];
+    if (b.destroyedAt !== null) continue;
+    b.hp = 0;
+    b.destroyedAt = now;
+    b.hasFruit = false;
+    ctx.world.alteredBushIds.add(b.id);
+    ctx.pendingBushRespawns.add(b);
+    ctx.emitRosterEvent({
+      type: 'BUSH_HIT',
+      id: b.id,
+      hp: 0,
+      maxHp: b.maxHp,
+      hasFruit: false,
+      destroyed: true
+    });
   }
 
   player.lastBlueprintDeployAt = now;

@@ -14,7 +14,8 @@ import {
   ANIMAL_AOI_RADIUS, ANIMAL_FLEE_DURATION_MS, ANIMAL_GRID_CELL, ANIMAL_HEADER_BYTES,
   ANIMAL_MAX_DUCKS, ANIMAL_RECORD_STRIDE, ANIMAL_RESPAWN_MS, ANIMAL_SPECIES, ANIMAL_WAKE_RADIUS,
   BINARY_PACKET_ANIMALS, COW_LEATHER_DROP_CHANCE, DUCK_SPAWN_RATE, PIG_SPAWN_RATE,
-  encodeBinaryAnimalSnapshotBuffer, type AnimalCombatCallbacks, type AnimalSpeciesSpec, type AnimalStepCallbacks
+  createMonomorphicAnimalEntity, encodeBinaryAnimalSnapshotBuffer,
+  type AnimalCombatCallbacks, type AnimalSpeciesSpec, type AnimalStepCallbacks
 } from './animals/animalConfig.js';
 import { isBeachWildlifeSpecies, stepBeachWildlifeEntity } from './animals/beachWildlifeAi.js';
 import { stepPredatorOrBirdEntity } from './animals/predatorAndBirdAi.js';
@@ -23,6 +24,7 @@ import { isBiomeWildlifeSpecies } from './animals/biomeWildlifeCatalog.js';
 import { stepBiomeWildlifeEntity } from './animals/biomeWildlifeAi.js';
 import { applyLimitlessInfinityToAnimalStep } from './handlers/admin/AdminLimitlessInfinityHelper.js';
 import { spawnInitialWildlifeEntities } from './animals/animalSpawner.js';
+import { AnimalSpatialGrid } from './animals/AnimalSpatialGrid.js';
 import { classifyArchipelagoPoint, isStrictLandGrassPoint } from './terrain/islandArchipelago.js';
 
 export {
@@ -40,72 +42,66 @@ export class AnimalService {
   public readonly animals: WorldAnimalEntity[] = [];
   public readonly animalsById: Map<number, WorldAnimalEntity> = new Map();
 
-  private readonly gridCols: number;
-  private readonly buckets: Map<number, WorldAnimalEntity[]> = new Map();
-  private readonly lastCellByAnimalId: Map<number, number> = new Map();
+  private readonly spatialGrid: AnimalSpatialGrid;
+  private readonly cycleSpeciesAnimals: WorldAnimalEntity[] = [];
+  private readonly persistentActiveAnimals: Set<WorldAnimalEntity> = new Set();
+  private readonly deadAnimalsPendingRespawn: Set<WorldAnimalEntity> = new Set();
+  private readonly activeAnimalsScratch: WorldAnimalEntity[] = [];
+  private readonly activeAnimalIdsScratch: Set<number> = new Set();
+  private readonly claimedDropIdsScratch: Set<number> = new Set();
+  private readonly claimedFarmKeysScratch: Set<string> = new Set();
+  private readonly snapshotNearbyScratch: WorldAnimalEntity[] = [];
+  private readonly aiNearbyScratch: WorldAnimalEntity[] = [];
+  private readonly resolvePosScratch = { x: 0, y: 0 };
+  private readonly queryNearbyAiBound: (qx: number, qy: number, qRad: number) => ReadonlyArray<WorldAnimalEntity>;
+  private readonly beachStepArg: Parameters<typeof stepBeachWildlifeEntity>[0];
+  private readonly predatorStepArg: Parameters<typeof stepPredatorOrBirdEntity>[0];
+  private readonly biomeStepArg: Parameters<typeof stepBiomeWildlifeEntity>[0];
+  private lastDayPhase: DayPhaseName | null = null;
+  private lastRespawnSweepAt = 0;
   private nextAnimalId = 1;
 
   constructor(private readonly world: SeededWorld) {
-    this.gridCols = Math.ceil(world.size / ANIMAL_GRID_CELL);
+    this.spatialGrid = new AnimalSpatialGrid(world.size);
+    this.queryNearbyAiBound = (qx: number, qy: number, qRad: number) =>
+      this.queryNearbyInto(qx, qy, qRad, this.aiNearbyScratch);
+    const placeholderAnimal = null as unknown as WorldAnimalEntity;
+    this.beachStepArg = {
+      world, animal: placeholderAnimal, dt: 0, now: 0, activePlayers: [],
+      placedStructures: undefined, callbacks: undefined
+    };
+    this.predatorStepArg = {
+      world, animal: placeholderAnimal, dt: 0, now: 0, dayPhase: 'DAYTIME', activePlayers: [],
+      playersById: undefined, groundDrops: undefined, claimedDropIds: this.claimedDropIdsScratch,
+      farmlandTiles: undefined, claimedFarmKeys: this.claimedFarmKeysScratch,
+      placedStructures: undefined, callbacks: undefined
+    };
+    this.biomeStepArg = {
+      world, animal: placeholderAnimal, allAnimals: this.animals,
+      queryNearbyAnimals: this.queryNearbyAiBound, animalsById: this.animalsById,
+      dt: 0, now: 0, dayPhase: 'DAYTIME', activePlayers: [],
+      playersById: undefined, groundDrops: undefined, callbacks: undefined,
+      onRemoveGroundDrop: undefined
+    };
     this.spawnInitialWildlife();
   }
 
   public regenerate(): void {
-    this.animals.length = 0;
-    this.animalsById.clear();
-    this.buckets.clear();
-    this.lastCellByAnimalId.clear();
-    this.nextAnimalId = 1;
+    this.animals.length = 0; this.animalsById.clear(); this.spatialGrid.clear();
+    this.cycleSpeciesAnimals.length = 0; this.persistentActiveAnimals.clear();
+    this.deadAnimalsPendingRespawn.clear(); this.lastDayPhase = null;
+    this.lastRespawnSweepAt = 0; this.nextAnimalId = 1;
     this.spawnInitialWildlife();
   }
 
-  private bucketKey(cx: number, cy: number): number {
-    return cy * this.gridCols + cx;
-  }
+  private syncAnimalCell(a: WorldAnimalEntity): void { this.spatialGrid.sync(a, this.deadAnimalsPendingRespawn); }
+  private rebuildSpatialGrid(): void { this.spatialGrid.rebuild(this.animals); }
 
-  private rebuildSpatialGrid(): void {
-    this.buckets.clear();
-    this.lastCellByAnimalId.clear();
-    for (let i = 0; i < this.animals.length; i++) {
-      const a = this.animals[i];
-      if (a.isDead || a.isHiddenByCycle) continue;
-      const cx = Math.max(0, Math.min(this.gridCols - 1, Math.floor(a.x / ANIMAL_GRID_CELL)));
-      const cy = Math.max(0, Math.min(this.gridCols - 1, Math.floor(a.y / ANIMAL_GRID_CELL)));
-      const key = this.bucketKey(cx, cy);
-      this.lastCellByAnimalId.set(a.id, key);
-      let list = this.buckets.get(key);
-      if (!list) {
-        list = [];
-        this.buckets.set(key, list);
-      }
-      list.push(a);
-    }
+  public queryNearbyInto(x: number, y: number, radius: number, out: WorldAnimalEntity[]): WorldAnimalEntity[] {
+    return this.spatialGrid.queryNearbyInto(x, y, radius, out);
   }
-
   public queryNearby(x: number, y: number, radius: number): WorldAnimalEntity[] {
-    const minCx = Math.max(0, Math.floor((x - radius) / ANIMAL_GRID_CELL));
-    const maxCx = Math.min(this.gridCols - 1, Math.floor((x + radius) / ANIMAL_GRID_CELL));
-    const minCy = Math.max(0, Math.floor((y - radius) / ANIMAL_GRID_CELL));
-    const maxCy = Math.min(this.gridCols - 1, Math.floor((y + radius) / ANIMAL_GRID_CELL));
-    const rSq = radius * radius;
-    const result: WorldAnimalEntity[] = [];
-
-    for (let cy = minCy; cy <= maxCy; cy++) {
-      for (let cx = minCx; cx <= maxCx; cx++) {
-        const list = this.buckets.get(this.bucketKey(cx, cy));
-        if (!list) continue;
-        for (let i = 0; i < list.length; i++) {
-          const a = list[i];
-          if (a.isDead || a.isHiddenByCycle) continue;
-          const dx = a.x - x;
-          const dy = a.y - y;
-          if (dx * dx + dy * dy <= rSq) {
-            result.push(a);
-          }
-        }
-      }
-    }
-    return result;
+    return this.spatialGrid.queryNearbyInto(x, y, radius, []);
   }
 
   private createAnimal(
@@ -118,22 +114,14 @@ export class AnimalService {
     rng: () => number,
     waterMeta?: { waterKind: 'pond' | 'lake' | 'sea_cove'; waterId: number }
   ): WorldAnimalEntity {
-    const spec = ANIMAL_SPECIES[kind];
-    const angle = Number(((rng() * 2 - 1) * Math.PI).toFixed(3));
-    const entity: WorldAnimalEntity = {
-      id: this.nextAnimalId++, kind,
-      x: Math.round(x), y: Math.round(y),
-      homeX: Math.round(homeX), homeY: Math.round(homeY), homeRadius,
-      homeWaterKind: waterMeta?.waterKind, homeWaterId: waterMeta?.waterId,
-      radius: spec.radius, angle, hp: spec.maxHp, maxHp: spec.maxHp,
-      roamSpeed: spec.roamSpeed, fleeSpeed: spec.fleeSpeed,
-      wanderTargetX: Math.round(x), wanderTargetY: Math.round(y),
-      wanderWaitUntil: Date.now() + Math.floor(rng() * 2500),
-      fleeUntil: 0, fleeDirX: Math.cos(angle), fleeDirY: Math.sin(angle),
-      kbVx: 0, kbVy: 0, isMoving: false, isDead: false, respawnAt: null, lastDamagedAt: 0
-    };
+    const entity = createMonomorphicAnimalEntity(
+      this.nextAnimalId++, kind, x, y, homeX, homeY, homeRadius, rng, waterMeta
+    );
     this.animals.push(entity);
     this.animalsById.set(entity.id, entity);
+    if (kind === 'wolf' || kind === 'lion' || kind === 'panther') {
+      this.cycleSpeciesAnimals.push(entity);
+    }
     return entity;
   }
 
@@ -258,12 +246,12 @@ export class AnimalService {
           onSpawnAntSwarm: (mound, killer, ts) => this.spawnAngryAntSwarm(mound, killer, ts)
         });
         callbacks.onAnimalKilled?.(attacker, animal.kind);
+      } else {
+        this.persistentActiveAnimals.add(animal);
       }
+      this.syncAnimalCell(animal);
     }
 
-    if (hits > 0) {
-      this.rebuildSpatialGrid();
-    }
     return hits;
   }
 
@@ -282,9 +270,10 @@ export class AnimalService {
       ant.aggroTargetId = targetPlayer.id;
       ant.antColonyId = mound.id;
       ant.despawnAt = now + 35_000;
+      this.syncAnimalCell(ant);
+      this.persistentActiveAnimals.add(ant);
       spawned.push(ant);
     }
-    this.rebuildSpatialGrid();
     return spawned;
   }
 
@@ -304,40 +293,18 @@ export class AnimalService {
     const wakeSq = ANIMAL_WAKE_RADIUS * ANIMAL_WAKE_RADIUS;
     const kbDecay = Math.exp(-CONFIG.KNOCKBACK_DAMPING * dt);
     const dayPhase: DayPhaseName = stepCtx?.dayPhase ?? 'DAYTIME';
-    const claimedDropIds = new Set<number>();
-    const claimedFarmKeys = new Set<string>();
-    for (let i = 0; i < this.animals.length; i++) {
-      const ca = this.animals[i];
-      if (!ca.isDead && ca.kind === 'crow') {
-        if (typeof ca.targetDropId === 'number') claimedDropIds.add(ca.targetDropId);
-        if (typeof ca.targetFarmKey === 'string') claimedFarmKeys.add(ca.targetFarmKey);
-      }
-    }
-    let anyMoved = false;
-    let visibilityChanged = false;
 
-    for (let i = 0; i < this.animals.length; i++) {
-      const a = this.animals[i];
-
-      if (a.isDead) {
-        if (a.respawnAt !== null && now >= a.respawnAt) {
-          this.respawnAnimal(a, now, dayPhase);
-          anyMoved = true;
-          visibilityChanged = true;
-        }
-        continue;
-      }
-
-      const isPredatorOrBirdSpecies =
-        a.kind === 'wolf' || a.kind === 'lion' || a.kind === 'sparrow' || a.kind === 'crow';
-
-      if (a.kind === 'wolf' || a.kind === 'lion' || a.kind === 'panther') {
+    // 1. Cycle visibility updates (Wolf / Panther / Lion) ONLY when dayPhase transitions
+    if (this.lastDayPhase !== dayPhase) {
+      this.lastDayPhase = dayPhase;
+      for (let i = 0; i < this.cycleSpeciesAnimals.length; i++) {
+        const a = this.cycleSpeciesAnimals[i];
+        if (a.isDead) continue;
         const shouldHide =
           a.kind === 'wolf' || a.kind === 'panther'
             ? dayPhase !== 'NIGHTTIME'
             : dayPhase !== 'DAYTIME' && dayPhase !== 'SUNRISE';
         if (Boolean(a.isHiddenByCycle) !== shouldHide) {
-          visibilityChanged = true;
           if (shouldHide) {
             a.isHiddenByCycle = true;
             a.aggroTargetId = null;
@@ -345,37 +312,101 @@ export class AnimalService {
             a.lionSneakReady = false;
             a.lionSpotted = false;
             a.isMoving = false;
-            continue;
-          } else if (a.kind === 'panther') {
+          } else {
             a.isHiddenByCycle = false;
-            a.lionSneakReady = true;
+            if (a.kind === 'panther') a.lionSneakReady = true;
           }
-        } else if (shouldHide) {
-          continue;
+          this.syncAnimalCell(a);
         }
       }
+    }
 
-      let awake =
-        now < a.fleeUntil ||
-        Boolean(a.carriedItemId) ||
-        Math.abs(a.kbVx) > 2 ||
-        Math.abs(a.kbVy) > 2;
-      if (!awake) {
-        for (let pIdx = 0; pIdx < activePlayers.length; pIdx++) {
-          const p = activePlayers[pIdx];
-          if (p.isDead) continue;
-          const dx = p.x - a.x;
-          const dy = p.y - a.y;
-          if (dx * dx + dy * dy <= wakeSq) {
-            awake = true;
-            break;
+    // 2. Respawn dead animals (O(dead) every tick, plus 1 Hz catch-all for predator-killed prey)
+    if (this.deadAnimalsPendingRespawn.size > 0) {
+      for (const d of this.deadAnimalsPendingRespawn) {
+        if (!d.isDead || d.respawnAt === null) {
+          this.deadAnimalsPendingRespawn.delete(d);
+        } else if (now >= d.respawnAt) {
+          this.deadAnimalsPendingRespawn.delete(d);
+          this.respawnAnimal(d, now, dayPhase);
+          this.syncAnimalCell(d);
+        }
+      }
+    }
+    if (now - this.lastRespawnSweepAt >= 1000) {
+      this.lastRespawnSweepAt = now;
+      for (let i = 0; i < this.animals.length; i++) {
+        const a = this.animals[i];
+        if (a.isDead && a.respawnAt !== null) {
+          if (now >= a.respawnAt) {
+            this.respawnAnimal(a, now, dayPhase);
+            this.syncAnimalCell(a);
+          } else {
+            this.deadAnimalsPendingRespawn.add(a);
           }
         }
       }
-      if (!awake) {
-        a.isMoving = false;
-        continue;
+    }
+
+    // 3. Reconcile any external coordinate/state mutations incrementally (0 allocs, ~0.008ms)
+    this.spatialGrid.syncDrifted(this.animals, this.deadAnimalsPendingRespawn);
+
+    // 4. Collect ONLY awake animals inside active spatial cells around online players + persistent active set
+    const activeList = this.activeAnimalsScratch;
+    this.spatialGrid.collectAwakeAroundPlayers(
+      activePlayers,
+      this.persistentActiveAnimals,
+      now,
+      activeList,
+      this.activeAnimalIdsScratch
+    );
+
+    const claimedDropIds = this.claimedDropIdsScratch;
+    const claimedFarmKeys = this.claimedFarmKeysScratch;
+    claimedDropIds.clear();
+    claimedFarmKeys.clear();
+    for (let i = 0; i < activeList.length; i++) {
+      const ca = activeList[i];
+      if (ca.kind === 'crow') {
+        if (typeof ca.targetDropId === 'number') claimedDropIds.add(ca.targetDropId);
+        if (typeof ca.targetFarmKey === 'string') claimedFarmKeys.add(ca.targetFarmKey);
       }
+    }
+
+    const beachArg = this.beachStepArg;
+    beachArg.dt = dt;
+    beachArg.now = now;
+    beachArg.activePlayers = activePlayers;
+    beachArg.placedStructures = stepCtx?.placedStructures;
+    beachArg.callbacks = stepCtx?.callbacks;
+
+    const predatorArg = this.predatorStepArg;
+    predatorArg.dt = dt;
+    predatorArg.now = now;
+    predatorArg.dayPhase = dayPhase;
+    predatorArg.activePlayers = activePlayers;
+    predatorArg.playersById = stepCtx?.playersById;
+    predatorArg.groundDrops = stepCtx?.groundDrops;
+    predatorArg.farmlandTiles = stepCtx?.farmlandTiles;
+    predatorArg.placedStructures = stepCtx?.placedStructures;
+    predatorArg.callbacks = stepCtx?.callbacks;
+
+    const biomeArg = this.biomeStepArg;
+    biomeArg.dt = dt;
+    biomeArg.now = now;
+    biomeArg.dayPhase = dayPhase;
+    biomeArg.activePlayers = activePlayers;
+    biomeArg.playersById = stepCtx?.playersById;
+    biomeArg.groundDrops = stepCtx?.groundDrops;
+    biomeArg.callbacks = stepCtx?.callbacks;
+    biomeArg.onRemoveGroundDrop = stepCtx?.callbacks?.onRemoveGroundDrop;
+
+    for (let i = 0; i < activeList.length; i++) {
+      const a = activeList[i];
+      if (a.isDead || a.isHiddenByCycle) continue;
+
+      const isPredatorOrBirdSpecies =
+        a.kind === 'wolf' || a.kind === 'lion' || a.kind === 'sparrow' || a.kind === 'crow';
 
       a.kbVx *= kbDecay;
       a.kbVy *= kbDecay;
@@ -388,36 +419,35 @@ export class AnimalService {
       const prevAx = a.x;
       const prevAy = a.y;
       if (isBeachWildlifeSpecies(a.kind)) {
-        if (stepBeachWildlifeEntity({ world: this.world, animal: a, dt, now, activePlayers, placedStructures: stepCtx?.placedStructures, callbacks: stepCtx?.callbacks })) {
+        beachArg.animal = a;
+        if (stepBeachWildlifeEntity(beachArg)) {
           applyLimitlessInfinityToAnimalStep(a, prevAx, prevAy, activePlayers);
-          anyMoved = true;
+          this.syncAnimalCell(a);
         }
+        if (a.isMoving || a.carriedItemId || now < a.fleeUntil) this.persistentActiveAnimals.add(a);
         continue;
       }
 
       if (isPredatorOrBirdSpecies) {
-        const moved = stepPredatorOrBirdEntity({
-          world: this.world, animal: a, dt, now, dayPhase, activePlayers,
-          playersById: stepCtx?.playersById, groundDrops: stepCtx?.groundDrops, claimedDropIds,
-          farmlandTiles: stepCtx?.farmlandTiles, claimedFarmKeys, placedStructures: stepCtx?.placedStructures, callbacks: stepCtx?.callbacks
-        });
+        predatorArg.animal = a;
+        const moved = stepPredatorOrBirdEntity(predatorArg);
         if (moved) {
           applyLimitlessInfinityToAnimalStep(a, prevAx, prevAy, activePlayers);
-          anyMoved = true;
+          this.syncAnimalCell(a);
         }
+        if (a.isMoving || a.carriedItemId || now < a.fleeUntil) this.persistentActiveAnimals.add(a);
         continue;
       }
 
       if (isBiomeWildlifeSpecies(a.kind)) {
-        const moved = stepBiomeWildlifeEntity({
-          world: this.world, animal: a, allAnimals: this.animals, animalsById: this.animalsById,
-          dt, now, dayPhase, activePlayers, playersById: stepCtx?.playersById,
-          groundDrops: stepCtx?.groundDrops, callbacks: stepCtx?.callbacks,
-          onRemoveGroundDrop: stepCtx?.callbacks?.onRemoveGroundDrop
-        });
-        if (moved) {
-          applyLimitlessInfinityToAnimalStep(a, prevAx, prevAy, activePlayers);
-          anyMoved = true;
+        biomeArg.animal = a;
+        const moved = stepBiomeWildlifeEntity(biomeArg);
+        if (moved || a.isDead) {
+          if (!a.isDead) applyLimitlessInfinityToAnimalStep(a, prevAx, prevAy, activePlayers);
+          this.syncAnimalCell(a);
+        }
+        if (!a.isDead && (a.isMoving || a.carriedItemId || a.grabTargetPlayerId || a.grabTargetAnimalId || now < a.fleeUntil)) {
+          this.persistentActiveAnimals.add(a);
         }
         continue;
       }
@@ -480,7 +510,7 @@ export class AnimalService {
           ) {
             a.x = candX;
             a.y = candY;
-            anyMoved = true;
+            this.syncAnimalCell(a);
           } else {
             const toCenterAngle = Math.atan2(a.homeY - a.y, a.homeX - a.x);
             const deflected = toCenterAngle + (Math.random() - 0.5) * 1.1;
@@ -491,7 +521,7 @@ export class AnimalService {
             a.wanderTargetY = a.homeY + Math.sin(deflected) * a.homeRadius * 0.45;
           }
         } else {
-          const resolved = this.world.resolvePlayerPosition(candX, candY, a.radius);
+          const resolved = this.world.resolvePositionInto(candX, candY, a.radius, this.resolvePosScratch);
           const blocked = Math.hypot(resolved.x - candX, resolved.y - candY) > 1.5;
 
           let hitsWater = !isStrictLandGrassPoint(resolved.x, resolved.y, this.world.size, 0.015);
@@ -528,7 +558,7 @@ export class AnimalService {
             a.x = resolved.x;
             a.y = resolved.y;
             applyLimitlessInfinityToAnimalStep(a, prevAx, prevAy, activePlayers);
-            anyMoved = true;
+            this.syncAnimalCell(a);
           }
 
           if (blocked || hitsWater) {
@@ -546,31 +576,7 @@ export class AnimalService {
           }
         }
       }
-    }
-
-    let gridDirty = visibilityChanged;
-    if (!gridDirty) {
-      for (let i = 0; i < this.animals.length; i++) {
-        const a = this.animals[i];
-        if (a.isDead || a.isHiddenByCycle) {
-          if (this.lastCellByAnimalId.has(a.id)) {
-            gridDirty = true;
-            break;
-          }
-          continue;
-        }
-        const cx = Math.max(0, Math.min(this.gridCols - 1, Math.floor(a.x / ANIMAL_GRID_CELL)));
-        const cy = Math.max(0, Math.min(this.gridCols - 1, Math.floor(a.y / ANIMAL_GRID_CELL)));
-        if (this.lastCellByAnimalId.get(a.id) !== this.bucketKey(cx, cy)) {
-          gridDirty = true;
-          break;
-        }
-      }
-    }
-    if (gridDirty || anyMoved) {
-      if (gridDirty) {
-        this.rebuildSpatialGrid();
-      }
+      if (a.isMoving || now < a.fleeUntil) this.persistentActiveAnimals.add(a);
     }
   }
 
@@ -668,7 +674,7 @@ export class AnimalService {
     serverTick: number,
     now: number = Date.now()
   ): Buffer {
-    const nearby = this.queryNearby(viewerX, viewerY, ANIMAL_AOI_RADIUS);
+    const nearby = this.queryNearbyInto(viewerX, viewerY, ANIMAL_AOI_RADIUS, this.snapshotNearbyScratch);
     return encodeBinaryAnimalSnapshotBuffer(nearby, serverTick, now);
   }
 }

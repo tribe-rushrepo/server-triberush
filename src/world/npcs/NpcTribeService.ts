@@ -23,6 +23,7 @@ export class NpcTribeService {
   private nextCampId = 1;
   private nextNpcId = 1;
   private lastRotationCheckAt = 0;
+  private readonly snapshotNpcsScratch: WorldNpcEntity[] = [];
 
   public clear(ctx?: WorldRoomContext): void {
     if (ctx) {
@@ -387,7 +388,15 @@ export class NpcTribeService {
   }
 
   public encodeBinaryNpcSnapshot(viewerX: number, viewerY: number, serverTick: number, now: number): Buffer {
-    const near = this.queryNearbyNpcs(viewerX, viewerY, CONFIG.NPC_TRIBE_STREAM_RADIUS);
-    return encodeNpcBinaryFrame(near, serverTick, now);
+    const out = this.snapshotNpcsScratch;
+    out.length = 0;
+    const rSq = CONFIG.NPC_TRIBE_STREAM_RADIUS * CONFIG.NPC_TRIBE_STREAM_RADIUS;
+    for (const n of this.npcsById.values()) {
+      if (n.isDead) continue;
+      const dx = n.x - viewerX;
+      const dy = n.y - viewerY;
+      if (dx * dx + dy * dy <= rSq) out.push(n);
+    }
+    return encodeNpcBinaryFrame(out, serverTick, now);
   }
 }

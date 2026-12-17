@@ -63,26 +63,26 @@ describe('Phase 28: 3x Archipelago Expansion, Snow Biome, 21 Wildlife Species & 
     const snowTrees = room.world.trees.filter((t) => t.isSnow);
     const snowBlueberryBushes = room.world.bushes.filter((b) => b.isSnow && b.kind === 3 && b.hasFruit);
     const snowBareBushes = room.world.bushes.filter((b) => b.isSnow && b.kind === 3 && !b.hasFruit);
-    const snowLongGrass = room.world.bushes.filter((b) => b.isSnow && b.kind === 12);
+    let snowLongGrassCount = 0;
+    const grassByIsland = new Map<number, number>();
+    room.world.wildGrass.forEachMeta((id, x, y, _radius, isSnow) => {
+      if (isSnow) snowLongGrassCount++;
+      const info = classifyArchipelagoPoint(x, y, room.world.size);
+      assert.ok(info.island, `Long grass ${id} must lie on a valid island`);
+      assert.equal(isSnow, info.island.biome === 'snow', `Snow grass flag mismatch on ${info.island.name}`);
+      grassByIsland.set(info.island.id, (grassByIsland.get(info.island.id) || 0) + 1);
+    });
     const snowStoneRocks = room.world.rocks.filter((r) => r.isSnow && !r.hasCoal);
     const snowCoalRocks = room.world.rocks.filter((r) => r.isSnow && r.hasCoal);
 
     assert.ok(snowTrees.length >= 400, 'Snow islands must reuse snow-dusted Oak trees');
     assert.ok(snowBlueberryBushes.length >= 40, 'Snow islands must have snowy blueberry bushes');
     assert.ok(snowBareBushes.length >= 30, 'Snow islands must have snowy bare bushes');
-    assert.ok(snowLongGrass.length >= 6000, `Snow islands must have abundant snowy long grass, got ${snowLongGrass.length}`);
+    assert.ok(snowLongGrassCount >= 6000, `Snow islands must have abundant snowy long grass, got ${snowLongGrassCount}`);
     assert.ok(snowStoneRocks.length >= 40, 'Snow islands must have snowy stone rocks');
     assert.ok(snowCoalRocks.length >= 40, 'Snow islands must have snowy coal rocks');
 
     // Verify dense long grass (kind === 12) across EVERY single one of the 18 islands
-    const grassByIsland = new Map<number, number>();
-    for (const b of room.world.bushes) {
-      if (b.kind !== 12) continue;
-      const info = classifyArchipelagoPoint(b.x, b.y, room.world.size);
-      assert.ok(info.island, `Long grass ${b.id} must lie on a valid island`);
-      assert.equal(Boolean(b.isSnow), info.island.biome === 'snow', `Snow grass flag mismatch on ${info.island.name}`);
-      grassByIsland.set(info.island.id, (grassByIsland.get(info.island.id) || 0) + 1);
-    }
     for (const isl of ARCHIPELAGO_ISLANDS) {
       const count = grassByIsland.get(isl.id) || 0;
       const minExpected = isl.isMain ? 3000 : 800;
@@ -110,7 +110,7 @@ describe('Phase 28: 3x Archipelago Expansion, Snow Biome, 21 Wildlife Species & 
     assert.ok(rimFlowers.length >= 800, `Expected >= 800 flowers on Mainland outer rim, got ${rimFlowers.length}`);
 
     // Verify passable wild/long grass (kind === 12) NEVER blocks Load Build territory checks
-    const sampleGrass = room.world.bushes.find((b) => b.kind === 12 && b.destroyedAt === null)!;
+    const sampleGrass = room.world.wildGrass.getAtIndex(0)!;
     assert.ok(sampleGrass);
     assert.equal(findTerritoryObstructionCore(room.getRoomContext(), sampleGrass.x, sampleGrass.y, 16), null);
   });

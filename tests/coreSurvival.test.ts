@@ -51,6 +51,7 @@ describe('1. Deterministic 25600x25600 Living Forest, 5 Detailed Environment Fea
     assert.strictEqual(worldA.trees.length, worldB.trees.length);
     assert.strictEqual(worldA.rocks.length, worldB.rocks.length);
     assert.strictEqual(worldA.bushes.length, worldB.bushes.length);
+    assert.strictEqual(worldA.wildGrass.count, worldB.wildGrass.count);
     assert.strictEqual(worldA.flowers.length, worldB.flowers.length);
     assert.deepStrictEqual(worldA.trees[0], worldB.trees[0]);
 

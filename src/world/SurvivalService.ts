@@ -19,6 +19,12 @@ export interface ShelterCheck {
 }
 
 export class SurvivalService {
+  private readonly stepResultScratch: {
+    effectiveBaseSpeed: number;
+    vitalsChanged: boolean;
+    damageEvent: SurvivalDamageEvent | null;
+  } = { effectiveBaseSpeed: 0, vitalsChanged: false, damageEvent: null };
+
   public stepPlayerSurvival(
     p: ActiveWorldPlayer,
     dt: number,
@@ -29,8 +35,12 @@ export class SurvivalService {
     vitalsChanged: boolean;
     damageEvent: SurvivalDamageEvent | null;
   } {
+    const out = this.stepResultScratch;
     if (p.isDead) {
-      return { effectiveBaseSpeed: 0, vitalsChanged: false, damageEvent: null };
+      out.effectiveBaseSpeed = 0;
+      out.vitalsChanged = false;
+      out.damageEvent = null;
+      return out;
     }
 
     const prevHp = Math.round(p.hp);
@@ -105,10 +115,9 @@ export class SurvivalService {
       Math.round(p.stamina) !== prevStm ||
       Math.round(p.hunger) !== prevHgr;
 
-    return {
-      effectiveBaseSpeed,
-      vitalsChanged,
-      damageEvent
-    };
+    out.effectiveBaseSpeed = effectiveBaseSpeed;
+    out.vitalsChanged = vitalsChanged;
+    out.damageEvent = damageEvent;
+    return out;
   }
 }

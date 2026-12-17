@@ -18,6 +18,7 @@ export interface BiomeWildlifeAiContext {
   world: SeededWorld;
   animal: WorldAnimalEntity;
   allAnimals: ReadonlyArray<WorldAnimalEntity>;
+  queryNearbyAnimals?: (x: number, y: number, radius: number) => ReadonlyArray<WorldAnimalEntity>;
   animalsById: ReadonlyMap<number, WorldAnimalEntity>;
   dt: number;
   now: number;
@@ -28,6 +29,8 @@ export interface BiomeWildlifeAiContext {
   callbacks?: AnimalStepCallbacks;
   onRemoveGroundDrop?: (dropId: number) => void;
 }
+
+const biomeMovePosScratch = { x: 0, y: 0 };
 
 function moveWithBounds(
   world: SeededWorld,
@@ -40,17 +43,22 @@ function moveWithBounds(
 ): boolean {
   const cx = a.x + (vx + a.kbVx) * dt;
   const cy = a.y + (vy + a.kbVy) * dt;
-  const res = world.resolvePlayerPosition(cx, cy, a.radius);
-  const info = classifyArchipelagoPoint(res.x, res.y, world.size);
-  if (info.isSeawater && !allowFrozenOrLake) return false;
-  if (!allowSand && info.isSandy) return false;
-  if (!allowFrozenOrLake && !info.isSnowy && !isStrictLandGrassPoint(res.x, res.y, world.size, 0.015)) {
-    return false;
+  const res = world.resolvePositionInto(cx, cy, a.radius, biomeMovePosScratch);
+  if (!allowFrozenOrLake && !allowSand) {
+    if (!isStrictLandGrassPoint(res.x, res.y, world.size, 0.015)) return false;
+  } else {
+    const info = classifyArchipelagoPoint(res.x, res.y, world.size);
+    if (info.isSeawater && !allowFrozenOrLake) return false;
+    if (!allowSand && info.isSandy) return false;
+    if (!allowFrozenOrLake && !info.isSnowy && !isStrictLandGrassPoint(res.x, res.y, world.size, 0.015)) {
+      return false;
+    }
   }
   a.x = res.x;
   a.y = res.y;
-  a.isMoving = Math.hypot(vx, vy) > 4;
-  if (Math.hypot(vx, vy) > 4) a.angle = Math.atan2(vy, vx);
+  const speed = Math.hypot(vx, vy);
+  a.isMoving = speed > 4;
+  if (speed > 4) a.angle = Math.atan2(vy, vx);
   return true;
 }
 
@@ -282,8 +290,9 @@ export function stepBiomeWildlifeEntity(ctx: BiomeWildlifeAiContext): boolean {
 
     // Opportunistically grab any non-crocodile animal that wanders too close to the lake!
     if (canGrab) {
-      for (let i = 0; i < allAnimals.length; i++) {
-        const prey = allAnimals[i];
+      const candidates = ctx.queryNearbyAnimals ? ctx.queryNearbyAnimals(a.x, a.y, 160) : allAnimals;
+      for (let i = 0; i < candidates.length; i++) {
+        const prey = candidates[i];
         if (prey.id === a.id || prey.isDead || prey.kind === 'crocodile' || prey.kind === 'ant_mound' || prey.isAirborne) continue;
         const d = Math.hypot(prey.x - a.x, prey.y - a.y);
         if (d < 150 && Math.hypot(prey.x - a.homeX, prey.y - a.homeY) <= a.homeRadius + 75) {
@@ -602,8 +611,9 @@ export function stepBiomeWildlifeEntity(ctx: BiomeWildlifeAiContext): boolean {
 
     // Hunt nearby Arctic Rabbits!
     if (!a.isTreeClimbing) {
-      for (let i = 0; i < allAnimals.length; i++) {
-        const prey = allAnimals[i];
+      const candidates = ctx.queryNearbyAnimals ? ctx.queryNearbyAnimals(a.x, a.y, 350) : allAnimals;
+      for (let i = 0; i < candidates.length; i++) {
+        const prey = candidates[i];
         if (prey.kind !== 'arctic_rabbit' || prey.isDead) continue;
         const d = Math.hypot(prey.x - a.x, prey.y - a.y);
         if (d < 340) {
@@ -640,29 +650,21 @@ export function stepBiomeWildlifeEntity(ctx: BiomeWildlifeAiContext): boolean {
   // ---- 13. PENGUIN (Ice belly-slide + snowy sand waddle), WALRUS, ARCTIC TERN, REINDEER, DEER, HORSE, RABBITS, FOX ----
   if (a.kind === 'arctic_tern') {
     a.isAirborne = true;
-    const dx = a.wanderTargetX - a.x;
-    const dy = a.wanderTargetY - a.y;
-    const d = Math.hypot(dx, dy);
+    const dx = a.wanderTargetX - a.x; const dy = a.wanderTargetY - a.y; const d = Math.hypot(dx, dy);
     if (d < 40 || now >= (a.birdPhaseUntil || 0)) {
-      const ang = Math.random() * Math.PI * 2;
-      const dist = 260 + Math.random() * 520;
-      a.wanderTargetX = a.homeX + Math.cos(ang) * dist;
-      a.wanderTargetY = a.homeY + Math.sin(ang) * dist;
+      const ang = Math.random() * Math.PI * 2; const dist = 260 + Math.random() * 520;
+      a.wanderTargetX = a.homeX + Math.cos(ang) * dist; a.wanderTargetY = a.homeY + Math.sin(ang) * dist;
       a.birdPhaseUntil = now + 4000 + Math.floor(Math.random() * 3500);
-    } else {
-      a.x += (dx / d) * 165 * dt;
-      a.y += (dy / d) * 165 * dt;
-      a.angle = Math.atan2(dy, dx);
-      a.isMoving = true;
-      return true;
+      return false;
     }
-    return false;
+    a.x += (dx / d) * 165 * dt; a.y += (dy / d) * 165 * dt;
+    a.angle = Math.atan2(dy, dx); a.isMoving = true;
+    return true;
   }
 
   if (a.kind === 'penguin') {
     const onIce = Boolean(a.homeWaterKind === 'lake' && Math.hypot(a.x - a.homeX, a.y - a.homeY) < a.homeRadius * 0.85);
-    a.lionSneakReady = onIce && a.isMoving; // Encoded on flags bit4 -> belly-slide pose on ice!
-    a.lionSpotted = false;
+    a.lionSneakReady = onIce && a.isMoving; a.lionSpotted = false;
     return stepGenericRoam(world, a, dt, now, true, true);
   }
 
@@ -670,13 +672,10 @@ export function stepBiomeWildlifeEntity(ctx: BiomeWildlifeAiContext): boolean {
     if (a.aggroTargetId && playersById) {
       const target = playersById.get(a.aggroTargetId);
       if (target && !target.isDead && Math.hypot(target.x - a.x, target.y - a.y) < 340) {
-        const dx = target.x - a.x;
-        const dy = target.y - a.y;
-        const d = Math.hypot(dx, dy);
+        const dx = target.x - a.x; const dy = target.y - a.y; const d = Math.hypot(dx, dy);
         if (d <= a.radius + 32) {
           if (now >= (a.nextAttackAt || 0)) {
-            a.nextAttackAt = now + 1350;
-            a.attackAnimUntil = now + 350;
+            a.nextAttackAt = now + 1350; a.attackAnimUntil = now + 350;
             callbacks?.onPredatorAttackPlayer(a, target, 24, 'Gored by Walrus Tusks', false);
           }
           return false;
@@ -688,7 +687,6 @@ export function stepBiomeWildlifeEntity(ctx: BiomeWildlifeAiContext): boolean {
     return stepGenericRoam(world, a, dt, now, true, false);
   }
 
-  // Deer (395 px/s > sprint flee), Reindeer, Horse, Rabbit, Arctic Rabbit, Arctic Fox
   const isSnowCritter = a.kind === 'reindeer' || a.kind === 'arctic_fox' || a.kind === 'arctic_rabbit';
   return stepGenericRoam(world, a, dt, now, isSnowCritter, isSnowCritter);
 }

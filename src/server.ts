@@ -51,9 +51,24 @@ async function main() {
     }
   });
 
+  // Lightweight 1s event-loop lag tracker for live production latency diagnostics
+  let lastLoopSampleAt = Date.now();
+  let lastEventLoopLagMs = 0;
+  let maxEventLoopLagMs = 0;
+  const lagTimer = setInterval(() => {
+    const now = Date.now();
+    const lag = Math.max(0, now - lastLoopSampleAt - 1000);
+    lastLoopSampleAt = now;
+    lastEventLoopLagMs = lag;
+    if (lag > maxEventLoopLagMs) maxEventLoopLagMs = lag;
+  }, 1000);
+  lagTimer.unref?.();
+
   // Regional Server Health & Live Telemetry (Probed by Marble Games Hub & Tribe Rush Region Selector)
   const handleStatusProbe = async () => {
     const onlinePlayers = webSocketManager.getOnlinePlayerCount();
+    const mem = process.memoryUsage();
+    const tickPerf = webSocketManager.worldRoom.getPerfTelemetry();
     return {
       status: 'ok',
       regionId: CONFIG.REGION_ID,
@@ -61,7 +76,13 @@ async function main() {
       onlinePlayers,
       activePlayers: onlinePlayers,
       activeLobbies: 1,
-      maxPlayers: CONFIG.MAX_PLAYERS
+      maxPlayers: CONFIG.MAX_PLAYERS,
+      tickAvgMs: tickPerf.tickAvgMs,
+      tickMaxMs: tickPerf.tickMaxMs,
+      eventLoopLagMs: lastEventLoopLagMs,
+      eventLoopMaxLagMs: maxEventLoopLagMs,
+      heapUsedMB: Math.round((mem.heapUsed / 1048576) * 10) / 10,
+      rssMB: Math.round((mem.rss / 1048576) * 10) / 10
     };
   };
 

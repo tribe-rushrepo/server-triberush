@@ -1,11 +1,15 @@
+import { MARBLE_PALETTE_ORDER } from '../../../models/types.js';
 import { CONFIG } from '../../../config/index.js';
 import { getItemDef, isBlueprintOnlyPlaceable } from '../../../data/items/index.js';
-import {
-  MARBLE_PALETTE_ORDER,
-  type ActiveWorldPlayer,
-  type InventorySlotItem,
-  type PlayerProfileData
+import type {
+  ActiveWorldPlayer,
+  DayPhaseName,
+  InventorySlotItem,
+  PlayerProfileData,
+  WorldAnimalEntity
 } from '../../../models/types.js';
+import type { AnimalStepCallbacks } from '../../animals/animalConfig.js';
+import type { ShelterCheck } from '../../SurvivalService.js';
 import {
   encodeCompactInventory,
   type CompactInventorySave,
@@ -58,6 +62,137 @@ export interface LifecycleHooks {
 }
 
 const activePlayersScratch: ActiveWorldPlayer[] = [];
+
+interface CachedTickHelpers {
+  now: number;
+  shelterFn: (px: number, py: number) => ShelterCheck;
+  envDamageCallbacks: {
+    onSpawnDrop: (itemId: any, count: number, ox: number, oy: number) => any;
+    onBroadcastProximityEvent: (x: number, y: number, payload: Record<string, unknown>) => void;
+    onBroadcastGlobalEvent: (payload: Record<string, unknown>) => void;
+    onSendPlayerEvent: (pid: string, payload: Record<string, unknown>) => void;
+    onSyncInventory: (v: ActiveWorldPlayer) => void;
+    onPlayerDied: (victim: ActiveWorldPlayer) => void;
+  };
+  animalStepCtx: {
+    dayPhase: DayPhaseName;
+    playersById: WorldRoomContext['playersById'];
+    groundDrops: WorldRoomContext['groundDrops'];
+    farmlandTiles: WorldRoomContext['farmingService']['tiles'];
+    placedStructures: WorldRoomContext['placedStructures'];
+    callbacks: AnimalStepCallbacks;
+  };
+  boatStepArg: {
+    dt: number;
+    world: WorldRoomContext['world'];
+    boats: WorldRoomContext['placedBoats'];
+    playersById: WorldRoomContext['playersById'];
+  };
+  urchinNearbyScratch: WorldAnimalEntity[];
+}
+
+const tickHelpersByCtx = new WeakMap<WorldRoomContext, CachedTickHelpers>();
+
+function getOrCreateTickHelpers(ctx: WorldRoomContext): CachedTickHelpers {
+  let cached = tickHelpersByCtx.get(ctx);
+  if (cached) return cached;
+
+  const envDamageCallbacks = {
+    onSpawnDrop: (itemId: any, count: number, ox: number, oy: number) => ctx.spawnGroundDrop(itemId, count, ox, oy),
+    onBroadcastProximityEvent: (x: number, y: number, payload: Record<string, unknown>) => ctx.broadcastProximityEvent(x, y, payload),
+    onBroadcastGlobalEvent: (payload: Record<string, unknown>) => ctx.emitRosterEvent(payload),
+    onSendPlayerEvent: (pid: string, payload: Record<string, unknown>) => ctx.emitPlayerEvent(pid, payload),
+    onSyncInventory: (v: ActiveWorldPlayer) => ctx.syncPlayerInventory(v),
+    onPlayerDied: (victim: ActiveWorldPlayer) => {
+      ctx.clearPlayerInventoryPersistence(victim.id);
+      ctx.clearSessionResume(victim.id);
+    }
+  };
+
+  const helper: CachedTickHelpers = {
+    now: 0,
+    shelterFn: (px: number, py: number) => checkPlayerShelterCore(ctx, px, py),
+    envDamageCallbacks,
+    animalStepCtx: {
+      dayPhase: 'DAYTIME',
+      playersById: ctx.playersById,
+      groundDrops: ctx.groundDrops,
+      farmlandTiles: ctx.farmingService.tiles,
+      placedStructures: ctx.placedStructures,
+      callbacks: {
+        onPredatorAttackPlayer: (predator, victim, damage, causeText) => {
+          if (victim.limitlessActive && victim.infinityActive && !victim.isDead) {
+            ctx.broadcastProximityEvent(victim.x, victim.y, {
+              type: 'LIMITLESS_FX',
+              kind: 'infinity_deflect',
+              x: Math.round(victim.x),
+              y: Math.round(victim.y),
+              angle: Number(Math.atan2(predator.y - victim.y, predator.x - victim.x).toFixed(3))
+            });
+            return;
+          }
+          ctx.combatService.applyWildlifeAttackDamage(predator, victim, damage, causeText, envDamageCallbacks);
+        },
+        onCrowStealDrop: (_crow, drop) => {
+          if (ctx.groundDrops.delete(drop.id)) {
+            ctx.emitRosterEvent({ type: 'DROP_COLLECTED', dropId: drop.id, collectorShortId: 0 });
+            return true;
+          }
+          return false;
+        },
+        onCrowStealCrop: (_crow, tile, stolenItemId) => {
+          if (!tile.cropType || tile.stage === null) return false;
+          tile.cropType = null;
+          tile.stage = null;
+          tile.stageProgressMs = 0;
+          ctx.syncStandingBaseAutosave(tile.tribeId || tile.ownerId, helper.now);
+          ctx.markWorldStateDirty();
+          ctx.emitRosterEvent({ type: 'FARMLAND_UPDATED', tile });
+          const stolenDef = getItemDef(stolenItemId);
+          ctx.broadcastProximityEvent(tile.gx, tile.gy, {
+            type: 'ACTION_NOTICE',
+            message: `A Crow snatched ${stolenDef ? stolenDef.name : stolenItemId} from your farm!`,
+            x: tile.gx,
+            y: tile.gy
+          });
+          return true;
+        },
+        onCrowDropStolenItem: (_bird, itemId, count, x, y) => {
+          ctx.spawnGroundDrop(itemId, count, x, y, x, y, false);
+        },
+        onSeagullStealFromPlayer: (_gull, victim) => {
+          if (victim.limitlessActive && victim.infinityActive && !victim.isDead) return null;
+          const eligibleSlots: number[] = [];
+          for (let s = 0; s < victim.unlockedSlots; s++) {
+            const sl = victim.inventory[s];
+            if (sl && sl.count > 0 && canSeagullStealItem(sl.itemId)) eligibleSlots.push(s);
+          }
+          if (eligibleSlots.length === 0) return null;
+          const chosenIdx = eligibleSlots[Math.floor(Math.random() * eligibleSlots.length)];
+          const sl = victim.inventory[chosenIdx];
+          if (!sl) return null;
+          const stolenItemId = sl.itemId;
+          sl.count -= 1;
+          if (sl.count <= 0) victim.inventory[chosenIdx] = null;
+          ctx.syncPlayerInventory(victim);
+          const def = getItemDef(stolenItemId);
+          ctx.emitPlayerEvent(victim.id, {
+            type: 'ACTION_NOTICE',
+            message: `A Seagull snatched 1x ${def ? def.name : stolenItemId}! Chase it for 5 seconds!`,
+            x: Math.round(victim.x),
+            y: Math.round(victim.y)
+          });
+          return { itemId: stolenItemId, count: 1 };
+        },
+        ...buildWildlifeStatusCallbacks(ctx, () => helper.now)
+      }
+    },
+    boatStepArg: { dt: 0, world: ctx.world, boats: ctx.placedBoats, playersById: ctx.playersById },
+    urchinNearbyScratch: []
+  };
+  tickHelpersByCtx.set(ctx, helper);
+  return helper;
+}
 
 export function joinPlayerCore(
   ctx: WorldRoomContext,
@@ -440,7 +575,8 @@ export function stepPlayersAndWorldCore(
   dt: number,
   now: number,
   serverTick: number,
-  hasPlayerEventCb: boolean
+  hasPlayerEventCb: boolean,
+  dayPhase?: DayPhaseName
 ): void {
   if (serverTick % 20 === 0) {
     stepResourceRegrowthAndDrops(ctx, now);
@@ -449,7 +585,10 @@ export function stepPlayersAndWorldCore(
 
   ctx.spatialGrid.clear();
   activePlayersScratch.length = 0;
-  const shelterFn = (px: number, py: number) => checkPlayerShelterCore(ctx, px, py);
+  const helpers = getOrCreateTickHelpers(ctx);
+  helpers.now = now;
+  const shelterFn = helpers.shelterFn;
+  const envCb = helpers.envDamageCallbacks;
 
   for (const p of ctx.playersById.values()) {
     activePlayersScratch.push(p);
@@ -472,14 +611,7 @@ export function stepPlayersAndWorldCore(
     if (p.aboardBoatId) {
       const surv = ctx.survivalService.stepPlayerSurvival(p, dt, now, shelterFn);
       if (surv.damageEvent) {
-        ctx.combatService.applyEnvironmentalDamage(surv.damageEvent.player, surv.damageEvent.damage, surv.damageEvent.cause, {
-          onSpawnDrop: (itemId, count, ox, oy) => ctx.spawnGroundDrop(itemId, count, ox, oy),
-          onBroadcastProximityEvent: (x, y, payload) => ctx.broadcastProximityEvent(x, y, payload),
-          onBroadcastGlobalEvent: (payload) => ctx.emitRosterEvent(payload),
-          onSendPlayerEvent: (pid, payload) => ctx.emitPlayerEvent(pid, payload),
-          onSyncInventory: (v) => ctx.syncPlayerInventory(v),
-          onPlayerDied: (victim) => { ctx.clearPlayerInventoryPersistence(victim.id); ctx.clearSessionResume(victim.id); }
-        });
+        ctx.combatService.applyEnvironmentalDamage(surv.damageEvent.player, surv.damageEvent.damage, surv.damageEvent.cause, envCb);
       } else if (surv.vitalsChanged && serverTick % 8 === 0) { ctx.syncPlayerVitals(p); }
       clearPlayerInputQueue(p);
       if (p.pendingInputSeq !== undefined) p.lastProcessedInputSeq = p.pendingInputSeq;
@@ -488,14 +620,7 @@ export function stepPlayersAndWorldCore(
     if (stepSeatedBenchPlayer(ctx, p)) {
       const surv = ctx.survivalService.stepPlayerSurvival(p, dt, now, shelterFn);
       if (surv.damageEvent) {
-        ctx.combatService.applyEnvironmentalDamage(surv.damageEvent.player, surv.damageEvent.damage, surv.damageEvent.cause, {
-          onSpawnDrop: (itemId, count, ox, oy) => ctx.spawnGroundDrop(itemId, count, ox, oy),
-          onBroadcastProximityEvent: (x, y, payload) => ctx.broadcastProximityEvent(x, y, payload),
-          onBroadcastGlobalEvent: (payload) => ctx.emitRosterEvent(payload),
-          onSendPlayerEvent: (pid, payload) => ctx.emitPlayerEvent(pid, payload),
-          onSyncInventory: (v) => ctx.syncPlayerInventory(v),
-          onPlayerDied: (victim) => { ctx.clearPlayerInventoryPersistence(victim.id); ctx.clearSessionResume(victim.id); }
-        });
+        ctx.combatService.applyEnvironmentalDamage(surv.damageEvent.player, surv.damageEvent.damage, surv.damageEvent.cause, envCb);
       } else if (surv.vitalsChanged && serverTick % 8 === 0) { ctx.syncPlayerVitals(p); }
       clearPlayerInputQueue(p);
       if (p.pendingInputSeq !== undefined) p.lastProcessedInputSeq = p.pendingInputSeq;
@@ -505,14 +630,7 @@ export function stepPlayersAndWorldCore(
 
     const stepRes = stepActivePlayerMovementCore(ctx, p, dt, now, shelterFn);
     if (stepRes.damageEvent) {
-      ctx.combatService.applyEnvironmentalDamage(stepRes.damageEvent.player, stepRes.damageEvent.damage, stepRes.damageEvent.cause, {
-        onSpawnDrop: (itemId, count, ox, oy) => ctx.spawnGroundDrop(itemId, count, ox, oy),
-        onBroadcastProximityEvent: (x, y, payload) => ctx.broadcastProximityEvent(x, y, payload),
-        onBroadcastGlobalEvent: (payload) => ctx.emitRosterEvent(payload),
-        onSendPlayerEvent: (pid, payload) => ctx.emitPlayerEvent(pid, payload),
-        onSyncInventory: (v) => ctx.syncPlayerInventory(v),
-        onPlayerDied: (victim) => { ctx.clearPlayerInventoryPersistence(victim.id); ctx.clearSessionResume(victim.id); }
-      });
+      ctx.combatService.applyEnvironmentalDamage(stepRes.damageEvent.player, stepRes.damageEvent.damage, stepRes.damageEvent.cause, envCb);
     } else if (stepRes.vitalsChanged && serverTick % 8 === 0) { ctx.syncPlayerVitals(p); }
 
     // Spiny Sea Urchin beach contact hazard (blocked cleanly by Infinity!)
@@ -521,7 +639,7 @@ export function stepPlayersAndWorldCore(
       now >= p.spawnProtectedUntil &&
       now - (p.lastUrchinPrickAt || 0) >= CONFIG.URCHIN_PRICK_COOLDOWN_MS
     ) {
-      const localAnimals = ctx.animalService.queryNearby(p.x, p.y, CONFIG.PLAYER_RADIUS + 20);
+      const localAnimals = ctx.animalService.queryNearbyInto(p.x, p.y, CONFIG.PLAYER_RADIUS + 20, helpers.urchinNearbyScratch);
       for (let ui = 0; ui < localAnimals.length; ui++) {
         const ur = localAnimals[ui];
         if (ur.kind !== 'urchin' || ur.isDead) continue;
@@ -534,23 +652,7 @@ export function stepPlayersAndWorldCore(
           const nyU = distU > 0.01 ? dyU / distU : 0;
           p.kbVx = nxU * 165;
           p.kbVy = nyU * 165;
-          ctx.combatService.applyEnvironmentalDamage(
-            p,
-            CONFIG.URCHIN_PRICK_DAMAGE,
-            'Pricked by a Spiny Sea Urchin',
-            {
-              onSpawnDrop: (itemId, count, ox, oy) => ctx.spawnGroundDrop(itemId, count, ox, oy),
-              onBroadcastProximityEvent: (x, y, payload) =>
-                ctx.broadcastProximityEvent(x, y, payload),
-              onBroadcastGlobalEvent: (payload) => ctx.emitRosterEvent(payload),
-              onSendPlayerEvent: (pid, payload) => ctx.emitPlayerEvent(pid, payload),
-              onSyncInventory: (v) => ctx.syncPlayerInventory(v),
-              onPlayerDied: (victim) => {
-                ctx.clearPlayerInventoryPersistence(victim.id);
-                ctx.clearSessionResume(victim.id);
-              }
-            }
-          );
+          ctx.combatService.applyEnvironmentalDamage(p, CONFIG.URCHIN_PRICK_DAMAGE, 'Pricked by a Spiny Sea Urchin', envCb);
           break;
         }
       }
@@ -560,116 +662,23 @@ export function stepPlayersAndWorldCore(
     ctx.spatialGrid.insert(p);
   }
 
-  const activeBoats = ctx.pirateBoatService.stepBoatsAndDeckPassengers({
-    dt,
-    world: ctx.world,
-    boats: ctx.placedBoats,
-    playersById: ctx.playersById
-  });
-  for (const p of ctx.playersById.values()) {
-    if (p.aboardBoatId && !p.isDead) {
-      ctx.spatialGrid.insert(p);
+  if (ctx.placedBoats.size > 0) {
+    helpers.boatStepArg.dt = dt;
+    const activeBoats = ctx.pirateBoatService.stepBoatsAndDeckPassengers(helpers.boatStepArg);
+    for (const p of ctx.playersById.values()) {
+      if (p.aboardBoatId && !p.isDead) ctx.spatialGrid.insert(p);
     }
-  }
-  if (activeBoats.length > 0) {
-    ctx.emitRosterEvent({
-      type: 'BOATS_SYNC',
-      boats: activeBoats.map((b) => ctx.pirateBoatService.serializeBoat(b, ctx.playersById))
-    });
+    if (activeBoats.length > 0) {
+      ctx.emitRosterEvent({
+        type: 'BOATS_SYNC',
+        boats: activeBoats.map((b) => ctx.pirateBoatService.serializeBoat(b, ctx.playersById))
+      });
+    }
   }
 
   ctx.farmingService.step(ctx, now);
-  ctx.animalService.step(dt, now, activePlayersScratch, {
-    dayPhase: ctx.getDayCycleSnapshot().phase,
-    playersById: ctx.playersById,
-    groundDrops: ctx.groundDrops,
-    farmlandTiles: ctx.farmingService.tiles,
-    placedStructures: ctx.placedStructures,
-    callbacks: {
-      onPredatorAttackPlayer: (predator, victim, damage, causeText) => {
-        if (victim.limitlessActive && victim.infinityActive && !victim.isDead) {
-          ctx.broadcastProximityEvent(victim.x, victim.y, {
-            type: 'LIMITLESS_FX',
-            kind: 'infinity_deflect',
-            x: Math.round(victim.x),
-            y: Math.round(victim.y),
-            angle: Number(Math.atan2(predator.y - victim.y, predator.x - victim.x).toFixed(3))
-          });
-          return;
-        }
-        ctx.combatService.applyWildlifeAttackDamage(predator, victim, damage, causeText, {
-          onSpawnDrop: (itemId, count, ox, oy) => ctx.spawnGroundDrop(itemId, count, ox, oy),
-          onBroadcastProximityEvent: (x, y, payload) =>
-            ctx.broadcastProximityEvent(x, y, payload),
-          onBroadcastGlobalEvent: (payload) => ctx.emitRosterEvent(payload),
-          onSendPlayerEvent: (pid, payload) => ctx.emitPlayerEvent(pid, payload),
-          onSyncInventory: (v) => ctx.syncPlayerInventory(v),
-          onPlayerDied: (v) => {
-            ctx.clearPlayerInventoryPersistence(v.id);
-            ctx.clearSessionResume(v.id);
-          }
-        });
-      },
-      onCrowStealDrop: (_crow, drop) => {
-        if (ctx.groundDrops.delete(drop.id)) {
-          ctx.emitRosterEvent({
-            type: 'DROP_COLLECTED',
-            dropId: drop.id,
-            collectorShortId: 0
-          });
-          return true;
-        }
-        return false;
-      },
-      onCrowStealCrop: (_crow, tile, stolenItemId) => {
-        if (!tile.cropType || tile.stage === null) return false;
-        tile.cropType = null;
-        tile.stage = null;
-        tile.stageProgressMs = 0;
-        ctx.syncStandingBaseAutosave(tile.tribeId || tile.ownerId, now);
-        ctx.markWorldStateDirty();
-        ctx.emitRosterEvent({ type: 'FARMLAND_UPDATED', tile });
-        const stolenDef = getItemDef(stolenItemId);
-        ctx.broadcastProximityEvent(tile.gx, tile.gy, {
-          type: 'ACTION_NOTICE',
-          message: `A Crow snatched ${stolenDef ? stolenDef.name : stolenItemId} from your farm!`,
-          x: tile.gx,
-          y: tile.gy
-        });
-        return true;
-      },
-      onCrowDropStolenItem: (_bird, itemId, count, x, y) => {
-        ctx.spawnGroundDrop(itemId, count, x, y, x, y, false);
-      },
-      onSeagullStealFromPlayer: (_gull, victim) => {
-        if (victim.limitlessActive && victim.infinityActive && !victim.isDead) return null;
-        const eligibleSlots: number[] = [];
-        for (let s = 0; s < victim.unlockedSlots; s++) {
-          const sl = victim.inventory[s];
-          if (sl && sl.count > 0 && canSeagullStealItem(sl.itemId)) {
-            eligibleSlots.push(s);
-          }
-        }
-        if (eligibleSlots.length === 0) return null;
-        const chosenIdx = eligibleSlots[Math.floor(Math.random() * eligibleSlots.length)];
-        const sl = victim.inventory[chosenIdx];
-        if (!sl) return null;
-        const stolenItemId = sl.itemId;
-        sl.count -= 1;
-        if (sl.count <= 0) victim.inventory[chosenIdx] = null;
-        ctx.syncPlayerInventory(victim);
-        const def = getItemDef(stolenItemId);
-        ctx.emitPlayerEvent(victim.id, {
-          type: 'ACTION_NOTICE',
-          message: `A Seagull snatched 1x ${def ? def.name : stolenItemId}! Chase it for 5 seconds!`,
-          x: Math.round(victim.x),
-          y: Math.round(victim.y)
-        });
-        return { itemId: stolenItemId, count: 1 };
-      },
-      ...buildWildlifeStatusCallbacks(ctx, now)
-    }
-  });
+  helpers.animalStepCtx.dayPhase = dayPhase ?? ctx.getDayCycleSnapshot().phase;
+  ctx.animalService.step(dt, now, activePlayersScratch, helpers.animalStepCtx);
 
   ctx.projectileService.step(ctx, dt, now);
   ctx.npcTribeService.step(ctx, dt, now);

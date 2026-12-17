@@ -42,6 +42,8 @@ export function canSeagullStealItem(itemId: ItemId): boolean {
   return !PROTECTED_NON_STEALABLE_ITEMS.has(itemId);
 }
 
+const shorePosScratch = { x: 0, y: 0 };
+
 function advanceShoreAnimal(
   world: SeededWorld,
   a: WorldAnimalEntity,
@@ -57,7 +59,7 @@ function advanceShoreAnimal(
 
   const candX = a.x + totalVx * dt;
   const candY = a.y + totalVy * dt;
-  const resolved = world.resolvePlayerPosition(candX, candY, a.radius);
+  const resolved = world.resolvePositionInto(candX, candY, a.radius, shorePosScratch);
   if (isShoreBird && isPointInsideEnclosedStructure(placedStructures, resolved.x, resolved.y, 14)) {
     const backAng = Math.atan2(a.homeY - a.y, a.homeX - a.x);
     a.angle = backAng;

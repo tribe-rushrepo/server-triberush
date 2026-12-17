@@ -78,11 +78,13 @@ test('Phase 21 Infinity: Slows both enemy players AND wild predators (inward + t
   assert.ok(wolfMoved < 7, `Expected Wolf slowed inside Infinity, moved ${wolfMoved}`);
 });
 
-test('Phase 21 Wild Grass Bush: Deterministic spawn & strictly 2-3 wheat_seeds on 80% drop', () => {
+test('Wild Grass Bush: Deterministic spawn & strictly 2-3 wheat_seeds on 80% drop', () => {
   const { ctx } = createFarmingHarness();
-  const wildGrass = ctx.world.bushes.filter((b) => b.kind === WILD_GRASS_BUSH_KIND);
-  assert.ok(wildGrass.length >= 20, `Expected Wild Grass Bushes in biome, found ${wildGrass.length}`);
-  assert.equal(wildGrass[0].spawnsFruit, false);
+  assert.ok(ctx.world.wildGrass.count >= 20, `Expected Wild Grass Bushes in biome, found ${ctx.world.wildGrass.count}`);
+  const firstGrass = ctx.world.wildGrass.getAtIndex(0);
+  assert.ok(firstGrass, 'Expected materialized first wild grass bush');
+  assert.equal(firstGrass.kind, WILD_GRASS_BUSH_KIND);
+  assert.equal(firstGrass.spawnsFruit, false);
 });
 
 test('Phase 21 Farming: Reach limits, bidirectional no-soil-on-structures, Pickaxe-only break, Bucket & 5m growth', () => {

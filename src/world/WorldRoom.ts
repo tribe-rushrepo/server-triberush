@@ -98,6 +98,7 @@ export class WorldRoom {
   private readonly pendingBushRespawns: Set<WorldBushNode> = new Set();
   private readonly pendingMushroomRespawns: Set<WorldMushroomNode> = new Set();
   private readonly offlineSoloOwners: Map<string, number> = new Map();
+  private readonly nearbyPlayersScratch: ActiveWorldPlayer[] = [];
 
   private nextShortId = 1; private dropIdSeq = 1; private chestIdSeq = 1; private torchIdSeq = 1;
   private wallIdSeq = 1; private totemIdSeq = 1; private structureIdSeq = 1; private floorTileIdSeq = 1; private boatIdSeq = 1;
@@ -108,6 +109,9 @@ export class WorldRoom {
   private emptySince: number | null = null;
   private lastDaySyncBroadcastAt = 0;
   private lastLeaderboardSyncAt = 0;
+  private perfTickAvgMs = 0;
+  private perfTickMaxMs = 0;
+  private perfWindowResetAt = Date.now();
 
   private tickTimer: ReturnType<typeof setInterval> | null = null;
   private tribeSyncTimer: ReturnType<typeof setTimeout> | null = null;
@@ -583,7 +587,20 @@ export class WorldRoom {
     return a || b;
   }
 
+  public getPerfTelemetry(): { tickAvgMs: number; tickMaxMs: number } {
+    return { tickAvgMs: Math.round(this.perfTickAvgMs * 100) / 100, tickMaxMs: Math.round(this.perfTickMaxMs * 100) / 100 };
+  }
+
+  private getCurrentDayPhase(): DayPhaseName {
+    const tickInDay = Math.floor(this.tickAccumulator) % CONFIG.DAY_CYCLE_TICKS;
+    if (tickInDay >= CONFIG.NIGHT_END_TICK) return 'SUNRISE';
+    if (tickInDay >= CONFIG.SUNSET_END_TICK) return 'NIGHTTIME';
+    if (tickInDay >= CONFIG.DAYTIME_END_TICK) return 'SUNSET';
+    return 'DAYTIME';
+  }
+
   public stepSimulation(fixedDtSeconds?: number): void {
+    const stepStartedAt = performance.now();
     const now = Date.now();
     const dt = typeof fixedDtSeconds === 'number'
       ? fixedDtSeconds
@@ -596,22 +613,15 @@ export class WorldRoom {
     if (this.playersById.size === 0) {
       let hasActiveDormantOrCollapse = false;
       for (const t of this.placedTotems.values()) {
-        if (t.dormantExpiresAt && now < t.dormantExpiresAt) {
-          hasActiveDormantOrCollapse = true;
-          break;
-        }
+        if (t.dormantExpiresAt && now < t.dormantExpiresAt) { hasActiveDormantOrCollapse = true; break; }
       }
       if (!hasActiveDormantOrCollapse) {
         for (const z of this.brokenTotemZones.values()) {
-          if (now < z.expiresAt) {
-            hasActiveDormantOrCollapse = true;
-            break;
-          }
+          if (now < z.expiresAt) { hasActiveDormantOrCollapse = true; break; }
         }
       }
       if (
-        this.emptySince !== null &&
-        now - this.emptySince >= CONFIG.EMPTY_RESET_GRACE_MS &&
+        this.emptySince !== null && now - this.emptySince >= CONFIG.EMPTY_RESET_GRACE_MS &&
         !hasActiveDormantOrCollapse &&
         !this.tribeManager.hasGraceProtectedOfflineTribes(now, CONFIG.DORMANT_TOTEM_DURATION_MS) &&
         this.offlineSoloOwners.size === 0 &&
@@ -625,7 +635,7 @@ export class WorldRoom {
       return;
     }
 
-    const prevPhase = this.getDayCycleSnapshot().phase;
+    const prevPhase = this.getCurrentDayPhase();
     const prevDay = this.dayNumber;
     this.tickAccumulator += dt * CONFIG.TICK_RATE_HZ;
     while (this.tickAccumulator >= CONFIG.DAY_CYCLE_TICKS) {
@@ -633,34 +643,33 @@ export class WorldRoom {
       this.dayNumber += 1;
       this.spawnDailySeashells(); this.farmingService.onNewDayDawn(this.ctx, this.dayNumber - 1, this.dayNumber, now); this.npcTribeService.onNewDayDawn(this.ctx, this.dayNumber, now);
     }
-    const currCycle = this.getDayCycleSnapshot();
-    if (currCycle.phase !== prevPhase || currCycle.dayNumber !== prevDay || now - this.lastDaySyncBroadcastAt >= 10000) {
+    const currPhase = this.getCurrentDayPhase();
+    if (currPhase !== prevPhase || this.dayNumber !== prevDay || now - this.lastDaySyncBroadcastAt >= 10000) {
       this.lastDaySyncBroadcastAt = now;
-      this.onBroadcastRosterEvent?.({ type: 'DAY_CYCLE_SYNC', dayCycle: currCycle });
+      this.onBroadcastRosterEvent?.({ type: 'DAY_CYCLE_SYNC', dayCycle: this.getDayCycleSnapshot() });
     }
 
     if (this.serverTick >= 40 && !this.npcTribeService.hasRolledInitialSpawns) this.npcTribeService.rollDailyNpcTribeSpawns(this.ctx, this.dayNumber, now);
-    stepPlayersAndWorldCore(this.ctx, dt, now, this.serverTick, Boolean(this.onSendPlayerEvent));
+    stepPlayersAndWorldCore(this.ctx, dt, now, this.serverTick, Boolean(this.onSendPlayerEvent), currPhase);
 
-    if (this.serverTick % 20 === 0) {
-      checkpointDirtyPlayerInventories(this.ctx, this.onPersistPlayerInventory, now);
-    }
-
+    if (this.serverTick % 20 === 0) checkpointDirtyPlayerInventories(this.ctx, this.onPersistPlayerInventory, now);
     if (now - this.lastLeaderboardSyncAt >= CONFIG.LEADERBOARD_SYNC_INTERVAL_MS) {
       this.lastLeaderboardSyncAt = now;
       this.onBroadcastRosterEvent?.({ type: 'LEADERBOARD_SYNC', entries: this.getLeaderboardEntries() });
     }
 
-    if (!this.onBroadcastBinarySnapshot) return;
-
-    for (const viewer of this.playersById.values()) {
-      const nearby = this.spatialGrid.queryNearby(viewer.x, viewer.y, CONFIG.AOI_RADIUS);
-      this.onBroadcastBinarySnapshot(viewer.id, this.encodeBinarySnapshot(viewer, nearby, now));
-      const animalFrame = this.animalService.encodeBinaryAnimalSnapshot(viewer.x, viewer.y, this.serverTick, now);
-      this.onBroadcastBinarySnapshot(viewer.id, animalFrame);
-      const npcFrame = this.npcTribeService.encodeBinaryNpcSnapshot(viewer.x, viewer.y, this.serverTick, now);
-      this.onBroadcastBinarySnapshot(viewer.id, npcFrame);
+    if (this.onBroadcastBinarySnapshot) {
+      for (const viewer of this.playersById.values()) {
+        const nearby = this.spatialGrid.queryNearbyInto(viewer.x, viewer.y, CONFIG.AOI_RADIUS, this.nearbyPlayersScratch);
+        this.onBroadcastBinarySnapshot(viewer.id, this.encodeBinarySnapshot(viewer, nearby, now));
+        this.onBroadcastBinarySnapshot(viewer.id, this.animalService.encodeBinaryAnimalSnapshot(viewer.x, viewer.y, this.serverTick, now));
+        this.onBroadcastBinarySnapshot(viewer.id, this.npcTribeService.encodeBinaryNpcSnapshot(viewer.x, viewer.y, this.serverTick, now));
+      }
     }
+    const elapsedMs = performance.now() - stepStartedAt;
+    this.perfTickAvgMs = this.perfTickAvgMs === 0 ? elapsedMs : this.perfTickAvgMs * 0.92 + elapsedMs * 0.08;
+    if (now - this.perfWindowResetAt >= 30_000) { this.perfWindowResetAt = now; this.perfTickMaxMs = elapsedMs; }
+    else if (elapsedMs > this.perfTickMaxMs) this.perfTickMaxMs = elapsedMs;
   }
 
   public encodeBinarySnapshot(viewer: ActiveWorldPlayer, nearby: ReadonlyArray<ActiveWorldPlayer>, now: number = Date.now()): Buffer {

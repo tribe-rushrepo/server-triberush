@@ -193,7 +193,11 @@ export function stepPlayerVenomAndGrabCore(
   }
 }
 
-export function buildWildlifeStatusCallbacks(ctx: WorldRoomContext, now: number) {
+export function buildWildlifeStatusCallbacks(
+  ctx: WorldRoomContext,
+  nowOrGetter: number | (() => number)
+) {
+  const getNow = typeof nowOrGetter === 'function' ? nowOrGetter : () => nowOrGetter;
   return {
     onGrabBiteStart: (predator: WorldAnimalEntity, victim: ActiveWorldPlayer, dps: number) => {
       const src: 'crocodile' | 'panther' = predator.kind === 'crocodile' ? 'crocodile' : 'panther';
@@ -228,7 +232,7 @@ export function buildWildlifeStatusCallbacks(ctx: WorldRoomContext, now: number)
       _tickDamage: number,
       sourceName: string
     ) => {
-      applyVenomToPlayerCore(ctx, victim, durationMs, sourceName, now);
+      applyVenomToPlayerCore(ctx, victim, durationMs, sourceName, getNow());
     },
     onRemoveGroundDrop: (dropId: number) => {
       if (ctx.groundDrops.delete(dropId)) {
