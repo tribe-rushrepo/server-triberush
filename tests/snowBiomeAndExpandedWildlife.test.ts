@@ -17,7 +17,9 @@ import { snapGridLine } from '../src/world/handlers/roomContext.js';
 import {
   getMainlandRiverCenterX,
   getMainlandRiverSpeedMult,
-  isPointInMainlandRiver
+  getRiverWorldPoint,
+  isPointInMainlandRiver,
+  OAK_ISLAND_RIVERS
 } from '../src/world/terrain/mainlandRiver.js';
 import {
   CROCODILE_GRAB_COOLDOWN_MS,
@@ -407,28 +409,46 @@ describe('3x Archipelago Expansion, Snow Biome, Tallgrass Fields, Totem Auto-Cle
     assert.equal(nearbySafeTree!.destroyedAt, null, 'Non-colliding nearby tree must remain intact');
   });
 
-  it('splits the Mainland with a clear flowing river that blocks obstacles, slows wading, refills buckets, and keeps spawn dry', () => {
+  it('splits Mainland and all 10 outer Oak islands with flowing rivers that block obstacles, slow wading, refill buckets, and keep spawn dry', () => {
     const room = new WorldRoom(282815);
     const ctx = room.getRoomContext();
 
-    // Spawn Center must remain 100% dry land
+    // Spawn Center must remain 100% dry land while Mainland river runs nearby (~1,180px east)
     assert.equal(isPointInMainlandRiver(CONFIG.SPAWN_CENTER, CONFIG.SPAWN_CENTER, room.world.size, 80), false);
+    assert.equal(OAK_ISLAND_RIVERS.length, 11, 'Mainland + all 10 outer Oak islands must have rivers');
 
-    // River centerline spans across Mainland interior (north -> mid -> south) with deep 0.52x center and bucket refill
+    // Mainland river centerline spans across interior (north -> mid -> south) with deep 0.52x center & bucket refill
     for (const sampleY of [249000, 260000, 271000]) {
       const rx = getMainlandRiverCenterX(sampleY);
-      assert.equal(isPointInMainlandRiver(rx, sampleY, room.world.size, 0), true, `River must flow at y=${sampleY}`);
+      assert.equal(isPointInMainlandRiver(rx, sampleY, room.world.size, 0), true, `Mainland river must flow at y=${sampleY}`);
       assert.equal(getMainlandRiverSpeedMult(rx, sampleY, room.world.size), 0.52);
       assert.equal(room.world.getMovementSpeedMultiplier(rx, sampleY), 0.52);
       assert.equal(isWaterSourceAtPoint(ctx, rx, sampleY), true, 'River must allow Wooden Bucket water refill');
     }
 
-    // Zero natural trees, rocks, or bushes may spawn inside the Mainland River
+    // Every outer Oak biome island must also have a deep flowing river splitting its interior
+    for (const spec of OAK_ISLAND_RIVERS) {
+      const isl = ARCHIPELAGO_ISLANDS[spec.islandId];
+      assert.equal(isl.biome, 'oak', `River spec ${spec.islandId} must target an Oak biome island`);
+      const midPt = getRiverWorldPoint(spec, isl, 0);
+      assert.equal(isPointInMainlandRiver(midPt.x, midPt.y, room.world.size, 0), true, `River missing on ${isl.name}`);
+      assert.equal(getMainlandRiverSpeedMult(midPt.x, midPt.y, room.world.size), 0.52, `Deep river speed missing on ${isl.name}`);
+      assert.equal(isWaterSourceAtPoint(ctx, midPt.x, midPt.y), true, `Bucket refill missing on ${isl.name} river`);
+    }
+
+    // Snow biome islands must NOT have Oak rivers
+    for (const isl of ARCHIPELAGO_ISLANDS) {
+      if (isl.biome === 'snow') {
+        assert.equal(isPointInMainlandRiver(isl.cx, isl.cy, room.world.size, 0), false);
+      }
+    }
+
+    // Zero natural trees or rocks may spawn inside any Oak island river
     for (const t of room.world.trees) {
-      assert.equal(isPointInMainlandRiver(t.x, t.y, room.world.size, 0), false, `Tree ${t.id} spawned in Mainland River`);
+      assert.equal(isPointInMainlandRiver(t.x, t.y, room.world.size, 0), false, `Tree ${t.id} spawned in an island river`);
     }
     for (const r of room.world.rocks) {
-      assert.equal(isPointInMainlandRiver(r.x, r.y, room.world.size, 0), false, `Rock ${r.id} spawned in Mainland River`);
+      assert.equal(isPointInMainlandRiver(r.x, r.y, room.world.size, 0), false, `Rock ${r.id} spawned in an island river`);
     }
   });
 

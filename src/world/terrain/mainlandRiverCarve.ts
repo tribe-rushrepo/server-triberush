@@ -110,7 +110,7 @@ export function carveMainlandRiverCorridor(target: BackendRiverCarveTarget): voi
     return false;
   });
   const prunedTallgrass = filterInPlace(target.tallgrassFields, (f) => {
-    if (f.islandId !== 0) return true;
+    if (f.isSnow) return true;
     for (let i = 0; i < f.lobes.length; i++) {
       const l = f.lobes[i];
       if (isPointInMainlandRiver(l.cx, l.cy, sz, Math.max(l.rx, l.ry) + 32)) return false;
