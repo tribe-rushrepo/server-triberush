@@ -31,6 +31,7 @@ import { clearSeatedBenchForPlayer, stepSeatedBenchPlayer } from '../building/Be
 import { buildWildlifeStatusCallbacks, stepPlayerVenomAndGrabCore } from '../combat/WildlifeStatusHandler.js';
 import { stripUnauthorizedBarrettFromInventory } from '../admin/AdminBarrettHandler.js';
 import { sanitizeRestoredMaskForPlayer } from './CosmeticSlotHandler.js';
+import { normalizeSlotItem } from './ToolDurabilityHelper.js';
 import {
   broadcastTribePositionsSync,
   broadcastWatchtowerRadars,
@@ -67,7 +68,7 @@ interface CachedTickHelpers {
   now: number;
   shelterFn: (px: number, py: number) => ShelterCheck;
   envDamageCallbacks: {
-    onSpawnDrop: (itemId: any, count: number, ox: number, oy: number) => any;
+    onSpawnDrop: (itemId: any, count: number, ox: number, oy: number, dur?: number) => any;
     onBroadcastProximityEvent: (x: number, y: number, payload: Record<string, unknown>) => void;
     onBroadcastGlobalEvent: (payload: Record<string, unknown>) => void;
     onSendPlayerEvent: (pid: string, payload: Record<string, unknown>) => void;
@@ -98,7 +99,7 @@ function getOrCreateTickHelpers(ctx: WorldRoomContext): CachedTickHelpers {
   if (cached) return cached;
 
   const envDamageCallbacks = {
-    onSpawnDrop: (itemId: any, count: number, ox: number, oy: number) => ctx.spawnGroundDrop(itemId, count, ox, oy),
+    onSpawnDrop: (itemId: any, count: number, ox: number, oy: number, dur?: number) => ctx.spawnGroundDrop(itemId, count, ox, oy, undefined, undefined, false, dur),
     onBroadcastProximityEvent: (x: number, y: number, payload: Record<string, unknown>) => ctx.broadcastProximityEvent(x, y, payload),
     onBroadcastGlobalEvent: (payload: Record<string, unknown>) => ctx.emitRosterEvent(payload),
     onSendPlayerEvent: (pid: string, payload: Record<string, unknown>) => ctx.emitPlayerEvent(pid, payload),
@@ -347,7 +348,7 @@ export function joinPlayerCore(
     inventory: restoredInventory
       ? Array.from({ length: CONFIG.INVENTORY_TOTAL_SLOTS }, (_, idx) => {
           const slot = restoredInventory.inventory[idx];
-          return slot ? { itemId: slot.itemId, count: slot.count } : null;
+          return slot ? normalizeSlotItem(slot) : null;
         })
       : Array(CONFIG.INVENTORY_TOTAL_SLOTS).fill(null),
     hp: stateSource
@@ -528,7 +529,7 @@ export function removePlayerCore(
 
   if (wasInCombat) {
     ctx.combatService.spillAllInventoryLoot(existing, {
-      onSpawnDrop: (itemId, count, ox, oy) => ctx.spawnGroundDrop(itemId, count, ox, oy)
+      onSpawnDrop: (itemId, count, ox, oy, dur) => ctx.spawnGroundDrop(itemId, count, ox, oy, undefined, undefined, false, dur)
     });
     ctx.clearPlayerInventoryPersistence(existing.id);
     hooks.sessionResumeCache.delete(existing.id);

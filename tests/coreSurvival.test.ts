@@ -149,7 +149,8 @@ describe('2. Server-Authoritative Survival Loop: 32 Max Stack, Stone & Coal Mini
     assert.strictEqual(player.inventory[1]?.itemId, 'wood');
     assert.strictEqual(player.inventory[1]?.count, 8);
 
-    // 2. Craft Wooden Pickaxe (12) & Wooden Sword (12); buildables (Wooden Chest, Tribe Totem, Walls) are blocked from Craft and built via Blueprint!
+    // 2. Craft Wooden Pickaxe (8 stick + 3 wood) & Wooden Sword (5 stick + 3 wood); buildables are blocked from Craft and built via Blueprint!
+    room.addItemToSlots(player.inventory, player.unlockedSlots, 'stick', 16);
     assert.strictEqual(room.handleCraftItem('u1', 'admin_god_sword').ok, false);
     assert.strictEqual(room.handleCraftItem('u1', 'wooden_pickaxe').ok, true);
     assert.strictEqual(room.handleCraftItem('u1', 'wooden_sword').ok, true);

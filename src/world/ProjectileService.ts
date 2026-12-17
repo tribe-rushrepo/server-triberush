@@ -454,7 +454,7 @@ export class ProjectileService {
           ? `Shot down by ${arrow.ownerName}`
           : `Eliminated by ${arrow.ownerName} with Hunting Bow`;
         ctx.combatService.handlePlayerDeath(target, attackerPlayer, cause, {
-          onSpawnDrop: (itemId, count, ox, oy) => ctx.spawnGroundDrop(itemId, count, ox, oy),
+          onSpawnDrop: (itemId, count, ox, oy, dur) => ctx.spawnGroundDrop(itemId, count, ox, oy, undefined, undefined, false, dur),
           onBroadcastProximityEvent: (x, y, payload) => ctx.broadcastProximityEvent(x, y, payload),
           onBroadcastGlobalEvent: (payload) => ctx.emitRosterEvent(payload),
           onSendPlayerEvent: (pid, payload) => ctx.emitPlayerEvent(pid, payload),

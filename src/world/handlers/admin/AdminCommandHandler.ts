@@ -366,7 +366,7 @@ export async function handleAdminSlashCommandCore(params: {
       return { handled: true, ok: false, command: cmd, error: 'Target is dead.' };
     }
     const itemDef = itemToken ? getItemDef(itemToken) : undefined;
-    if (!itemDef || itemDef.id === 'bare_hands' || itemDef.adminOnlyCosmetic || itemDef.adminOnlyWeapon || isBlueprintOnlyPlaceable(itemDef)) {
+    if (!itemDef || itemDef.deprecated || itemDef.id === 'bare_hands' || itemDef.adminOnlyCosmetic || itemDef.adminOnlyWeapon || isBlueprintOnlyPlaceable(itemDef)) {
       notifyActor('Unknown or restricted itemId. Usage: /give <player> <itemId> [count]');
       return { handled: true, ok: false, command: cmd, error: 'Invalid itemId.' };
     }

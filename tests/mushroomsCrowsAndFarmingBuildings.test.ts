@@ -61,7 +61,7 @@ test('Phase 22 Farming: 64-tile cap, strict water-only 1d/3d growth, Water Wheel
   const t2x = snapTileCenter(clearX + 128);
   const t2y = snapTileCenter(clearY);
 
-  chief.inventory[0] = { itemId: 'stone_hoe', count: 1 };
+  chief.inventory[0] = { itemId: 'wooden_hoe', count: 1 };
   chief.activeSlot = 0;
   assert.equal(room.handleUseOrPlaceItem(chief.id, t1x, t1y).ok, true);
   chief.lastHoeAt = 0;
@@ -423,7 +423,7 @@ test('Stardew-style manual bucket watering: synchronized dawn growth, drying tog
   const bX = snapTileCenter(clearX + 128);
   const bY = snapTileCenter(clearY);
 
-  chief.inventory[0] = { itemId: 'stone_hoe', count: 1 };
+  chief.inventory[0] = { itemId: 'wooden_hoe', count: 1 };
   chief.activeSlot = 0;
   chief.x = aX;
   chief.y = aY;

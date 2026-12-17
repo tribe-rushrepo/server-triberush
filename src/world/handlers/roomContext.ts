@@ -115,7 +115,8 @@ export interface WorldRoomContext {
     slots: Array<InventorySlotItem | null>,
     maxSlotIndex: number,
     itemId: ItemId,
-    count: number
+    count: number,
+    durability?: number
   ): number;
   countPlayerItem(player: ActiveWorldPlayer, itemId: ItemId): number;
   deductPlayerItem(player: ActiveWorldPlayer, itemId: ItemId, count: number): void;
@@ -126,7 +127,8 @@ export interface WorldRoomContext {
     originY: number,
     targetX?: number,
     targetY?: number,
-    droppedByPlayer?: boolean
+    droppedByPlayer?: boolean,
+    durability?: number
   ): WorldGroundDrop;
   registerStructureColliders(s: WorldPlacedStructure): void;
   removeStructureEntity(s: WorldPlacedStructure): void;

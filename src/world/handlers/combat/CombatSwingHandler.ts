@@ -15,6 +15,7 @@ import {
   getStructureNearestPoint
 } from '../building/StructureWallOcclusionHelper.js';
 import { startBrokenTotemCollapseCore } from '../building/TotemLifecycleHandler.js';
+import { consumeEquippedToolDurabilityCore } from '../player/ToolDurabilityHelper.js';
 
 export function handleSwingCore(
   ctx: WorldRoomContext,
@@ -307,7 +308,7 @@ export function handleSwingCore(
     nearbyPlayers,
     ctx.tribeManager,
     {
-      onSpawnDrop: (itemId, count, ox, oy) => ctx.spawnGroundDrop(itemId, count, ox, oy),
+      onSpawnDrop: (itemId, count, ox, oy, dur) => ctx.spawnGroundDrop(itemId, count, ox, oy, undefined, undefined, false, dur),
       onBroadcastProximityEvent: (x, y, payload) => ctx.broadcastProximityEvent(x, y, payload),
       onBroadcastGlobalEvent: (payload) => ctx.emitRosterEvent(payload),
       onSendPlayerEvent: (pid, payload) => ctx.emitPlayerEvent(pid, payload),
@@ -352,6 +353,7 @@ export function handleSwingCore(
   );
 
   // 4B. Authoritative Melee Hits against NPC Tribe Warriors & Raiders
+  let npcHits = 0;
   const nearNpcs = ctx.npcTribeService.queryNearbyNpcs(player.x, player.y, stats.reach + 44);
   for (let i = 0; i < nearNpcs.length; i++) {
     const npc = nearNpcs[i];
@@ -371,6 +373,7 @@ export function handleSwingCore(
       player,
       now
     );
+    npcHits += 1;
   }
 
   // 5. Siege Damage against Walls, Multi-Tile Structures & Tribe Totems (Outsiders ONLY + Wall-Occlusion Fix!)
@@ -564,8 +567,13 @@ export function handleSwingCore(
           boat: ctx.pirateBoatService.serializeBoat(boat, ctx.playersById)
         });
       }
+      hitStructureEntity = true;
       break;
     }
+  }
+
+  if (hitHarvestable || pvpHits > 0 || animalHits > 0 || npcHits > 0 || hitStructureEntity) {
+    consumeEquippedToolDurabilityCore(ctx, player, 1);
   }
 
   return {

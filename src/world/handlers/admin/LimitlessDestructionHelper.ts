@@ -37,8 +37,8 @@ export function emitInfinityDeflectFx(
 
 export function buildLimitlessCombatCallbacks(ctx: WorldRoomContext) {
   return {
-    onSpawnDrop: (itemId: ItemId, count: number, ox: number, oy: number) =>
-      ctx.spawnGroundDrop(itemId, count, ox, oy),
+    onSpawnDrop: (itemId: ItemId, count: number, ox: number, oy: number, dur?: number) =>
+      ctx.spawnGroundDrop(itemId, count, ox, oy, undefined, undefined, false, dur),
     onBroadcastProximityEvent: (x: number, y: number, payload: Record<string, unknown>) =>
       ctx.broadcastProximityEvent(x, y, payload),
     onBroadcastGlobalEvent: (payload: Record<string, unknown>) => ctx.emitRosterEvent(payload),

@@ -62,8 +62,8 @@ export const ITEM_BY_NET_ID: ReadonlyMap<number, ItemDefinition> = new Map([
   ...ALL_ITEMS.map((item): [number, ItemDefinition] => [item.netId, item])
 ]);
 
-export const CRAFT_RECIPES: readonly ItemDefinition[] = ALL_ITEMS.filter((item) =>
-  Boolean(item.recipe)
+export const CRAFT_RECIPES: readonly ItemDefinition[] = ALL_ITEMS.filter(
+  (item) => Boolean(item.recipe) && !item.deprecated
 );
 
 export const RECIPE_BY_ID: ReadonlyMap<string, ItemDefinition> = new Map(
@@ -99,7 +99,7 @@ let cachedClientCatalog: readonly ClientCatalogItem[] | null = null;
 export function getClientCatalogPayload(): readonly ClientCatalogItem[] {
   if (cachedClientCatalog) return cachedClientCatalog;
 
-  cachedClientCatalog = [BARE_HANDS_DEF, ...ALL_ITEMS].map((item) => ({
+  cachedClientCatalog = [BARE_HANDS_DEF, ...ALL_ITEMS.filter((item) => !item.deprecated)].map((item) => ({
     id: item.id,
     netId: item.netId,
     name: item.name,
@@ -109,6 +109,7 @@ export function getClientCatalogPayload(): readonly ClientCatalogItem[] {
     handStyle: item.handStyle,
     ...(item.trailTheme ? { trailTheme: item.trailTheme } : {}),
     ...(typeof item.toolTier === 'number' ? { toolTier: item.toolTier } : {}),
+    ...(typeof item.maxDurability === 'number' ? { maxDurability: item.maxDurability } : {}),
     ...(item.combat ? { combat: item.combat } : {}),
     ...(item.food ? { food: item.food } : {}),
     ...(item.placeable ? { placeable: item.placeable } : {}),

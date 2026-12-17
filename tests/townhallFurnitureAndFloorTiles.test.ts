@@ -310,7 +310,7 @@ test('Phase 23: Connected Wooden Tile (2 wood) & Stone Tile (2 stone) uncapped p
   const sampleStoneTile = ctx.placedFloorTiles.get(floorTileKey(snapTileCenter(clearX + 128), snapTileCenter(clearY - 256)))!;
   chief.x = sampleStoneTile.gx;
   chief.y = sampleStoneTile.gy;
-  chief.inventory[5] = { itemId: 'stone_hoe', count: 1 };
+  chief.inventory[5] = { itemId: 'wooden_hoe', count: 1 };
   chief.activeSlot = 5;
   const tillOnStone = room.handleUseOrPlaceItem(chief.id, sampleStoneTile.gx, sampleStoneTile.gy);
   assert.equal(tillOnStone.ok, false);

@@ -1,6 +1,6 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { CONFIG } from '../config/index.js';
-import { getItemDef, isBlueprintOnlyPlaceable } from '../data/items/index.js';
+import { getItemDef } from '../data/items/index.js';
 import type {
   BlueprintStoredBuilds,
   InventorySlotItem,
@@ -8,6 +8,11 @@ import type {
   SavedBaseBlueprintSlot
 } from '../models/types.js';
 import { sanitizeStoredBuilds } from '../world/BlueprintService.js';
+import {
+  decodeSlotTuple,
+  encodeSlotTuple,
+  type EncodedSlotTuple
+} from '../world/handlers/player/ToolDurabilityHelper.js';
 
 export type PersistenceMode = 'supabase_service_role' | 'supabase_anon_warning' | 'ram_only';
 
@@ -17,7 +22,7 @@ export type PersistenceMode = 'supabase_service_role' | 'supabase_anon_warning' 
  */
 export interface CompactInventorySave {
   bp: boolean; // Has Leather Backpack equipped (unlocks 32 slots)
-  s: Array<[number, ItemId, number]>; // [slotIndex, itemId, count]
+  s: EncodedSlotTuple[]; // [slotIndex, itemId, count, optionalDurability]
   qv?: boolean; // Has Leather Back Quiver equipped (2 dedicated Arrow stacks)
   qs?: Array<[number, number]>; // [quiverSlotIndex (0|1), arrowCount]
   cm?: { h?: ItemId | null }; // Equipped head cosmetic mask ID
@@ -162,17 +167,13 @@ export function encodeCompactInventory(
   equippedMaskId?: string | null
 ): CompactInventorySave | null {
   const cap = Math.min(MAX_SAVED_SLOTS, Math.max(CONFIG.INVENTORY_UNLOCKED_SLOTS, unlockedSlots));
-  const tuples: Array<[number, ItemId, number]> = [];
+  const tuples: EncodedSlotTuple[] = [];
 
   for (let i = 0; i < cap; i++) {
     const slot = inventory[i];
-    if (!slot || slot.count <= 0) continue;
-    if (slot.itemId === 'tribe_totem') continue;
-    const def = getItemDef(slot.itemId);
-    if (!def || isBlueprintOnlyPlaceable(def) || def.adminOnlyCosmetic) continue;
-    const clampedCount = Math.min(def.maxStack, Math.floor(slot.count));
-    if (clampedCount <= 0) continue;
-    tuples.push([i, def.id, clampedCount]);
+    if (!slot) continue;
+    const encoded = encodeSlotTuple(i, slot);
+    if (encoded) tuples.push(encoded);
   }
 
   const qTuples: Array<[number, number]> = [];
@@ -222,24 +223,8 @@ export function decodeCompactInventory(
 
   if (Array.isArray(obj.s)) {
     for (const entry of obj.s) {
-      if (!Array.isArray(entry) || entry.length < 3) continue;
-      const [slotIdx, itemId, count] = entry;
-      if (
-        typeof slotIdx !== 'number' ||
-        !Number.isInteger(slotIdx) ||
-        slotIdx < 0 ||
-        slotIdx >= unlockedSlots
-      ) {
-        continue;
-      }
-      if (typeof itemId !== 'string' || itemId === 'tribe_totem') continue;
-      const def = getItemDef(itemId);
-      if (!def || def.adminOnlyCosmetic) continue;
-      if (typeof count !== 'number' || !Number.isFinite(count) || count <= 0) continue;
-      inventory[slotIdx] = {
-        itemId: def.id,
-        count: Math.min(def.maxStack, Math.floor(count))
-      };
+      const decoded = decodeSlotTuple(entry, unlockedSlots);
+      if (decoded) inventory[decoded.slotIdx] = decoded.item;
     }
   }
 

@@ -10,6 +10,7 @@ export const TOOL_ITEMS: readonly Omit<ItemDefinition, 'netId'>[] = [
     handStyle: 'heavy_swing',
     trailTheme: 'wood',
     toolTier: 1,
+    maxDurability: 59,
     combat: {
       cooldownMs: 540, // Balanced Tier-1 wood-chopping swing
       durationMs: 380,
@@ -21,7 +22,10 @@ export const TOOL_ITEMS: readonly Omit<ItemDefinition, 'netId'>[] = [
       knockback: 340
     },
     recipe: {
-      costs: [{ itemId: 'wood', count: 12 }],
+      costs: [
+        { itemId: 'stick', count: 8 },
+        { itemId: 'wood', count: 3 }
+      ],
       outputCount: 1,
       station: 'hand'
     }
@@ -35,6 +39,7 @@ export const TOOL_ITEMS: readonly Omit<ItemDefinition, 'netId'>[] = [
     handStyle: 'heavy_swing',
     trailTheme: 'stone',
     toolTier: 1,
+    maxDurability: 59,
     combat: {
       cooldownMs: 560, // Balanced Tier-1 mining swing
       durationMs: 390,
@@ -46,7 +51,10 @@ export const TOOL_ITEMS: readonly Omit<ItemDefinition, 'netId'>[] = [
       knockback: 260
     },
     recipe: {
-      costs: [{ itemId: 'wood', count: 12 }],
+      costs: [
+        { itemId: 'stick', count: 8 },
+        { itemId: 'wood', count: 3 }
+      ],
       outputCount: 1,
       station: 'hand'
     }
@@ -60,6 +68,7 @@ export const TOOL_ITEMS: readonly Omit<ItemDefinition, 'netId'>[] = [
     handStyle: 'heavy_swing',
     trailTheme: 'stone',
     toolTier: 2,
+    maxDurability: 131,
     combat: {
       cooldownMs: 510,
       durationMs: 360,
@@ -72,8 +81,8 @@ export const TOOL_ITEMS: readonly Omit<ItemDefinition, 'netId'>[] = [
     },
     recipe: {
       costs: [
-        { itemId: 'wood', count: 12 },
-        { itemId: 'stone', count: 9 }
+        { itemId: 'stick', count: 8 },
+        { itemId: 'stone', count: 3 }
       ],
       outputCount: 1,
       station: 'hand'
@@ -88,6 +97,7 @@ export const TOOL_ITEMS: readonly Omit<ItemDefinition, 'netId'>[] = [
     handStyle: 'heavy_swing',
     trailTheme: 'stone',
     toolTier: 2,
+    maxDurability: 131,
     combat: {
       cooldownMs: 530,
       durationMs: 370,
@@ -100,8 +110,8 @@ export const TOOL_ITEMS: readonly Omit<ItemDefinition, 'netId'>[] = [
     },
     recipe: {
       costs: [
-        { itemId: 'wood', count: 12 },
-        { itemId: 'stone', count: 9 }
+        { itemId: 'stick', count: 8 },
+        { itemId: 'stone', count: 3 }
       ],
       outputCount: 1,
       station: 'hand'
@@ -116,6 +126,7 @@ export const TOOL_ITEMS: readonly Omit<ItemDefinition, 'netId'>[] = [
     handStyle: 'heavy_swing',
     trailTheme: 'wood',
     toolTier: 1,
+    maxDurability: 59,
     combat: {
       cooldownMs: 480,
       durationMs: 340,
@@ -127,12 +138,16 @@ export const TOOL_ITEMS: readonly Omit<ItemDefinition, 'netId'>[] = [
       knockback: 220
     },
     recipe: {
-      costs: [{ itemId: 'wood', count: 10 }],
+      costs: [
+        { itemId: 'stick', count: 8 },
+        { itemId: 'wood', count: 1 }
+      ],
       outputCount: 1,
       station: 'hand'
     }
   },
   {
+    // Retained solely as a deprecated netId placeholder so subsequent item netIds never shift.
     id: 'stone_hoe',
     name: 'Stone Hoe',
     category: 'Tools',
@@ -141,24 +156,7 @@ export const TOOL_ITEMS: readonly Omit<ItemDefinition, 'netId'>[] = [
     handStyle: 'heavy_swing',
     trailTheme: 'stone',
     toolTier: 2,
-    combat: {
-      cooldownMs: 340,
-      durationMs: 280,
-      reach: 148,
-      treeDmg: 0,
-      bushDmg: 32,
-      rockDmg: 0,
-      combatDmg: 8,
-      knockback: 240
-    },
-    recipe: {
-      costs: [
-        { itemId: 'wood', count: 10 },
-        { itemId: 'stone', count: 7 }
-      ],
-      outputCount: 1,
-      station: 'hand'
-    }
+    deprecated: true
   },
   {
     id: 'wooden_bucket',
@@ -192,6 +190,7 @@ export const TOOL_ITEMS: readonly Omit<ItemDefinition, 'netId'>[] = [
     handStyle: 'heavy_swing',
     trailTheme: 'wood',
     toolTier: 1,
+    maxDurability: 59,
     inDevelopment: true,
     combat: {
       cooldownMs: 480,
@@ -218,6 +217,7 @@ export const TOOL_ITEMS: readonly Omit<ItemDefinition, 'netId'>[] = [
     handStyle: 'heavy_swing',
     trailTheme: 'stone',
     toolTier: 2,
+    maxDurability: 131,
     inDevelopment: true,
     combat: {
       cooldownMs: 420,

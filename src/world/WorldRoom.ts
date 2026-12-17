@@ -202,11 +202,11 @@ export class WorldRoom {
       getLeaderboardEntries: () => this.getLeaderboardEntries(),
       syncPlayerInventory: (p) => sendPlayerInventorySync(this.ctx, p),
       syncPlayerVitals: (p) => sendPlayerVitalsSync(this.ctx, p),
-      addItemToSlots: (slots, max, itemId, count) => addItemToSlotsCore(slots, max, itemId, count),
+      addItemToSlots: (slots, max, itemId, count, dur) => addItemToSlotsCore(slots, max, itemId, count, dur),
       countPlayerItem: (p, itemId) => countPlayerItemCore(p, itemId),
       deductPlayerItem: (p, itemId, count) => deductPlayerItemCore(p, itemId, count),
-      spawnGroundDrop: (itemId, count, ox, oy, tx, ty, droppedByPlayer) =>
-        spawnGroundDropCore(this.ctx, itemId, count, ox, oy, tx, ty, droppedByPlayer),
+      spawnGroundDrop: (itemId, count, ox, oy, tx, ty, droppedByPlayer, dur) =>
+        spawnGroundDropCore(this.ctx, itemId, count, ox, oy, tx, ty, droppedByPlayer, dur),
       registerStructureColliders: (s) => registerStructureCollidersCore(this.ctx, s),
       removeStructureEntity: (s) => removeStructureEntityCore(this.ctx, s),
       removeTotemFromWorld: (totem) => removeTotemFromWorldCore(this.ctx, totem),
@@ -480,12 +480,12 @@ export class WorldRoom {
     return { ok: true, slot };
   }
 
-  public addItemToSlots(slots: Array<InventorySlotItem | null>, maxSlotIndex: number, itemId: ItemId, count: number): number {
-    return addItemToSlotsCore(slots, maxSlotIndex, itemId, count);
+  public addItemToSlots(slots: Array<InventorySlotItem | null>, maxSlotIndex: number, itemId: ItemId, count: number, durability?: number): number {
+    return addItemToSlotsCore(slots, maxSlotIndex, itemId, count, durability);
   }
 
-  public spawnGroundDrop(itemId: ItemId, count: number, originX: number, originY: number, targetX?: number, targetY?: number, droppedByPlayer = false): WorldGroundDrop {
-    return spawnGroundDropCore(this.ctx, itemId, count, originX, originY, targetX, targetY, droppedByPlayer);
+  public spawnGroundDrop(itemId: ItemId, count: number, originX: number, originY: number, targetX?: number, targetY?: number, droppedByPlayer = false, durability?: number): WorldGroundDrop {
+    return spawnGroundDropCore(this.ctx, itemId, count, originX, originY, targetX, targetY, droppedByPlayer, durability);
   }
 
   public handleSwing(playerId: string, angle?: number, clayRollOverride?: number) { return handleSwingCore(this.ctx, playerId, angle, clayRollOverride); }

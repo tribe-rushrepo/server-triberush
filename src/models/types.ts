@@ -60,6 +60,7 @@ export {
 export interface InventorySlotItem {
   itemId: ItemId;
   count: number;
+  durability?: number;
 }
 
 /**
@@ -209,6 +210,7 @@ export interface WorldGroundDrop {
   originY: number;
   spawnedAt: number;
   droppedByPlayer?: boolean;
+  durability?: number;
 }
 
 export interface WorldPlacedChest {

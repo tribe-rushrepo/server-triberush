@@ -7,6 +7,7 @@ import type {
   WorldPlacedTorch, WorldPlacedTotem, WorldPlacedWall
 } from '../models/types.js';
 import { hydrateFloorTilesCore } from '../world/handlers/building/BenchAndFloorHandler.js';
+import { clampSlotDurability, decodeSlotTuple, encodeSlotTuple, migrateLegacyItemId, type EncodedSlotTuple } from '../world/handlers/player/ToolDurabilityHelper.js';
 import { playerSaveService } from './PlayerSaveService.js';
 import { migrateLegacyArchipelagoPoint } from '../world/terrain/islandArchipelago.js';
 import type { PersistedTribeRecord } from '../world/TribeManager.js';
@@ -15,7 +16,7 @@ import type { WorldRoom } from '../world/WorldRoom.js';
 export interface PersistedChestRecord {
   id: number; x: number; y: number; radius: number; variant?: 'chest' | 'barrel';
   ownerId: string; ownerTribeId: string | null; signItemId?: ItemId | null;
-  items: Array<[number, ItemId, number]>; createdAt: number;
+  items: EncodedSlotTuple[]; createdAt: number;
 }
 
 import { getStructurePlacementSpec, isMultiTileStructureKind } from '../world/handlers/building/StructurePlacementMeta.js';
@@ -52,14 +53,13 @@ export interface PersistedWorldRow {
   updated_at?: string;
 }
 
-function encodeChestSlots(slots: ReadonlyArray<InventorySlotItem | null>): Array<[number, ItemId, number]> {
-  const items: Array<[number, ItemId, number]> = [];
+function encodeChestSlots(slots: ReadonlyArray<InventorySlotItem | null>): EncodedSlotTuple[] {
+  const items: EncodedSlotTuple[] = [];
   for (let i = 0; i < slots.length; i++) {
     const s = slots[i];
-    if (!s || s.count <= 0 || s.itemId === 'tribe_totem') continue;
-    const def = getItemDef(s.itemId);
-    if (!def) continue;
-    items.push([i, def.id, Math.min(def.maxStack, Math.floor(s.count))]);
+    if (!s) continue;
+    const encoded = encodeSlotTuple(i, s, { allowBlueprintOnly: true, allowAdminCosmetic: true });
+    if (encoded) items.push(encoded);
   }
   return items;
 }
@@ -68,19 +68,8 @@ function decodeChestSlots(raw: unknown): Array<InventorySlotItem | null> {
   const slots: Array<InventorySlotItem | null> = Array(CONFIG.CHEST_SLOTS).fill(null);
   if (!Array.isArray(raw)) return slots;
   for (const entry of raw) {
-    if (!Array.isArray(entry) || entry.length < 3) continue;
-    const [idx, itemId, count] = entry;
-    if (typeof idx !== 'number' || !Number.isInteger(idx) || idx < 0 || idx >= CONFIG.CHEST_SLOTS) {
-      continue;
-    }
-    if (typeof itemId !== 'string' || itemId === 'tribe_totem') continue;
-    const def = getItemDef(itemId);
-    if (!def) continue;
-    if (typeof count !== 'number' || !Number.isFinite(count) || count <= 0) continue;
-    slots[idx] = {
-      itemId: def.id,
-      count: Math.min(def.maxStack, Math.floor(count))
-    };
+    const decoded = decodeSlotTuple(entry, CONFIG.CHEST_SLOTS, { allowAdminCosmetic: true });
+    if (decoded) slots[decoded.slotIdx] = decoded.item;
   }
   return slots;
 }
@@ -418,21 +407,17 @@ export function hydrateWorldRoomFromRow(
   if (Array.isArray(state.drops)) {
     for (const raw of state.drops) {
       if (!raw || typeof raw.id !== 'number' || typeof raw.itemId !== 'string') continue;
-      const def = getItemDef(raw.itemId);
-      if (!def) continue;
+      const def = getItemDef(migrateLegacyItemId(raw.itemId));
+      if (!def || def.deprecated) continue;
       const spawnedAt = Math.min(bootNow, Number(raw.spawnedAt) || bootNow);
       if (bootNow - spawnedAt >= CONFIG.GROUND_DROP_TTL_MS) continue;
       const dPos = shiftPt(Number(raw.x) || 0, Number(raw.y) || 0);
       const dOrig = shiftPt(Number(raw.originX) || Number(raw.x) || 0, Number(raw.originY) || Number(raw.y) || 0);
+      const dDur = clampSlotDurability(def.id, raw.durability);
       const drop: WorldGroundDrop = {
-        id: Math.floor(raw.id),
-        itemId: def.id,
-        count: Math.max(1, Math.min(def.maxStack, Math.floor(Number(raw.count) || 1))),
-        x: dPos.x,
-        y: dPos.y,
-        originX: dOrig.x,
-        originY: dOrig.y,
-        spawnedAt
+        id: Math.floor(raw.id), itemId: def.id, count: Math.max(1, Math.min(def.maxStack, Math.floor(Number(raw.count) || 1))),
+        x: dPos.x, y: dPos.y, originX: dOrig.x, originY: dOrig.y, spawnedAt,
+        ...(dDur !== undefined ? { durability: dDur } : {})
       };
       room.groundDrops.set(drop.id, drop);
       if (drop.id > maxDropId) maxDropId = drop.id;

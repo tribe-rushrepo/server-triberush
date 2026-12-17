@@ -90,6 +90,8 @@ export interface ItemDefinition {
   handStyle: HandAnimationStyle;
   trailTheme?: ToolTrailTheme;
   toolTier?: number;
+  maxDurability?: number;
+  deprecated?: boolean;
   combat?: ItemCombatConfig;
   food?: {
     healAmount: number;
@@ -116,6 +118,7 @@ export interface ClientCatalogItem {
   handStyle: HandAnimationStyle;
   trailTheme?: ToolTrailTheme;
   toolTier?: number;
+  maxDurability?: number;
   combat?: ItemCombatConfig;
   food?: { healAmount: number; hungerAmount: number };
   placeable?: ItemPlaceableConfig;

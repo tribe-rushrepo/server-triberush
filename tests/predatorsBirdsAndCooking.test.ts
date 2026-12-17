@@ -389,10 +389,10 @@ describe('Phase 13: Predators (Wolf & Lion), Birds (Sparrow & Crow), Campfire Fu
     const stoneSpear = getItemDef('stone_spear')!;
     const stoneSword = getItemDef('stone_sword')!;
 
-    assert.deepStrictEqual(stoneAxe.recipe?.costs, [{ itemId: 'wood', count: 12 }, { itemId: 'stone', count: 9 }]);
-    assert.deepStrictEqual(stonePick.recipe?.costs, [{ itemId: 'wood', count: 12 }, { itemId: 'stone', count: 9 }]);
-    assert.deepStrictEqual(stoneSpear.recipe?.costs, [{ itemId: 'wood', count: 12 }, { itemId: 'stone', count: 6 }]);
-    assert.deepStrictEqual(stoneSword.recipe?.costs, [{ itemId: 'wood', count: 12 }, { itemId: 'stone', count: 9 }]);
+    assert.deepStrictEqual(stoneAxe.recipe?.costs, [{ itemId: 'stick', count: 8 }, { itemId: 'stone', count: 3 }]);
+    assert.deepStrictEqual(stonePick.recipe?.costs, [{ itemId: 'stick', count: 8 }, { itemId: 'stone', count: 3 }]);
+    assert.deepStrictEqual(stoneSpear.recipe?.costs, [{ itemId: 'stick', count: 8 }, { itemId: 'stone', count: 2 }]);
+    assert.deepStrictEqual(stoneSword.recipe?.costs, [{ itemId: 'stick', count: 5 }, { itemId: 'stone', count: 3 }]);
 
     assert.ok((stoneAxe.combat?.treeDmg ?? 0) > (getItemDef('wooden_axe')!.combat?.treeDmg ?? 0));
     assert.ok((stonePick.combat?.rockDmg ?? 0) > (getItemDef('wooden_pickaxe')!.combat?.rockDmg ?? 0));

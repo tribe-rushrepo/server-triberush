@@ -19,12 +19,14 @@ import { MUSHROOM_KIND_TO_ITEM } from '../../terrain/mushroomWorldGen.js';
 import { BUSH_FRUIT_ITEMS, type WorldRoomContext } from '../roomContext.js';
 import { addArrowsToQuiverFirst, handleDropQuiverSlotCore, handleEquipQuiverCore, handleMoveQuiverSlotCore } from '../combat/BowAndQuiverHandler.js';
 import { handleEquipCosmeticCore, handleMoveCosmeticSlotCore } from './CosmeticSlotHandler.js';
+import { clampSlotDurability } from './ToolDurabilityHelper.js';
 
 export function addItemToSlotsCore(
   slots: Array<InventorySlotItem | null>,
   maxSlotIndex: number,
   itemId: ItemId,
-  count: number
+  count: number,
+  durability?: number
 ): number {
   let remaining = Math.floor(count);
   if (remaining <= 0) return 0;
@@ -44,10 +46,11 @@ export function addItemToSlotsCore(
     }
   }
 
+  const resolvedDur = clampSlotDurability(itemId, durability);
   for (let i = 0; i < maxSlotIndex && remaining > 0; i++) {
     if (slots[i] === null) {
       const add = Math.min(maxPerSlot, remaining);
-      slots[i] = { itemId, count: add };
+      slots[i] = resolvedDur !== undefined ? { itemId, count: add, durability: resolvedDur } : { itemId, count: add };
       remaining -= add;
     }
   }
@@ -86,14 +89,8 @@ export function deductPlayerItemCore(
 }
 
 export function spawnGroundDropCore(
-  ctx: WorldRoomContext,
-  itemId: ItemId,
-  count: number,
-  originX: number,
-  originY: number,
-  targetX?: number,
-  targetY?: number,
-  droppedByPlayer = false
+  ctx: WorldRoomContext, itemId: ItemId, count: number, originX: number, originY: number,
+  targetX?: number, targetY?: number, droppedByPlayer = false, durability?: number
 ): WorldGroundDrop {
   const angle = Math.random() * Math.PI * 2;
   const dist = 28 + Math.random() * 44;
@@ -136,9 +133,11 @@ export function spawnGroundDropCore(
     }
   }
 
+  const dropDur = clampSlotDurability(itemId, durability);
   const drop: WorldGroundDrop = {
     id: ctx.nextDropId(), itemId, count, x, y, originX: Math.round(originX), originY: Math.round(originY),
-    spawnedAt: Date.now(), ...(droppedByPlayer ? { droppedByPlayer: true } : {})
+    spawnedAt: Date.now(), ...(droppedByPlayer ? { droppedByPlayer: true } : {}),
+    ...(dropDur !== undefined ? { durability: dropDur } : {})
   };
   ctx.groundDrops.set(drop.id, drop);
   ctx.emitRosterEvent({ type: 'DROP_SPAWNED', drop });
@@ -267,7 +266,7 @@ export function handlePickupOrHarvestCore(
     }
 
     const toInvCount = drop.itemId === 'arrow' && player.hasQuiver ? addArrowsToQuiverFirst(player, drop.count) : drop.count;
-    const leftover = toInvCount > 0 ? ctx.addItemToSlots(player.inventory, player.unlockedSlots, drop.itemId, toInvCount) : 0;
+    const leftover = toInvCount > 0 ? ctx.addItemToSlots(player.inventory, player.unlockedSlots, drop.itemId, toInvCount, drop.durability) : 0;
 
     if (leftover === 0) {
       ctx.groundDrops.delete(drop.id); pickedCount += drop.count;
@@ -394,6 +393,7 @@ export function handleDropHeldItemCore(
     dropCount = dropAll ? slotItem.count : 1;
   }
   const itemId = slotItem.itemId;
+  const droppedDurability = slotItem.durability;
   slotItem.count -= dropCount;
   if (slotItem.count <= 0) {
     slotArr[targetSlot] = null;
@@ -401,15 +401,7 @@ export function handleDropHeldItemCore(
 
   const targetX = player.x + Math.cos(player.angle) * 56;
   const targetY = player.y + Math.sin(player.angle) * 56;
-  const drop = ctx.spawnGroundDrop(
-    itemId,
-    dropCount,
-    player.x,
-    player.y,
-    targetX,
-    targetY,
-    true
-  );
+  const drop = ctx.spawnGroundDrop(itemId, dropCount, player.x, player.y, targetX, targetY, true, droppedDurability);
 
   if (chest) {
     const chestTotem =

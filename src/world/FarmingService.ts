@@ -23,6 +23,7 @@ import {
 } from './handlers/farming/FarmingGrowthHelper.js';
 import { snapTileCenter, type WorldRoomContext } from './handlers/roomContext.js';
 import { stepCookingPotsCore } from './handlers/building/StructureFuelCookHandler.js';
+import { consumeEquippedToolDurabilityCore } from './handlers/player/ToolDurabilityHelper.js';
 import { isStrictLandGrassPoint } from './terrain/islandArchipelago.js';
 
 export {
@@ -58,7 +59,7 @@ export function isPickaxeItem(itemId: string | null | undefined): boolean {
 }
 
 export function isHoeItem(itemId: string | null | undefined): boolean {
-  return itemId === 'wooden_hoe' || itemId === 'stone_hoe';
+  return itemId === 'wooden_hoe';
 }
 
 export function isBucketItem(itemId: string | null | undefined): boolean {
@@ -253,18 +254,17 @@ export class FarmingService {
   ): { ok: boolean; action?: string; tile?: WorldFarmlandTile; randomSeedDropped?: boolean; error?: string } {
     const held = player.inventory[player.activeSlot];
     if (!held || !isHoeItem(held.itemId)) {
-      return { ok: false, error: 'Equip a Wooden Hoe or Stone Hoe to till Farmland Soil.' };
+      return { ok: false, error: 'Equip a Wooden Hoe to till Farmland Soil.' };
     }
     const now = Date.now();
-    const cooldown = held.itemId === 'stone_hoe' ? 340 : 480;
+    const cooldown = 480;
     if (now - (player.lastHoeAt || 0) < cooldown) {
       return { ok: false };
     }
 
     const gx = snapTileCenter(rawX);
     const gy = snapTileCenter(rawY);
-    const maxReach =
-      held.itemId === 'stone_hoe' ? CONFIG.STONE_HOE_REACH_RADIUS : CONFIG.WOODEN_HOE_REACH_RADIUS;
+    const maxReach = CONFIG.WOODEN_HOE_REACH_RADIUS;
     if (Math.hypot(gx - player.x, gy - player.y) > maxReach + 10) {
       return { ok: false, error: `Too far to till (${maxReach}px Hoe reach). Walk closer.` };
     }
@@ -329,6 +329,7 @@ export class FarmingService {
       }
     }
 
+    consumeEquippedToolDurabilityCore(ctx, player, 1);
     ctx.syncStandingBaseAutosave(perm.tribeId || player.id, now);
     ctx.markWorldStateDirty();
     ctx.emitRosterEvent({ type: 'FARMLAND_UPDATED', tile });
@@ -380,7 +381,8 @@ export class FarmingService {
     }
 
     this.tiles.delete(key);
-    if (invChanged) ctx.syncPlayerInventory(player);
+    const wearRes = consumeEquippedToolDurabilityCore(ctx, player, 1);
+    if (invChanged && !wearRes.damaged) ctx.syncPlayerInventory(player);
     ctx.syncStandingBaseAutosave(perm.tribeId || player.id, Date.now());
     ctx.markWorldStateDirty();
     ctx.emitRosterEvent({ type: 'FARMLAND_REMOVED', key, gx, gy });
@@ -543,9 +545,7 @@ export class FarmingService {
   ): { ok: boolean; action?: string; error?: string } {
     const gx = snapTileCenter(rawX);
     const gy = snapTileCenter(rawY);
-    const held = player.inventory[player.activeSlot];
-    const maxReach =
-      held?.itemId === 'stone_hoe' ? CONFIG.STONE_HOE_REACH_RADIUS : CONFIG.FARM_INTERACT_RADIUS;
+    const maxReach = CONFIG.FARM_INTERACT_RADIUS;
     if (Math.hypot(gx - player.x, gy - player.y) > maxReach + 12) {
       return { ok: false, error: 'Walk closer to harvest this crop.' };
     }
@@ -555,8 +555,7 @@ export class FarmingService {
     }
 
     const info = CROP_TO_HARVEST[tile.cropType];
-    const stoneBonus = held?.itemId === 'stone_hoe' && Math.random() < 0.35 ? 1 : 0;
-    const cropGain = (Math.random() < 0.5 ? 2 : 3) + stoneBonus;
+    const cropGain = Math.random() < 0.5 ? 2 : 3;
     const seedGain = Math.random() < 0.5 ? 1 : 2;
 
     tile.cropType = null;

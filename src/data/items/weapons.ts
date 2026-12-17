@@ -10,6 +10,7 @@ export const WEAPON_ITEMS: readonly Omit<ItemDefinition, 'netId'>[] = [
     handStyle: 'spear_thrust',
     trailTheme: 'spear',
     toolTier: 1,
+    maxDurability: 59,
     combat: {
       cooldownMs: 420,
       durationMs: 310,
@@ -21,7 +22,10 @@ export const WEAPON_ITEMS: readonly Omit<ItemDefinition, 'netId'>[] = [
       knockback: 390
     },
     recipe: {
-      costs: [{ itemId: 'wood', count: 12 }],
+      costs: [
+        { itemId: 'stick', count: 8 },
+        { itemId: 'wood', count: 2 }
+      ],
       outputCount: 1,
       station: 'hand'
     }
@@ -35,6 +39,7 @@ export const WEAPON_ITEMS: readonly Omit<ItemDefinition, 'netId'>[] = [
     handStyle: 'slash',
     trailTheme: 'blade',
     toolTier: 1,
+    maxDurability: 59,
     combat: {
       cooldownMs: 380,
       durationMs: 280,
@@ -46,7 +51,10 @@ export const WEAPON_ITEMS: readonly Omit<ItemDefinition, 'netId'>[] = [
       knockback: 310
     },
     recipe: {
-      costs: [{ itemId: 'wood', count: 12 }],
+      costs: [
+        { itemId: 'stick', count: 5 },
+        { itemId: 'wood', count: 3 }
+      ],
       outputCount: 1,
       station: 'hand'
     }
@@ -60,6 +68,7 @@ export const WEAPON_ITEMS: readonly Omit<ItemDefinition, 'netId'>[] = [
     handStyle: 'spear_thrust',
     trailTheme: 'spear',
     toolTier: 2,
+    maxDurability: 131,
     combat: {
       cooldownMs: 400,
       durationMs: 300,
@@ -72,8 +81,8 @@ export const WEAPON_ITEMS: readonly Omit<ItemDefinition, 'netId'>[] = [
     },
     recipe: {
       costs: [
-        { itemId: 'wood', count: 12 },
-        { itemId: 'stone', count: 6 }
+        { itemId: 'stick', count: 8 },
+        { itemId: 'stone', count: 2 }
       ],
       outputCount: 1,
       station: 'hand'
@@ -88,6 +97,7 @@ export const WEAPON_ITEMS: readonly Omit<ItemDefinition, 'netId'>[] = [
     handStyle: 'slash',
     trailTheme: 'blade',
     toolTier: 2,
+    maxDurability: 131,
     combat: {
       cooldownMs: 365,
       durationMs: 270,
@@ -100,8 +110,8 @@ export const WEAPON_ITEMS: readonly Omit<ItemDefinition, 'netId'>[] = [
     },
     recipe: {
       costs: [
-        { itemId: 'wood', count: 12 },
-        { itemId: 'stone', count: 9 }
+        { itemId: 'stick', count: 5 },
+        { itemId: 'stone', count: 3 }
       ],
       outputCount: 1,
       station: 'hand'

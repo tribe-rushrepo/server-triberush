@@ -4,7 +4,7 @@ import type { ActiveWorldPlayer, ItemId } from '../models/types.js';
 import type { TribeManager } from './TribeManager.js';
 
 export interface CombatCallbacks {
-  onSpawnDrop: (itemId: ItemId, count: number, originX: number, originY: number) => void;
+  onSpawnDrop: (itemId: ItemId, count: number, originX: number, originY: number, durability?: number) => void;
   onBroadcastProximityEvent: (
     x: number,
     y: number,
@@ -244,7 +244,7 @@ export class CombatService {
           victim.inventory[i] = null;
           continue;
         }
-        callbacks.onSpawnDrop(slot.itemId, slot.count, victim.x, victim.y);
+        callbacks.onSpawnDrop(slot.itemId, slot.count, victim.x, victim.y, slot.durability);
         victim.inventory[i] = null;
         droppedStacks += 1;
       }
