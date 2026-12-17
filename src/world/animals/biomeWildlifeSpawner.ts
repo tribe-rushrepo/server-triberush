@@ -32,14 +32,15 @@ export function spawnBiomeWildlifeEntities(
   ): { x: number; y: number } | null => {
     const cosR = Math.cos(isl.rotation || 0);
     const sinR = Math.sin(isl.rotation || 0);
-    for (let tries = 0; tries < 14; tries++) {
+    const limitRatio = isl.biome === 'snow' ? Math.min(0.86, isl.greenRatio + 0.02) : isl.greenRatio - 0.03;
+    for (let tries = 0; tries < 24; tries++) {
       const a = rng() * Math.PI * 2;
       const r = Math.sqrt(rng()) * maxFrac;
       const lx = Math.cos(a) * isl.rx * r;
       const ly = Math.sin(a) * isl.ry * r;
       const x = Math.round(isl.cx + lx * cosR - ly * sinR);
       const y = Math.round(isl.cy + lx * sinR + ly * cosR);
-      if (getNormalizedIslandRadialRatio(isl, x, y) > isl.greenRatio - 0.03) continue;
+      if (getNormalizedIslandRadialRatio(isl, x, y) > limitRatio) continue;
       if (world.overlapsWaterOrMud(x, y, 42)) continue;
       if (world.overlapsAnySolid(x, y, 36)) continue;
       return { x, y };
@@ -142,27 +143,27 @@ export function spawnBiomeWildlifeEntities(
     const scale = isArch ? Math.max(0.7, (isl.rx * isl.ry) / (14000 * 14000)) : 0.6;
 
     if (isl.biome === 'snow') {
-      // ---- ALL 10 SNOW BIOME SPECIES ----
+      // ---- ALL 10 SNOW BIOME SPECIES (densely populated across every Snow Biome island!) ----
       // 1. Polar Bear + Small Polar Bear Cub pairs
-      const bearPairs = Math.max(2, Math.round(3.5 * scale));
+      const bearPairs = Math.max(8, Math.round(11 * scale));
       for (let p = 0; p < bearPairs; p++) {
-        const pt = sampleIslandTurf(isl, isl.greenRatio - 0.05);
+        const pt = sampleIslandTurf(isl, isl.greenRatio);
         if (!pt) continue;
-        const adult = createAnimal('polar_bear', pt.x, pt.y, pt.x, pt.y, 1300, rng);
+        const adult = createAnimal('polar_bear', pt.x, pt.y, pt.x, pt.y, 1450, rng);
         adult.islandId = isl.id;
-        const cub = createAnimal('polar_bear_cub', pt.x + 48, pt.y + 22, pt.x, pt.y, 1300, rng);
+        const cub = createAnimal('polar_bear_cub', pt.x + 48, pt.y + 22, pt.x, pt.y, 1450, rng);
         cub.islandId = isl.id;
         cub.parentAnimalId = adult.id;
       }
 
       // 2. Snow Leopard (neutral unless provoked)
-      spawnOnTurf(isl, 'snow_leopard', Math.max(2, Math.round(3 * scale)), 1400);
+      spawnOnTurf(isl, 'snow_leopard', Math.max(7, Math.round(10 * scale)), 1500);
 
       // 3. Arctic Owl: 10% RARITY SPAWN hanging on top of Snowy Trees!
       const snowTrees = snowTreesByIsland.get(isl.id) || [];
-      const owlCandidates = Math.min(20, Math.max(6, Math.floor(snowTrees.length / 18)));
+      const owlCandidates = Math.min(60, Math.max(15, Math.floor(snowTrees.length / 45)));
       let owlsSpawned = 0;
-      for (let c = 0; c < owlCandidates && owlsSpawned < 3; c++) {
+      for (let c = 0; c < owlCandidates && owlsSpawned < 8; c++) {
         if (rng() >= 0.1) continue; // Strict 10% rarity roll!
         const tree = snowTrees[Math.floor(rng() * snowTrees.length)];
         if (!tree) continue;
@@ -175,26 +176,26 @@ export function spawnBiomeWildlifeEntities(
       }
 
       // 4. Arctic Fox, Arctic Rabbit, Arctic Tern, Wolverine, Reindeer
-      spawnOnTurf(isl, 'arctic_fox', Math.max(3, Math.round(4.5 * scale)), 1200);
-      spawnOnTurf(isl, 'arctic_rabbit', Math.max(5, Math.round(7 * scale)), 1000);
-      spawnOnTurf(isl, 'arctic_tern', Math.max(3, Math.round(4 * scale)), 1800);
-      spawnOnTurf(isl, 'wolverine', Math.max(2, Math.round(3.5 * scale)), 1350);
-      spawnOnTurf(isl, 'reindeer', Math.max(4, Math.round(6 * scale)), 1600);
+      spawnOnTurf(isl, 'arctic_fox', Math.max(12, Math.round(16 * scale)), 1350);
+      spawnOnTurf(isl, 'arctic_rabbit', Math.max(18, Math.round(24 * scale)), 1100);
+      spawnOnTurf(isl, 'arctic_tern', Math.max(10, Math.round(14 * scale)), 1900);
+      spawnOnTurf(isl, 'wolverine', Math.max(8, Math.round(11 * scale)), 1450);
+      spawnOnTurf(isl, 'reindeer', Math.max(14, Math.round(20 * scale)), 1750);
 
       // 5. Walrus & Penguins spawning together on Snowy Sand beaches!
-      const beachPairs = Math.max(3, Math.round(4.5 * scale));
+      const beachPairs = Math.max(8, Math.round(12 * scale));
       for (let b = 0; b < beachPairs; b++) {
-        const ang = (b / beachPairs) * Math.PI * 2 + rng() * 0.7;
+        const ang = (b / beachPairs) * Math.PI * 2 + rng() * 0.55;
         const shoreRatio = isl.greenRatio + (1.0 - isl.greenRatio) * (0.28 + rng() * 0.52);
         const pt = getIslandPointAt(isl, ang, shoreRatio);
         if (world.overlapsAnySolid(pt.x, pt.y, ANIMAL_SPECIES.walrus.radius + 14)) continue;
-        const walrus = createAnimal('walrus', pt.x, pt.y, pt.x, pt.y, 680, rng);
+        const walrus = createAnimal('walrus', pt.x, pt.y, pt.x, pt.y, 720, rng);
         walrus.islandId = isl.id;
         // Spawn 2 Penguins right beside each Walrus rookery on snowy sand!
         for (let pg = 0; pg < 2; pg++) {
           const px = pt.x + Math.round((rng() - 0.5) * 140);
           const py = pt.y + Math.round((rng() - 0.5) * 140);
-          const peng = createAnimal('penguin', px, py, pt.x, pt.y, 750, rng);
+          const peng = createAnimal('penguin', px, py, pt.x, pt.y, 800, rng);
           peng.islandId = isl.id;
         }
       }

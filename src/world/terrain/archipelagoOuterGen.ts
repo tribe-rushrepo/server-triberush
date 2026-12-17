@@ -98,15 +98,18 @@ export function populateArchipelagoOuterIslands(target: OuterIslandsPopulateTarg
       };
     };
 
-    // 0. Frozen Lakes (Snow islands) & Crocodile / Duck Lakes (Outer Oak islands)
-    const desiredLakes = isSnow ? (areaScale > 1.45 ? 2 : 1) : 1;
+    // 0. Frozen Lakes (everywhere across Snow islands) & Crocodile / Duck Lakes (Outer Oak islands)
+    const desiredLakes = isSnow ? Math.max(7, Math.min(16, Math.round(7.5 * areaScale))) : 1;
+    const lakeMaxRad = isSnow ? Math.min(0.82, isl.greenRatio - 0.04) : 0.56;
     let placedLakes = 0;
-    for (let attempt = 0; attempt < desiredLakes * 16 && placedLakes < desiredLakes; attempt++) {
-      const { x, y } = sampleIslandPt(0.56);
-      if (getNormalizedIslandRadialRatio(isl, x, y) > 0.56) continue;
-      const outerRadius = Math.round(520 + rng() * 210);
+    for (let attempt = 0; attempt < desiredLakes * 22 && placedLakes < desiredLakes; attempt++) {
+      const { x, y } = sampleIslandPt(lakeMaxRad);
+      if (getNormalizedIslandRadialRatio(isl, x, y) > lakeMaxRad) continue;
+      const outerRadius = isSnow
+        ? Math.round(470 + rng() * 240)
+        : Math.round(520 + rng() * 210);
       const innerRadius = Math.round(outerRadius * 0.58);
-      if (target.overlapsWaterOrMud(x, y, outerRadius + 360)) continue;
+      if (target.overlapsWaterOrMud(x, y, outerRadius + (isSnow ? 240 : 360))) continue;
       const rotation = Number((rng() * Math.PI * 2).toFixed(3));
       const variant = Math.floor(rng() * 3) as 0 | 1 | 2;
       const lakeType: 'duck' | 'crocodile' | 'frozen' = isSnow
@@ -224,13 +227,17 @@ export function populateArchipelagoOuterIslands(target: OuterIslandsPopulateTarg
       placedRocks++;
     }
 
-    // 2. Trees (Reused Oak Trees 0..4 with isSnow on Snow Biome; Coastal 5..9 on Oak islands)
-    const targetTrees = Math.min(440, Math.max(140, Math.round(340 * areaScale)));
+    // 2. Trees (Dense Snowy Oak Forests 0..4 on Snow Biome; Coastal 5..9 on Oak islands)
+    const targetTrees = isSnow
+      ? Math.min(2400, Math.max(950, Math.round(1150 * areaScale)))
+      : Math.min(440, Math.max(140, Math.round(340 * areaScale)));
+    const treeMaxRad = isSnow ? Math.min(0.86, isl.greenRatio + 0.04) : 0.93;
+    const treeAttempts = isSnow ? targetTrees * 10 : targetTrees * 8;
     let placedTrees = 0;
-    for (let attempt = 0; attempt < targetTrees * 8 && placedTrees < targetTrees; attempt++) {
-      const { x, y } = sampleIslandPt(isSnow ? isl.greenRatio - 0.02 : 0.93);
+    for (let attempt = 0; attempt < treeAttempts && placedTrees < targetTrees; attempt++) {
+      const { x, y } = sampleIslandPt(treeMaxRad);
       const ratio = getNormalizedIslandRadialRatio(isl, x, y);
-      if (ratio > (isSnow ? isl.greenRatio - 0.02 : 0.93)) continue;
+      if (ratio > treeMaxRad) continue;
 
       const kind = isSnow
         ? (Math.floor(rng() * 5) as 0 | 1 | 2 | 3 | 4)
@@ -245,7 +252,7 @@ export function populateArchipelagoOuterIslands(target: OuterIslandsPopulateTarg
 
       if (target.overlapsWaterOrMud(x, y, trunkRadius + 48)) continue;
       if (target.isPointInTallgrass(x, y, trunkRadius + 46)) continue;
-      if (target.overlapsAnySolid(x, y, canopyRadius * 0.56)) continue;
+      if (target.overlapsAnySolid(x, y, canopyRadius * (isSnow ? 0.44 : 0.56))) continue;
 
       const rotation = Number((rng() * Math.PI * 2).toFixed(3));
       const maxHp = isSnow
@@ -276,7 +283,9 @@ export function populateArchipelagoOuterIslands(target: OuterIslandsPopulateTarg
     }
 
     // 3. Bushes (Snowy Blueberry & Snowy Bare Bushes on Snow islands; Unified 0..4 on Oak)
-    const targetBushes = Math.min(240, Math.max(85, Math.round(195 * areaScale)));
+    const targetBushes = isSnow
+      ? Math.min(460, Math.max(170, Math.round(280 * areaScale)))
+      : Math.min(240, Math.max(85, Math.round(195 * areaScale)));
     let placedBushes = 0;
     for (let attempt = 0; attempt < targetBushes * 7 && placedBushes < targetBushes; attempt++) {
       const { x, y } = sampleIslandPt(isSnow ? isl.greenRatio - 0.015 : 0.94);

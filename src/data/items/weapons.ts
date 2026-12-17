@@ -179,34 +179,4 @@ export const ADMIN_WEAPON_ITEMS: readonly Omit<ItemDefinition, 'netId'>[] = [
   }
 ];
 
-export const WILDLIFE_WEAPON_ITEMS: readonly Omit<ItemDefinition, 'netId'>[] = [
-  {
-    id: 'ivory_spear',
-    name: 'Ivory Hunter Spear',
-    category: 'Weapons',
-    maxStack: 1,
-    iconKey: 'ivory_spear',
-    handStyle: 'spear_thrust',
-    trailTheme: 'spear',
-    toolTier: 3,
-    combat: {
-      cooldownMs: 600,
-      durationMs: 360,
-      reach: 122,
-      treeDmg: 10,
-      bushDmg: 12,
-      rockDmg: 0,
-      combatDmg: 26,
-      knockback: 265
-    },
-    recipe: {
-      costs: [
-        { itemId: 'walrus_tusk', count: 2 },
-        { itemId: 'stick', count: 4 },
-        { itemId: 'rope', count: 1 }
-      ],
-      outputCount: 1,
-      station: 'hand'
-    }
-  }
-];
+export const WILDLIFE_WEAPON_ITEMS: readonly Omit<ItemDefinition, 'netId'>[] = [];

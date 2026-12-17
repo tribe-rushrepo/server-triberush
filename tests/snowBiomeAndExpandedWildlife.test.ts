@@ -74,7 +74,14 @@ describe('3x Archipelago Expansion, Snow Biome, Tallgrass Fields, Totem Auto-Cle
     const room = new WorldRoom(282801);
     const frozenLakes = room.world.lakes.filter((l) => l.lakeType === 'frozen');
     const crocLakes = room.world.lakes.filter((l) => l.lakeType === 'crocodile');
-    assert.ok(frozenLakes.length >= 7, `Expected frozen lakes across 7 Snow islands, got ${frozenLakes.length}`);
+    // Verify dense frozen lakes (everywhere across all 7 Snow islands) & Crocodile Lakes on Oak islands
+    assert.ok(frozenLakes.length >= 65, `Expected dense frozen lakes across 7 Snow islands, got ${frozenLakes.length}`);
+    for (const isl of snowIslands) {
+      const islFrozen = frozenLakes.filter((l) => Math.hypot(l.x - isl.cx, l.y - isl.cy) < Math.max(isl.rx, isl.ry) * 1.4);
+      const islTrees = room.world.trees.filter((t) => t.isSnow && Math.hypot(t.x - isl.cx, t.y - isl.cy) < Math.max(isl.rx, isl.ry) * 1.4);
+      assert.ok(islFrozen.length >= 6, `Snow island ${isl.name} must have >= 6 frozen lakes, got ${islFrozen.length}`);
+      assert.ok(islTrees.length >= 850, `Snow island ${isl.name} must have >= 850 snowy trees, got ${islTrees.length}`);
+    }
     assert.ok(crocLakes.length >= 4, `Expected designated Crocodile Lakes on Oak islands, got ${crocLakes.length}`);
 
     const snowTrees = room.world.trees.filter((t) => t.isSnow);
@@ -289,10 +296,10 @@ describe('3x Archipelago Expansion, Snow Biome, Tallgrass Fields, Totem Auto-Cle
     );
     assert.equal(bonusDrops.length, 0, 'Expanded wildlife bonus drops must be disabled');
 
-    // Verify antler_spear removed cleanly without shifting Barrett M82A1 netId 99
+    // Verify antler_spear and ivory_spear removed cleanly without shifting Barrett M82A1 netId 99
     assert.equal(RAW_TO_COOKED_MEAT.raw_rabbit, 'cooked_rabbit');
     assert.equal(RAW_TO_COOKED_MEAT.raw_venison, 'cooked_venison');
-    assert.ok(getItemDef('ivory_spear'));
+    assert.equal(getItemDef('ivory_spear'), undefined, 'ivory_spear must be removed from catalog');
     assert.equal(getItemDef('antler_spear'), undefined, 'antler_spear must be removed from catalog');
     assert.equal(getItemDef('barrett_m82a1')?.netId, 99, 'Barrett M82A1 netId 99 must remain intact');
   });
