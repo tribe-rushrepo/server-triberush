@@ -179,6 +179,12 @@ export const CookMeatSchema = z.object({
   cookAll: z.boolean().optional()
 });
 
+export const CollectCookedSchema = z.object({
+  type: z.literal('COLLECT_COOKED'),
+  structureId: z.number().int().positive(),
+  cookedItemId: z.string().min(1).max(40).optional()
+});
+
 export const BlueprintRemoveEntitySchema = z.object({
   type: z.literal('BLUEPRINT_REMOVE_ENTITY'),
   targetKind: z.enum(['wall', 'structure', 'chest', 'torch', 'totem', 'boat', 'floor_tile']),
@@ -399,6 +405,7 @@ export const ClientMessageSchema = z.discriminatedUnion('type', [
   InteractBoatSchema,
   FeedStructureSchema,
   CookMeatSchema,
+  CollectCookedSchema,
   BlueprintRemoveEntitySchema,
   BlueprintRetrieveBoatSchema,
   BlueprintRotateEntitySchema,

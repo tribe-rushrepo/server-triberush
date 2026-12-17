@@ -392,6 +392,13 @@ export async function dispatchClientMessage(
       );
       return;
     }
+    case 'COLLECT_COOKED': {
+      sendNoticeIfError(
+        ctx,
+        worldRoom.handleCollectCooked(playerId, msg.structureId, msg.cookedItemId)
+      );
+      return;
+    }
     case 'FARM_HARVEST': {
       sendNoticeIfError(
         ctx,

@@ -254,19 +254,25 @@ test('Phase 22 Windmill Flour (3 Wheat -> 1 Flour), Cooking Pot Bread (2 Flour -
   assert.equal(room.handleWindmillAction(chief.id, mill.id, 'collect_flour').ok, true);
   assert.equal(ctx.countPlayerItem(chief, 'flour'), 2);
 
-  // 2. Cooking Pot Bread: 2 Flour -> 1 Bread
+  // 2. Cooking Pot Bread: 2 Flour -> 1 Bread (with real Windmill-style cooking timer + tap-to-collect!)
   chief.x = clearX + 192;
   chief.y = clearY;
   chief.inventory[2] = { itemId: 'cooking_pot', count: 1 };
   chief.activeSlot = 2;
   const potRes = room.handleUseOrPlaceItem(chief.id, snapGridLine(clearX + 192), snapGridLine(clearY));
   assert.equal(potRes.ok, true, potRes.error);
-  potRes.structure!.litUntil = Date.now() + 600_000;
-  const bake = room.handleCookMeat(chief.id, potRes.structure!.id, 'flour', true);
+  const pot = potRes.structure!;
+  pot.litUntil = Date.now() + 600_000;
+  const bake = room.handleCookMeat(chief.id, pot.id, 'flour', true);
   assert.equal(bake.ok, true, bake.error);
   assert.equal(bake.cookedItemId, 'bread');
   assert.equal(bake.cookedCount, 1);
   assert.equal(ctx.countPlayerItem(chief, 'flour'), 0);
+  assert.equal(ctx.countPlayerItem(chief, 'bread'), 0, 'Bread must cook over timer before collection');
+  assert.equal(pot.cookQueue?.flour, 2);
+  ctx.farmingService.step(ctx, (pot.cookNextBatchAt || Date.now()) + 10);
+  assert.equal(pot.cookOutput?.bread, 1, 'Bread must finish into Cooking Pot output tray after timer');
+  assert.equal(room.handleCollectCooked(chief.id, pot.id, 'bread').ok, true);
   assert.equal(ctx.countPlayerItem(chief, 'bread'), 1);
 
   // 3. Crow swoops onto planted farmland tile, pecks & steals wheat into beak!

@@ -315,11 +315,23 @@ describe('Phase 13: Predators (Wolf & Lion), Birds (Sparrow & Crow), Campfire Fu
     // Feed Campfire 3 Wood Logs -> lights for 20 minutes (1,200,000 ms) and heals!
     const feedCf = room.handleFeedStructure(host.id, campfire.id);
     assert.strictEqual(feedCf.ok, true, feedCf.error);
+    assert.strictEqual(feedCf.fuelUsed, 'wood');
     const cfDuration = (campfire.litUntil || 0) - Date.now();
     assert.ok(cfDuration > 1_195_000 && cfDuration <= 1_200_500, 'Campfire lights for 20 minutes');
     host.lastHearthHealAt = 0;
     room.stepSimulation(1.0);
     assert.ok(host.hp >= 61, 'Lit campfire heals +1 HP/s');
+
+    // Campfire can ALSO burn 18 Sticks for 20 minutes!
+    campfire.litUntil = 0;
+    host.inventory[7] = { itemId: 'stick', count: 18 };
+    host.activeSlot = 7;
+    const feedSticks = room.handleFeedStructure(host.id, campfire.id);
+    assert.strictEqual(feedSticks.ok, true, feedSticks.error);
+    assert.strictEqual(feedSticks.fuelUsed, 'stick');
+    assert.strictEqual(host.inventory[7], null, '18 Sticks must be consumed to fuel Campfire');
+    const stickDuration = (campfire.litUntil || 0) - Date.now();
+    assert.ok(stickDuration > 1_195_000 && stickDuration <= 1_200_500, 'Campfire burns 20m with 18 Sticks');
 
     // Build Cooking Pot via Blueprint (spending 15 Clay + 5 Stone + 7 Coal, leaving 3 Coal for lighting!)
     host.activeSlot = 2; // Hold Base Blueprint
@@ -345,12 +357,29 @@ describe('Phase 13: Predators (Wolf & Lion), Birds (Sparrow & Crow), Campfire Fu
     const potDuration = (pot.litUntil || 0) - Date.now();
     assert.ok(potDuration > 595_000 && potDuration <= 600_500, 'Cooking Pot lights for 10 minutes');
 
+    const ctx = room.getRoomContext();
     for (const rawId of rawIds) {
-      pot.lastCookAt = 0;
+      const expectedBatches = Math.floor(3 / (COOK_INPUT_COST_MAP[rawId] ?? 1));
+      const cookedId = RAW_TO_COOKED_MEAT[rawId];
       const cookRes = room.handleCookMeat(host.id, pot.id, rawId, true);
       assert.strictEqual(cookRes.ok, true, cookRes.error);
-      assert.strictEqual(cookRes.cookedItemId, RAW_TO_COOKED_MEAT[rawId]);
-      assert.strictEqual(cookRes.cookedCount, Math.floor(3 / (COOK_INPUT_COST_MAP[rawId] ?? 1)));
+      assert.strictEqual(cookRes.cookedItemId, cookedId);
+      assert.strictEqual(cookRes.cookedCount, expectedBatches);
+      assert.ok((pot.cookNextBatchAt || 0) > 0, 'Cooking Pot must start batch timer');
+
+      // Advance server cooking ticks until all queued batches finish into cookOutput
+      let simNow = (pot.cookNextBatchAt || Date.now()) + 10;
+      for (let b = 0; b < expectedBatches; b++) {
+        ctx.farmingService.step(ctx, simNow);
+        simNow += CONFIG.COOKING_POT_BATCH_MS + 10;
+      }
+      assert.strictEqual(pot.cookOutput?.[cookedId], expectedBatches, `${cookedId} must finish in pot output tray`);
+
+      // Collect finished cooked food by clicking/tapping output slot
+      const colRes = room.handleCollectCooked(host.id, pot.id, cookedId);
+      assert.strictEqual(colRes.ok, true, colRes.error);
+      assert.strictEqual(colRes.totalTaken, expectedBatches);
+      assert.strictEqual(pot.cookOutput?.[cookedId] || 0, 0);
     }
   });
 

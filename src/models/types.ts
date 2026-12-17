@@ -298,6 +298,10 @@ export interface WorldPlacedWall {
   lastDamagedAt: number;
   litUntil?: number;
   lastCookAt?: number;
+  cookQueue?: Partial<Record<ItemId, number>>;
+  cookOutput?: Partial<Record<ItemId, number>>;
+  cookActiveRawId?: ItemId | null;
+  cookNextBatchAt?: number;
   millHopperWheat?: number;
   millOutputRice?: number;
   millOutputFlour?: number;
@@ -322,6 +326,10 @@ export interface WorldPlacedStructure {
   lastDamagedAt: number;
   litUntil?: number;
   lastCookAt?: number;
+  cookQueue?: Partial<Record<ItemId, number>>;
+  cookOutput?: Partial<Record<ItemId, number>>;
+  cookActiveRawId?: ItemId | null;
+  cookNextBatchAt?: number;
   millHopperWheat?: number;
   millOutputRice?: number;
   millOutputFlour?: number;

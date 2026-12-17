@@ -22,6 +22,7 @@ import {
   runStardewDawnRollover
 } from './handlers/farming/FarmingGrowthHelper.js';
 import { snapTileCenter, type WorldRoomContext } from './handlers/roomContext.js';
+import { stepCookingPotsCore } from './handlers/building/StructureFuelCookHandler.js';
 import { isStrictLandGrassPoint } from './terrain/islandArchipelago.js';
 
 export {
@@ -643,6 +644,7 @@ export class FarmingService {
         s.millNextBatchAt = 0;
       }
     }
+    stepCookingPotsCore(ctx, now);
     this.lastGrowthTickAt = now;
   }
 }

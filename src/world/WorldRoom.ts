@@ -53,7 +53,11 @@ import {
   getBlueprintSummaryForPlayerCore, handleBlueprintRetrieveBoatCore,
   stepDormantTotemsAndCollapseZonesCore, syncBoatBlueprintForOwner, syncStandingBaseAutosaveCore
 } from './handlers/building/TotemLifecycleHandler.js';
-import { handleCookMeatCore, handleFeedStructureCore } from './handlers/building/StructureFuelCookHandler.js';
+import {
+  handleCollectCookedCore,
+  handleCookMeatCore,
+  handleFeedStructureCore
+} from './handlers/building/StructureFuelCookHandler.js';
 import { handleSitBenchCore } from './handlers/building/BenchAndFloorHandler.js';
 import {
   handleChatMessageCore, handleCreateTribeCore, handleDisbandTribeCore, handleJoinTribeCore,
@@ -488,6 +492,7 @@ export class WorldRoom {
   public handleBowAction(playerId: string, action: 'start' | 'release' | 'cancel', angle?: number) { return handleBowActionCore(this.ctx, playerId, action, angle); }
   public handleFeedStructure(playerId: string, structureId: number) { return handleFeedStructureCore(this.ctx, playerId, structureId); }
   public handleCookMeat(playerId: string, structureId: number, rawItemId: ItemId, cookAll = false) { return handleCookMeatCore(this.ctx, playerId, structureId, rawItemId, cookAll); }
+  public handleCollectCooked(playerId: string, structureId: number, cookedItemId?: ItemId) { return handleCollectCookedCore(this.ctx, playerId, structureId, cookedItemId); }
   public handleFarmHarvest(playerId: string, x: number, y: number) {
     const p = this.playersById.get(playerId);
     return p && !p.isDead ? this.dirtyIfOk(this.farmingService.handleHarvestTile(this.ctx, p, x, y)) : { ok: false };

@@ -363,6 +363,12 @@ export function hydrateWorldRoomFromRow(
           millMode: raw.millMode === 'flour' ? 'flour' as const : 'rice' as const,
           millNextBatchAt: typeof raw.millNextBatchAt === 'number' ? raw.millNextBatchAt : 0
         } : {}),
+        ...(kind === 'cooking_pot' ? {
+          cookQueue: raw.cookQueue && typeof raw.cookQueue === 'object' ? { ...raw.cookQueue } : {},
+          cookOutput: raw.cookOutput && typeof raw.cookOutput === 'object' ? { ...raw.cookOutput } : {},
+          cookActiveRawId: typeof raw.cookActiveRawId === 'string' ? raw.cookActiveRawId : null,
+          cookNextBatchAt: typeof raw.cookNextBatchAt === 'number' ? raw.cookNextBatchAt : 0
+        } : {}),
         ...(kind === 'wall_gate' ? { gateOpen: Boolean(raw.gateOpen) } : {})
       };
       room.placedStructures.set(structure.id, structure);
