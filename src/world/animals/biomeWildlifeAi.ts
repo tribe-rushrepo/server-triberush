@@ -8,6 +8,7 @@ import type {
 import type { SeededWorld } from '../SeededWorld.js';
 import { classifyArchipelagoPoint, isStrictLandGrassPoint } from '../terrain/islandArchipelago.js';
 import type { AnimalStepCallbacks } from './animalConfig.js';
+import { stepDeerHartGreeting } from './biomeWildlifeCatalog.js';
 
 export const CROCODILE_GRAB_COOLDOWN_MS = 10_000;
 export const PANTHER_GRAB_COOLDOWN_MS = 6_000;
@@ -687,6 +688,10 @@ export function stepBiomeWildlifeEntity(ctx: BiomeWildlifeAiContext): boolean {
     return stepGenericRoam(world, a, dt, now, true, false);
   }
 
+  if (a.kind === 'deer') {
+    const greet = stepDeerHartGreeting(a, activePlayers, now, callbacks, (vx, vy) => moveWithBounds(world, a, vx, vy, dt, false, false));
+    if (greet.handled) return greet.moved;
+  }
   const isSnowCritter = a.kind === 'reindeer' || a.kind === 'arctic_fox' || a.kind === 'arctic_rabbit';
   return stepGenericRoam(world, a, dt, now, isSnowCritter, isSnowCritter);
 }

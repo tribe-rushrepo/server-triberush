@@ -1,5 +1,6 @@
 import { CONFIG } from '../../config/index.js';
 import type { ActiveWorldPlayer } from '../../models/types.js';
+import { isPointInsideEnclosedStructure } from '../handlers/building/BoxHutInteriorHelper.js';
 import type { WorldRoomContext } from '../handlers/roomContext.js';
 import { ARCHIPELAGO_ISLANDS, isStrictLandGrassPoint } from '../terrain/islandArchipelago.js';
 import { dematerializeNpcBase, materializeNpcBase } from './npcBaseTemplates.js';
@@ -148,6 +149,7 @@ export class NpcTribeService {
       if (!isStrictLandGrassPoint(x, y, ctx.world.size)) continue;
       if (Math.hypot(x - CONFIG.SPAWN_CENTER, y - CONFIG.SPAWN_CENTER) < CONFIG.NPC_TRIBE_PLAYER_SPAWN_BUFFER) continue;
       if (ctx.world.overlapsWaterOrMud(x, y, 220)) continue;
+      if (ctx.world.isPointInTallgrass(x, y, 220)) continue;
       if (ctx.world.overlapsAnySolid(x, y, 64)) continue;
 
       let blocked = false;
@@ -183,15 +185,30 @@ export class NpcTribeService {
     const camp = materializeNpcBase(ctx, campId, clanId, x, y, islandIndex, dayNumber, now);
     const spec = NPC_CLAN_SPECS[clanId];
 
+    const findSafeExteriorSpawn = (baseAng: number, baseR: number): { x: number; y: number } => {
+      const radii = [baseR, baseR + 96, 375, 430, 140];
+      const angOffsets = [0, 0.35, -0.35, 0.72, -0.72, 1.15, -1.15, 1.65];
+      for (let ri = 0; ri < radii.length; ri++) {
+        for (let ai = 0; ai < angOffsets.length; ai++) {
+          const a = baseAng + angOffsets[ai];
+          const cand = ctx.world.resolvePlayerPosition(
+            camp.centerX + Math.cos(a) * radii[ri],
+            camp.centerY + Math.sin(a) * radii[ri],
+            22
+          );
+          if (isPointInsideEnclosedStructure(ctx.placedStructures, cand.x, cand.y, 26)) continue;
+          if (ctx.world.overlapsWaterOrMud(cand.x, cand.y, 24)) continue;
+          return cand;
+        }
+      }
+      return ctx.world.resolvePlayerPosition(camp.centerX + 380, camp.centerY, 22);
+    };
+
     for (let i = 0; i < spec.garrisonRoles.length; i++) {
       const role = spec.garrisonRoles[i];
       const ang = (i / spec.garrisonRoles.length) * Math.PI * 2;
-      const orbitR = i % 2 === 0 ? 310 : 185;
-      const resolved = ctx.world.resolvePlayerPosition(
-        camp.centerX + Math.cos(ang) * orbitR,
-        camp.centerY + Math.sin(ang) * orbitR,
-        22
-      );
+      const orbitR = i % 2 === 0 ? 340 : 195;
+      const resolved = findSafeExteriorSpawn(ang, orbitR);
       const npcId = this.allocNpcId();
       const npc: WorldNpcEntity = {
         id: npcId,

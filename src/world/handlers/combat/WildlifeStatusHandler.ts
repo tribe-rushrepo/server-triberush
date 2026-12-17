@@ -238,6 +238,14 @@ export function buildWildlifeStatusCallbacks(
       if (ctx.groundDrops.delete(dropId)) {
         ctx.emitRosterEvent({ type: 'DROP_COLLECTED', dropId, collectorShortId: 0 });
       }
+    },
+    onAnimalSpeak: (animal: WorldAnimalEntity, text: string, durationMs: number) => {
+      ctx.broadcastProximityEvent(animal.x, animal.y, {
+        type: 'ANIMAL_SPEAK',
+        animalId: animal.id,
+        text,
+        durationMs
+      });
     }
   };
 }

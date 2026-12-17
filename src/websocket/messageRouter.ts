@@ -100,18 +100,21 @@ export async function dispatchClientMessage(
         return;
       }
       if (profile.isAdmin) {
-        const [limitlessGrant, kitsuneGrant, barrettGrant] = await Promise.all([
+        const [limitlessGrant, kitsuneGrant, barrettGrant, deerFriendGrant] = await Promise.all([
           tribeRushAuthService.verifyAdminGrantAsync(playerId, LIMITLESS_GRANT_KEY, { forceFresh: true }),
           tribeRushAuthService.verifyAdminGrantAsync(playerId, KITSUNE_MASK_GRANT_KEY, { forceFresh: true }),
-          tribeRushAuthService.verifyAdminGrantAsync(playerId, BARRETT_M82_GRANT_KEY, { forceFresh: true })
+          tribeRushAuthService.verifyAdminGrantAsync(playerId, BARRETT_M82_GRANT_KEY, { forceFresh: true }),
+          tribeRushAuthService.verifyAdminGrantAsync(playerId, 'deer_friend_hart', { forceFresh: true })
         ]);
         profile.hasLimitless = limitlessGrant.allowed;
         profile.hasAdminKitsuneMask = kitsuneGrant.allowed;
         profile.hasAdminBarrettM82 = barrettGrant.allowed;
+        profile.hasDeerFriendGrant = deerFriendGrant.allowed;
       } else {
         profile.hasLimitless = false;
         profile.hasAdminKitsuneMask = false;
         profile.hasAdminBarrettM82 = false;
+        profile.hasDeerFriendGrant = false;
       }
       const alreadyInWorld = Boolean(worldRoom.getPlayer(playerId));
       if (

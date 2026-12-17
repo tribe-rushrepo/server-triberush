@@ -261,6 +261,7 @@ export interface AnimalStepCallbacks {
     sourceName: string
   ) => void;
   onRemoveGroundDrop?: (dropId: number) => void;
+  onAnimalSpeak?: (animal: WorldAnimalEntity, text: string, durationMs: number) => void;
 }
 
 export function encodeBinaryAnimalSnapshotBuffer(
@@ -355,6 +356,7 @@ export function createMonomorphicAnimalEntity(
     peacockTargetPlayerId: null, peacockDisplayUntil: 0,
     grabTargetPlayerId: null, grabTargetAnimalId: null, grabCooldownUntil: 0,
     grabEscapeProgress: 0, grabNextDmgAt: 0, bearInsidePlayerIds: undefined,
-    antColonyId: null, despawnAt: null, storedFoodItems: undefined, stealthCooldownUntil: 0
+    antColonyId: null, despawnAt: null, storedFoodItems: undefined, stealthCooldownUntil: 0,
+    nextSpeakAt: 0
   };
 }

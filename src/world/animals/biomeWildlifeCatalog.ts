@@ -1,5 +1,5 @@
-import type { AnimalKind, WorldAnimalEntity } from '../../models/types.js';
-import type { AnimalCombatCallbacks, AnimalSpeciesSpec } from './animalConfig.js';
+import type { ActiveWorldPlayer, AnimalKind, WorldAnimalEntity } from '../../models/types.js';
+import type { AnimalCombatCallbacks, AnimalSpeciesSpec, AnimalStepCallbacks } from './animalConfig.js';
 
 export const BIOME_WILDLIFE_SPECIES: Record<
   | 'polar_bear'
@@ -316,4 +316,66 @@ export function spawnBiomeWildlifeBonusDrops(
   if (animal.storedFoodItems && animal.storedFoodItems.length > 0) {
     animal.storedFoodItems.length = 0;
   }
+}
+
+export const HART_DEER_GREETING_TEXT = 'Hi!! :>';
+export const HART_DEER_DETECT_RADIUS = 440;
+export const HART_DEER_STOP_RADIUS = 76;
+export const HART_DEER_APPROACH_SPEED = 54;
+export const HART_DEER_SPEAK_COOLDOWN_MS = 12_000;
+
+/**
+ * Server-authoritative check identifying Developer "Hart":
+ * Requires BOTH verified `isAdmin === true` (so regular players cannot spoof the name)
+ * AND either the `deer_friend_hart` SQL admin grant OR username === 'Hart' (case-insensitive).
+ */
+export function isHartDeveloperAdmin(player: ActiveWorldPlayer): boolean {
+  if (!player.isAdmin || player.isDead || player.aboardBoatId) return false;
+  if (player.hasDeerFriendGrant) return true;
+  return player.username.trim().toLowerCase() === 'hart';
+}
+
+export function findNearbyHartAdmin(
+  players: ReadonlyArray<ActiveWorldPlayer>,
+  x: number,
+  y: number,
+  maxDist: number = HART_DEER_DETECT_RADIUS
+): { player: ActiveWorldPlayer; dist: number } | null {
+  let best: ActiveWorldPlayer | null = null;
+  let bestDist = maxDist;
+  for (let i = 0; i < players.length; i++) {
+    const p = players[i];
+    if (!isHartDeveloperAdmin(p)) continue;
+    const d = Math.hypot(p.x - x, p.y - y);
+    if (d < bestDist) {
+      bestDist = d;
+      best = p;
+    }
+  }
+  return best ? { player: best, dist: bestDist } : null;
+}
+
+export function stepDeerHartGreeting(
+  animal: WorldAnimalEntity,
+  activePlayers: ReadonlyArray<ActiveWorldPlayer>,
+  now: number,
+  callbacks: AnimalStepCallbacks | undefined,
+  moveStep: (vx: number, vy: number) => boolean
+): { handled: boolean; moved: boolean } {
+  if (animal.kind !== 'deer' || now < animal.fleeUntil) return { handled: false, moved: false };
+  const hart = findNearbyHartAdmin(activePlayers, animal.x, animal.y);
+  if (!hart) return { handled: false, moved: false };
+  const dx = hart.player.x - animal.x;
+  const dy = hart.player.y - animal.y;
+  animal.angle = Math.atan2(dy, dx);
+  if (now >= (animal.nextSpeakAt || 0)) {
+    animal.nextSpeakAt = now + HART_DEER_SPEAK_COOLDOWN_MS;
+    callbacks?.onAnimalSpeak?.(animal, HART_DEER_GREETING_TEXT, 4200);
+  }
+  if (hart.dist > HART_DEER_STOP_RADIUS) {
+    const moved = moveStep((dx / hart.dist) * HART_DEER_APPROACH_SPEED, (dy / hart.dist) * HART_DEER_APPROACH_SPEED);
+    return { handled: true, moved };
+  }
+  animal.isMoving = false;
+  return { handled: true, moved: false };
 }

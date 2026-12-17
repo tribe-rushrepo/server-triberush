@@ -529,6 +529,7 @@ export interface PlayerProfileData {
   hasLimitless?: boolean;
   hasAdminKitsuneMask?: boolean;
   hasAdminBarrettM82?: boolean;
+  hasDeerFriendGrant?: boolean;
   isBanned: boolean;
   banReason?: string | null;
 }
@@ -553,6 +554,7 @@ export interface ActiveWorldPlayer {
   hasLimitless?: boolean;
   hasAdminKitsuneMask?: boolean;
   hasAdminBarrettM82?: boolean;
+  hasDeerFriendGrant?: boolean;
   equippedMaskId?: string | null;
   limitlessActive?: boolean;
   infinityActive?: boolean;

@@ -217,6 +217,7 @@ export function joinPlayerCore(
     existing.hasLimitless = Boolean(profile.isAdmin && profile.hasLimitless);
     existing.hasAdminKitsuneMask = Boolean(profile.isAdmin && profile.hasAdminKitsuneMask);
     existing.hasAdminBarrettM82 = Boolean(profile.isAdmin && profile.hasAdminBarrettM82);
+    existing.hasDeerFriendGrant = Boolean(profile.isAdmin && profile.hasDeerFriendGrant);
     existing.equippedMaskId = sanitizeRestoredMaskForPlayer(existing.equippedMaskId, existing.isAdmin, Boolean(existing.hasAdminKitsuneMask));
     stripUnauthorizedBarrettFromInventory(existing);
     hooks.setEmptySince(null);
@@ -315,6 +316,7 @@ export function joinPlayerCore(
     hasLimitless: Boolean(profile.hasLimitless),
     hasAdminKitsuneMask: Boolean(profile.isAdmin && profile.hasAdminKitsuneMask),
     hasAdminBarrettM82: Boolean(profile.isAdmin && profile.hasAdminBarrettM82),
+    hasDeerFriendGrant: Boolean(profile.isAdmin && profile.hasDeerFriendGrant),
     equippedMaskId: sanitizeRestoredMaskForPlayer(restoredInventory?.equippedMaskId, Boolean(profile.isAdmin), Boolean(profile.isAdmin && profile.hasAdminKitsuneMask)),
     limitlessActive: false,
     infinityActive: false,

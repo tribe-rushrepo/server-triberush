@@ -2,6 +2,7 @@ import { CONFIG } from '../../../config/index.js';
 import type { CropKind, WorldFarmlandTile, WorldPlacedStructure } from '../../../models/types.js';
 import type { WorldRoomContext } from '../roomContext.js';
 import { classifyArchipelagoPoint } from '../../terrain/islandArchipelago.js';
+import { isPointInMainlandRiver } from '../../terrain/mainlandRiver.js';
 
 export function getCropGrowthDays(cropType: CropKind): number {
   if (cropType === 'potato') return Math.max(1, Math.round(CONFIG.POTATO_GROWTH_MS / CONFIG.DAY_CYCLE_MS));
@@ -42,6 +43,7 @@ function isNaturalWaterAtPoint(ctx: WorldRoomContext, x: number, y: number, pad 
       const shoreRatioMargin = pad / minAxis;
       if (arch.radialRatio >= 1.0 - shoreRatioMargin) return true;
     }
+    if (isPointInMainlandRiver(x, y, ctx.world.size, pad)) return true;
   }
   for (let i = 0; i < ctx.world.ponds.length; i++) {
     const p = ctx.world.ponds[i];

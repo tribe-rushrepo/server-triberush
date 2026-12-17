@@ -7,10 +7,18 @@ import { WorldRoom } from '../src/world/WorldRoom.js';
 import { ANIMAL_SPECIES } from '../src/world/animals/animalConfig.js';
 import {
   BIOME_WILDLIFE_SPECIES,
+  HART_DEER_GREETING_TEXT,
+  isHartDeveloperAdmin,
   spawnBiomeWildlifeBonusDrops
 } from '../src/world/animals/biomeWildlifeCatalog.js';
 import { isWaterSourceAtPoint } from '../src/world/handlers/farming/FarmingGrowthHelper.js';
+import { isPointInsideEnclosedStructure } from '../src/world/handlers/building/BoxHutInteriorHelper.js';
 import { snapGridLine } from '../src/world/handlers/roomContext.js';
+import {
+  getMainlandRiverCenterX,
+  getMainlandRiverSpeedMult,
+  isPointInMainlandRiver
+} from '../src/world/terrain/mainlandRiver.js';
 import {
   CROCODILE_GRAB_COOLDOWN_MS,
   COBRA_VENOM_DURATION_MS
@@ -397,5 +405,121 @@ describe('3x Archipelago Expansion, Snow Biome, Tallgrass Fields, Totem Auto-Cle
     assert.equal(placeRes.ok, true, `Totem placement over tree must succeed: ${placeRes.error}`);
     assert.notEqual(targetTree!.destroyedAt, null, 'Colliding tree must be auto-destroyed on Totem placement');
     assert.equal(nearbySafeTree!.destroyedAt, null, 'Non-colliding nearby tree must remain intact');
+  });
+
+  it('splits the Mainland with a clear flowing river that blocks obstacles, slows wading, refills buckets, and keeps spawn dry', () => {
+    const room = new WorldRoom(282815);
+    const ctx = room.getRoomContext();
+
+    // Spawn Center must remain 100% dry land
+    assert.equal(isPointInMainlandRiver(CONFIG.SPAWN_CENTER, CONFIG.SPAWN_CENTER, room.world.size, 80), false);
+
+    // River centerline spans across Mainland interior (north -> mid -> south) with deep 0.52x center and bucket refill
+    for (const sampleY of [249000, 260000, 271000]) {
+      const rx = getMainlandRiverCenterX(sampleY);
+      assert.equal(isPointInMainlandRiver(rx, sampleY, room.world.size, 0), true, `River must flow at y=${sampleY}`);
+      assert.equal(getMainlandRiverSpeedMult(rx, sampleY, room.world.size), 0.52);
+      assert.equal(room.world.getMovementSpeedMultiplier(rx, sampleY), 0.52);
+      assert.equal(isWaterSourceAtPoint(ctx, rx, sampleY), true, 'River must allow Wooden Bucket water refill');
+    }
+
+    // Zero natural trees, rocks, or bushes may spawn inside the Mainland River
+    for (const t of room.world.trees) {
+      assert.equal(isPointInMainlandRiver(t.x, t.y, room.world.size, 0), false, `Tree ${t.id} spawned in Mainland River`);
+    }
+    for (const r of room.world.rocks) {
+      assert.equal(isPointInMainlandRiver(r.x, r.y, room.world.size, 0), false, `Rock ${r.id} spawned in Mainland River`);
+    }
+  });
+
+  it('greets verified admin Hart calmly with Deer approach and "Hi!! :>" while blocking non-admin spoofing', () => {
+    const room = new WorldRoom(282817);
+    const ctx = room.getRoomContext();
+    const events: Array<Record<string, unknown>> = [];
+    room.setCallbacks({
+      onBinarySnapshot: () => {},
+      onPlayerEvent: (_pid, ev) => events.push(ev)
+    });
+
+    const deer = room.animalService.animals.find((a) => a.kind === 'deer')!;
+    assert.ok(deer, 'World must have at least one Deer');
+    deer.fleeUntil = 0;
+    deer.nextSpeakAt = 0;
+
+    // 1. Regular non-admin spoofing the username "Hart" must NEVER trigger the Deer greeting
+    const fakeHart = room.joinPlayer({ ...makeAcct('fake-hart', 'Hart'), isAdmin: false }).player!;
+    fakeHart.x = deer.x + 180;
+    fakeHart.y = deer.y;
+    assert.equal(isHartDeveloperAdmin(fakeHart), false);
+    const t0 = Date.now();
+    room.animalService.step(0.1, t0, [fakeHart], {
+      dayPhase: 'DAYTIME',
+      groundDrops: ctx.groundDrops,
+      callbacks: {
+        onPredatorAttackPlayer: () => {},
+        onAnimalSpeak: (animal, text, durationMs) => {
+          events.push({ type: 'ANIMAL_SPEAK', animalId: animal.id, text, durationMs });
+        }
+      }
+    });
+    assert.equal(events.some((e) => e.type === 'ANIMAL_SPEAK'), false, 'Non-admin named Hart must not trigger Deer greeting');
+
+    // 2. Verified Admin Hart (or admin with deer_friend_hart SQL grant) triggers slow approach + "Hi!! :>"
+    const realHart = room.joinPlayer({ ...makeAcct('real-hart', 'Hart'), isAdmin: true }).player!;
+    realHart.x = deer.x + 220;
+    realHart.y = deer.y;
+    assert.equal(isHartDeveloperAdmin(realHart), true);
+
+    const startDist = Math.hypot(realHart.x - deer.x, realHart.y - deer.y);
+    room.animalService.step(0.25, t0 + 500, [realHart], {
+      dayPhase: 'DAYTIME',
+      groundDrops: ctx.groundDrops,
+      callbacks: {
+        onPredatorAttackPlayer: () => {},
+        onAnimalSpeak: (animal, text, durationMs) => {
+          events.push({ type: 'ANIMAL_SPEAK', animalId: animal.id, text, durationMs });
+        }
+      }
+    });
+    const endDist = Math.hypot(realHart.x - deer.x, realHart.y - deer.y);
+    assert.ok(endDist < startDist, 'Deer must slowly walk closer toward verified admin Hart');
+    assert.ok(
+      events.some((e) => e.type === 'ANIMAL_SPEAK' && e.animalId === deer.id && e.text === HART_DEER_GREETING_TEXT),
+      'Deer must emit "Hi!! :>" chat bubble for verified admin Hart'
+    );
+  });
+
+  it('replaces NPC Tribe Townhall with scattered Timber Box Huts and spawns all garrison NPCs outside enclosed structures', () => {
+    const room = new WorldRoom(282819);
+    const ctx = room.getRoomContext();
+    const now = Date.now();
+    const clans = ['fang', 'ward', 'sun', 'iron'] as const;
+
+    for (let i = 0; i < clans.length; i++) {
+      const cx = 254000 + i * 2400;
+      const cy = 254000;
+      const camp = room.npcTribeService.spawnCampAt(ctx, clans[i], cx, cy, 0, 1, now);
+      const campStructs = camp.structureIds
+        .map((id) => ctx.placedStructures.get(id))
+        .filter((s): s is NonNullable<typeof s> => Boolean(s));
+
+      assert.equal(
+        campStructs.some((s) => s.kind === 'townhall'),
+        false,
+        `NPC clan ${clans[i]} must not spawn a Townhall`
+      );
+      if (clans[i] === 'iron') {
+        const boxHuts = campStructs.filter((s) => s.kind === 'hut_box');
+        assert.ok(boxHuts.length >= 3, `Iron NPC clan must spawn >= 3 scattered Timber Box Huts, got ${boxHuts.length}`);
+      }
+      for (const npcId of camp.npcIds) {
+        const npc = room.npcTribeService.npcsById.get(npcId)!;
+        assert.equal(
+          isPointInsideEnclosedStructure(ctx.placedStructures, npc.x, npc.y, 12),
+          false,
+          `NPC ${npc.id} in clan ${clans[i]} spawned trapped inside an enclosed structure`
+        );
+      }
+    }
   });
 });

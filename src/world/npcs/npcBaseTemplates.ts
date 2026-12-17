@@ -200,37 +200,34 @@ const TEMPLATES: Record<NpcClanId, NpcBaseTemplate> = {
     ],
     floors: [{ minTileX: -3, maxTileX: 3, minTileY: -2, maxTileY: 2, kind: 'wooden_tile' }]
   },
-  // 4. Ironbough War-Hall Citadel: Grand 7x6 Townhall + fortified palisade + Gate + Watchtower + Haybales + Composter
+  // 4. Ironbough Timber Compound: 3 Structurally Scattered 3x3 Timber Box Huts + Open Courtyard Plaza + Gate + Watchtower
   iron: {
-    totemOffset: { dx: 3 * G, dy: 0 },
+    totemOffset: { dx: 0, dy: 0 },
     walls: [
       { dx: -4 * G, dy: -5 * G, orientation: 'h' },
       { dx: -2 * G, dy: -5 * G, orientation: 'h' },
-      { dx: 0, dy: -5 * G, orientation: 'h' },
       { dx: 2 * G, dy: -5 * G, orientation: 'h' },
       { dx: 4 * G, dy: -5 * G, orientation: 'h' },
       { dx: -5 * G, dy: -3 * G, orientation: 'v' },
-      { dx: -5 * G, dy: -1 * G, orientation: 'v' },
-      { dx: -5 * G, dy: 1 * G, orientation: 'v' },
       { dx: -5 * G, dy: 3 * G, orientation: 'v' },
       { dx: 5 * G, dy: -3 * G, orientation: 'v' },
-      { dx: 5 * G, dy: -1 * G, orientation: 'v' },
-      { dx: 5 * G, dy: 1 * G, orientation: 'v' },
       { dx: 5 * G, dy: 3 * G, orientation: 'v' },
       { dx: -3.5 * G, dy: 5 * G, orientation: 'h' },
       { dx: 3.5 * G, dy: 5 * G, orientation: 'h' }
     ],
     structures: [
       { kind: 'wall_gate', dx: 0, dy: 5 * G, rot: 0 },
-      { kind: 'townhall', dx: -1 * G, dy: -1 * G, rot: 0 },
-      { kind: 'watchtower', dx: 3.5 * G, dy: -3 * G, rot: 0 },
-      { kind: 'campfire', dx: 3 * G, dy: 2.5 * G, rot: 0 },
-      { kind: 'composter', dx: -3.5 * G, dy: 3.5 * G, rot: 0 },
-      { kind: 'haybale', dx: -2.5 * G, dy: 3.5 * G, rot: 0 }
+      { kind: 'hut_box', dx: -3 * G, dy: -3 * G, rot: 0 },
+      { kind: 'hut_box', dx: 3 * G, dy: -3 * G, rot: 0 },
+      { kind: 'hut_box', dx: -3 * G, dy: 2.5 * G, rot: 3 },
+      { kind: 'watchtower', dx: 3.5 * G, dy: 2.5 * G, rot: 0 },
+      { kind: 'campfire', dx: 0, dy: 2.5 * G, rot: 0 },
+      { kind: 'composter', dx: -0.5 * G, dy: -3.5 * G, rot: 0 },
+      { kind: 'haybale', dx: 0.5 * G, dy: -3.5 * G, rot: 0 }
     ],
     chests: [
-      { dx: 2 * G, dy: 3.5 * G, variant: 'chest' },
-      { dx: 3 * G, dy: 3.5 * G, variant: 'barrel' }
+      { dx: 2 * G, dy: 0, variant: 'chest' },
+      { dx: 2 * G, dy: 1 * G, variant: 'barrel' }
     ],
     torches: [
       { dx: -1.5 * G, dy: 5 * G, orientation: 'h' },

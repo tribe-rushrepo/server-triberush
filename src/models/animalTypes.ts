@@ -153,4 +153,5 @@ export interface WorldAnimalEntity {
   despawnAt?: number | null;
   storedFoodItems?: Array<{ itemId: ItemId; count: number }>;
   stealthCooldownUntil?: number;
+  nextSpeakAt?: number;
 }
