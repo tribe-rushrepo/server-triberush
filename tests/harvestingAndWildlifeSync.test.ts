@@ -176,4 +176,82 @@ describe('Phase 10: Harvesting Forgiveness, Jitter-Safe Swings, 20Hz Responsive 
     assert.strictEqual(testKillWithRoll(0, 0.55), true, 'Roll 0.55 (< 0.60) must drop Cow Leather');
     assert.strictEqual(testKillWithRoll(1, 0.65), false, 'Roll 0.65 (>= 0.60) must not drop Cow Leather');
   });
+
+  it('should not hit chasing predators from far away or sideways outside real melee reach', () => {
+    const room = new WorldRoom(20261122);
+    const runner = room.joinPlayer(makeProfile('wolf-kite-runner', 'Runner')).player!;
+    const bareStats = BARE_HANDS_DEF.combat!;
+    const swordStats = getItemDef('wooden_sword')!.combat!;
+    const wolf = room.animalService.animals.find((a) => a.kind === 'wolf')!;
+    assert.ok(wolf, 'Expected a wolf in world');
+
+    // Clear any bystander animals around runner
+    for (const other of room.animalService.animals) {
+      if (other.id !== wolf.id && Math.hypot(other.x - runner.x, other.y - runner.y) < 260) {
+        other.x += 900;
+        other.y += 900;
+      }
+    }
+
+    const now = Date.now();
+    wolf.isDead = false;
+    wolf.isHiddenByCycle = false;
+    wolf.isMoving = true;
+    wolf.aggroTargetId = runner.id;
+    wolf.lastDamagedAt = 0;
+
+    // 1. Wolf chasing 112px away: bare hands (effectiveReach 52 + 29 = 81px) MUST NOT hit!
+    wolf.x = runner.x + 112;
+    wolf.y = runner.y;
+    runner.angle = 0;
+    room.animalService.syncAnimalCell(wolf);
+    const farBareHits = room.animalService.resolveMeleeAnimalHits(
+      runner,
+      'bare_hands',
+      bareStats,
+      { onSpawnDrop: () => {}, onBroadcastProximityEvent: () => {} },
+      now
+    );
+    assert.strictEqual(farBareHits, 0, 'Bare hands must not hit a chasing wolf 112px away');
+
+    // 2. Wolf chasing 130px away: sword (effectiveReach 86 + 29 = 115px) MUST NOT hit!
+    wolf.x = runner.x + 130;
+    room.animalService.syncAnimalCell(wolf);
+    const farSwordHits = room.animalService.resolveMeleeAnimalHits(
+      runner,
+      'wooden_sword',
+      swordStats,
+      { onSpawnDrop: () => {}, onBroadcastProximityEvent: () => {} },
+      now + 500
+    );
+    assert.strictEqual(farSwordHits, 0, 'Sword must not hit a chasing wolf 130px away');
+
+    // 3. Wolf 70px directly to the side (dot = 0): MUST NOT hit outside forward cone!
+    wolf.x = runner.x;
+    wolf.y = runner.y + 70;
+    runner.angle = 0;
+    room.animalService.syncAnimalCell(wolf);
+    const sideHits = room.animalService.resolveMeleeAnimalHits(
+      runner,
+      'bare_hands',
+      bareStats,
+      { onSpawnDrop: () => {}, onBroadcastProximityEvent: () => {} },
+      now + 1000
+    );
+    assert.strictEqual(sideHits, 0, 'Bare hands must not hit a wolf 70px to the side');
+
+    // 4. Wolf 72px straight ahead: bare hands (<= 81px) MUST hit cleanly!
+    wolf.x = runner.x + 72;
+    wolf.y = runner.y;
+    runner.angle = 0;
+    room.animalService.syncAnimalCell(wolf);
+    const closeHits = room.animalService.resolveMeleeAnimalHits(
+      runner,
+      'bare_hands',
+      bareStats,
+      { onSpawnDrop: () => {}, onBroadcastProximityEvent: () => {} },
+      now + 1500
+    );
+    assert.strictEqual(closeHits, 1, 'Bare hands should connect cleanly when wolf is 72px ahead');
+  });
 });

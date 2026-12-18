@@ -7,7 +7,8 @@ import type {
   WorldAnimalEntity,
   WorldFarmlandTile,
   WorldGroundDrop,
-  WorldPlacedStructure
+  WorldPlacedStructure,
+  WorldPlacedWall
 } from '../models/types.js';
 import type { SeededWorld } from './SeededWorld.js';
 import {
@@ -26,6 +27,7 @@ import { applyLimitlessInfinityToAnimalStep } from './handlers/admin/AdminLimitl
 import { spawnInitialWildlifeEntities } from './animals/animalSpawner.js';
 import { AnimalSpatialGrid } from './animals/AnimalSpatialGrid.js';
 import { classifyArchipelagoPoint, isStrictLandGrassPoint } from './terrain/islandArchipelago.js';
+import { findOccludingWallOrClosedGate } from './handlers/building/StructureWallOcclusionHelper.js';
 
 export {
   ANIMAL_AOI_RADIUS, ANIMAL_FLEE_DURATION_MS, ANIMAL_HEADER_BYTES, ANIMAL_MAX_DUCKS,
@@ -139,13 +141,22 @@ export class AnimalService {
     callbacks: AnimalCombatCallbacks,
     now: number = Date.now(),
     leatherRollOverride?: number,
-    featherRollOverride?: number
+    featherRollOverride?: number,
+    placedWalls?: Iterable<WorldPlacedWall>,
+    placedStructures?: Iterable<WorldPlacedStructure>
   ): number {
     if (attacker.isDead || stats.combatDmg <= 0) return 0;
 
     const dirX = Math.cos(attacker.angle);
     const dirY = Math.sin(attacker.angle);
-    const nearby = this.queryNearby(attacker.x, attacker.y, stats.reach + 84);
+    const isSpear = weaponId === 'wooden_spear' || weaponId === 'stone_spear';
+    const effectiveReach =
+      weaponId === 'bare_hands'
+        ? Math.min(stats.reach, 52)
+        : isSpear
+          ? Math.min(stats.reach, 132)
+          : Math.min(stats.reach, 86);
+    const nearby = this.queryNearby(attacker.x, attacker.y, effectiveReach + 56);
     let hits = 0;
 
     for (let i = 0; i < nearby.length; i++) {
@@ -166,20 +177,25 @@ export class AnimalService {
       const dx = animal.x - attacker.x;
       const dy = animal.y - attacker.y;
       const dist = Math.hypot(dx, dy);
-      const reachForgiveness = animal.isMoving || now < animal.fleeUntil ? 26 : 16;
-      const maxReach = stats.reach + animal.radius + reachForgiveness;
+      const maxReach = effectiveReach + animal.radius;
       if (dist > maxReach) continue;
 
       const nx = dist > 0.001 ? dx / dist : dirX;
       const ny = dist > 0.001 ? dy / dist : dirY;
       const dot = nx * dirX + ny * dirY;
-      const isSpear = weaponId === 'wooden_spear' || weaponId === 'stone_spear';
       const proj = dx * dirX + dy * dirY;
       const perpDist = Math.abs(dx * -dirY + dy * dirX);
       const inSpearCorridor =
-        isSpear && proj > 0 && proj <= maxReach && perpDist <= animal.radius + 24;
-      const isPointBlank = dist <= CONFIG.PLAYER_RADIUS + animal.radius + 22;
-      if (!isPointBlank && dot < 0.05 && !inSpearCorridor) continue;
+        isSpear && proj > 0 && proj <= maxReach && perpDist <= animal.radius + 16;
+      const isPointBlank = dist <= CONFIG.PLAYER_RADIUS + animal.radius + 4;
+      if (!isPointBlank && dot < 0.3 && !inSpearCorridor) continue;
+      if (
+        placedWalls &&
+        placedStructures &&
+        findOccludingWallOrClosedGate(attacker.x, attacker.y, animal.x, animal.y, placedWalls, placedStructures)
+      ) {
+        continue;
+      }
 
       animal.lastDamagedAt = now;
       animal.hp = Math.max(0, animal.hp - stats.combatDmg);

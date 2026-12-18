@@ -349,7 +349,11 @@ export function handleSwingCore(
         }
       }
     },
-    now
+    now,
+    undefined,
+    undefined,
+    ctx.placedWalls.values(),
+    ctx.placedStructures.values()
   );
 
   // 4B. Authoritative Melee Hits against NPC Tribe Warriors & Raiders
