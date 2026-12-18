@@ -92,13 +92,13 @@ export function populateArchipelagoOuterIslands(target: OuterIslandsPopulateTarg
       y: Math.round(bb.minY + rng() * bbH)
     });
 
-    // 0. Frozen Lakes (Snow Tundras) & Crocodile / Duck Lakes (Oak Continents & Islands)
+    // 0. Frozen Lakes (Snow Tundras) & Big Crocodile / Duck Lakes (Oak Continents & Islands)
     const desiredLakes = isSnow
-      ? Math.max(6, Math.min(42, Math.round(areaM * 0.0028)))
-      : Math.max(1, Math.min(14, Math.round(areaM * 0.0012)));
+      ? Math.max(8, Math.min(150, Math.round(areaM * 0.010)))
+      : Math.max(4, Math.min(160, Math.round(areaM * 0.0105)));
     const lakeMaxRad = isSnow ? Math.min(0.84, isl.greenRatio - 0.03) : 0.78;
     let placedLakes = 0;
-    for (let attempt = 0; attempt < desiredLakes * 24 && placedLakes < desiredLakes; attempt++) {
+    for (let attempt = 0; attempt < desiredLakes * 16 && placedLakes < desiredLakes; attempt++) {
       const { x, y } = sampleIslandPt();
       if (getNormalizedIslandRadialRatio(isl, x, y) > lakeMaxRad) continue;
       const outerRadius = isSnow
@@ -170,9 +170,9 @@ export function populateArchipelagoOuterIslands(target: OuterIslandsPopulateTarg
 
     // 0.25. Oak Continent & Island Forest Ponds, Muddy Bogs & Fallen Logs
     if (!isSnow) {
-      const desiredPonds = Math.max(2, Math.min(48, Math.round(areaM * 0.0032)));
+      const desiredPonds = Math.max(6, Math.min(320, Math.round(areaM * 0.020)));
       let placedPonds = 0;
-      for (let attempt = 0; attempt < desiredPonds * 18 && placedPonds < desiredPonds; attempt++) {
+      for (let attempt = 0; attempt < desiredPonds * 12 && placedPonds < desiredPonds; attempt++) {
         const { x, y } = sampleIslandPt();
         if (getNormalizedIslandRadialRatio(isl, x, y) > 0.85) continue;
         const radius = Math.round(135 + rng() * 65);
@@ -196,9 +196,9 @@ export function populateArchipelagoOuterIslands(target: OuterIslandsPopulateTarg
         placedPonds++;
       }
 
-      const desiredMuds = Math.max(2, Math.min(48, Math.round(areaM * 0.0034)));
+      const desiredMuds = Math.max(6, Math.min(320, Math.round(areaM * 0.020)));
       let placedMuds = 0;
-      for (let attempt = 0; attempt < desiredMuds * 18 && placedMuds < desiredMuds; attempt++) {
+      for (let attempt = 0; attempt < desiredMuds * 12 && placedMuds < desiredMuds; attempt++) {
         const { x, y } = sampleIslandPt();
         if (getNormalizedIslandRadialRatio(isl, x, y) > 0.85) continue;
         const radius = Math.round(145 + rng() * 75);
@@ -237,9 +237,9 @@ export function populateArchipelagoOuterIslands(target: OuterIslandsPopulateTarg
     );
 
     if (!isSnow) {
-      const desiredLogs = Math.max(4, Math.min(96, Math.round(areaM * 0.0065)));
+      const desiredLogs = Math.max(10, Math.min(420, Math.round(areaM * 0.026)));
       let placedLogs = 0;
-      for (let attempt = 0; attempt < desiredLogs * 14 && placedLogs < desiredLogs; attempt++) {
+      for (let attempt = 0; attempt < desiredLogs * 10 && placedLogs < desiredLogs; attempt++) {
         const { x, y } = sampleIslandPt();
         if (getNormalizedIslandRadialRatio(isl, x, y) > 0.86) continue;
         if (target.overlapsWaterOrMud(x, y, 68)) continue;
@@ -265,10 +265,10 @@ export function populateArchipelagoOuterIslands(target: OuterIslandsPopulateTarg
 
     // 1. Rocks (Snowy 4..6 on Snow; BOTH Oak 0..3 & Coastal Island 4..6 on Oak continents & islands)
     const targetRocks = isSnow
-      ? Math.max(85, Math.min(2800, Math.round(areaM * 0.18)))
-      : Math.max(70, Math.min(3400, Math.round(areaM * 0.22)));
+      ? Math.max(200, Math.min(8500, Math.round(areaM * 0.50)))
+      : Math.max(210, Math.min(11500, Math.round(areaM * 0.68)));
     let placedRocks = 0;
-    for (let attempt = 0; attempt < targetRocks * 7 && placedRocks < targetRocks; attempt++) {
+    for (let attempt = 0; attempt < targetRocks * 6 && placedRocks < targetRocks; attempt++) {
       const { x, y } = sampleIslandPt();
       const ratio = getNormalizedIslandRadialRatio(isl, x, y);
       if (ratio > 0.94) continue;
@@ -323,10 +323,10 @@ export function populateArchipelagoOuterIslands(target: OuterIslandsPopulateTarg
 
     // 2. Trees (Snowy Oak 0..4 on Snow; BOTH Oak 0..4 & Coastal Island 5..9 on Oak continents & islands)
     const targetTrees = isSnow
-      ? Math.max(920, Math.min(7200, Math.round(areaM * 0.48)))
-      : Math.max(210, Math.min(8200, Math.round(areaM * 0.55)));
+      ? Math.max(1050, Math.min(18000, Math.round(areaM * 1.10)))
+      : Math.max(420, Math.min(22000, Math.round(areaM * 1.35)));
     const treeMaxRad = isSnow ? Math.min(0.86, isl.greenRatio + 0.04) : 0.935;
-    const treeAttempts = targetTrees * 8;
+    const treeAttempts = targetTrees * 6;
     let placedTrees = 0;
     for (let attempt = 0; attempt < treeAttempts && placedTrees < targetTrees; attempt++) {
       const { x, y } = sampleIslandPt();
@@ -380,10 +380,10 @@ export function populateArchipelagoOuterIslands(target: OuterIslandsPopulateTarg
 
     // 3. Bushes (Snowy Blueberry & Bare on Snow; Unified Berry Bushes 0..4 on Oak continents & islands)
     const targetBushes = isSnow
-      ? Math.max(180, Math.min(3200, Math.round(areaM * 0.22)))
-      : Math.max(100, Math.min(4400, Math.round(areaM * 0.28)));
+      ? Math.max(280, Math.min(10500, Math.round(areaM * 0.62)))
+      : Math.max(260, Math.min(13500, Math.round(areaM * 0.82)));
     let placedBushes = 0;
-    for (let attempt = 0; attempt < targetBushes * 6 && placedBushes < targetBushes; attempt++) {
+    for (let attempt = 0; attempt < targetBushes * 5 && placedBushes < targetBushes; attempt++) {
       const { x, y } = sampleIslandPt();
       const ratio = getNormalizedIslandRadialRatio(isl, x, y);
       if (ratio > (isSnow ? isl.greenRatio - 0.015 : 0.94)) continue;
@@ -421,9 +421,9 @@ export function populateArchipelagoOuterIslands(target: OuterIslandsPopulateTarg
 
     // 4. Wildflowers (Kinds 0..4 across Oak continents & islands)
     if (!isSnow) {
-      const targetFlowers = Math.max(160, Math.min(6200, Math.round(areaM * 0.42)));
+      const targetFlowers = Math.max(360, Math.min(18000, Math.round(areaM * 1.15)));
       let placedFlowers = 0;
-      for (let attempt = 0; attempt < targetFlowers * 5 && placedFlowers < targetFlowers; attempt++) {
+      for (let attempt = 0; attempt < targetFlowers * 4 && placedFlowers < targetFlowers; attempt++) {
         const { x, y } = sampleIslandPt();
         if (getNormalizedIslandRadialRatio(isl, x, y) > 0.90) continue;
         const kind = Math.floor(rng() * 5) as 0 | 1 | 2 | 3 | 4;

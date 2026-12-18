@@ -72,10 +72,18 @@ export function spawnBiomeWildlifeEntities(
 
   // 1. CROCODILES in every designated Crocodile Lake (strictly ZERO Ducks!)
   //    & PENGUINS around every Frozen Lake on Snow Biome islands!
+  let totalCrocLakes = 0;
+  let totalFrozenLakes = 0;
+  for (let i = 0; i < world.lakes.length; i++) {
+    if (world.lakes[i].lakeType === 'crocodile') totalCrocLakes++;
+    else if (world.lakes[i].lakeType === 'frozen') totalFrozenLakes++;
+  }
+  const denseCrocMode = totalCrocLakes > 60;
+  const denseFrozenMode = totalFrozenLakes > 80;
   for (let i = 0; i < world.lakes.length; i++) {
     const lake = world.lakes[i];
     if (lake.lakeType === 'crocodile') {
-      const crocCount = rng() < 0.45 ? 3 : 2;
+      const crocCount = denseCrocMode ? (rng() < 0.5 ? 2 : 1) : (rng() < 0.45 ? 3 : 2);
       for (let c = 0; c < crocCount; c++) {
         const a = (c / crocCount) * Math.PI * 2 + rng() * 0.8;
         const d = lake.outerRadius * (0.28 + rng() * 0.32);
@@ -88,7 +96,7 @@ export function spawnBiomeWildlifeEntities(
         croc.grabCooldownUntil = 0;
       }
     } else if (lake.lakeType === 'frozen') {
-      const pengCount = 4 + Math.floor(rng() * 3);
+      const pengCount = denseFrozenMode ? (rng() < 0.6 ? 2 : 3) : (4 + Math.floor(rng() * 3));
       for (let p = 0; p < pengCount; p++) {
         const a = (p / pengCount) * Math.PI * 2 + rng() * 0.6;
         const d = lake.outerRadius * (0.25 + rng() * 0.68);

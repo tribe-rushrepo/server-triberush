@@ -299,13 +299,14 @@ export function populateMainlandOuterRimTallgrass(target: TallgrassPopulateTarge
   const bb = mainIsl.bbox;
   const bbW = bb.maxX - bb.minX;
   const bbH = bb.maxY - bb.minY;
-  const targetCount = 52;
+  const targetCount = 240;
 
+  const islandExisting = target.tallgrassFields.filter((f) => f.islandId === 0);
   let nextId = target.tallgrassFields.length > 0
     ? target.tallgrassFields[target.tallgrassFields.length - 1].id + 1
     : 1;
   let placed = 0;
-  for (let attempt = 0; attempt < targetCount * 24 && placed < targetCount; attempt++) {
+  for (let attempt = 0; attempt < targetCount * 14 && placed < targetCount; attempt++) {
     const cx = Math.round(bb.minX + rng() * bbW);
     const cy = Math.round(bb.minY + rng() * bbH);
     if (cx >= innerMin && cx <= innerMax && cy >= innerMin && cy <= innerMax) continue;
@@ -320,11 +321,12 @@ export function populateMainlandOuterRimTallgrass(target: TallgrassPopulateTarge
     ) {
       continue;
     }
-    if (!isFieldValidOnIsland(field, mainIsl, maxRatio, target.tallgrassFields, target.overlapsWaterOrMud)) {
+    if (!isFieldValidOnIsland(field, mainIsl, maxRatio, islandExisting, target.overlapsWaterOrMud)) {
       continue;
     }
     nextId++;
     target.tallgrassFields.push(field);
+    islandExisting.push(field);
     target.registerTallgrassField(field);
     placed++;
   }
@@ -342,23 +344,27 @@ export function populateOuterIslandTallgrass(
   const bbW = bb.maxX - bb.minX;
   const bbH = bb.maxY - bb.minY;
   const areaM = isl.areaPxSq / 1_000_000;
-  const targetCount = Math.min(52, Math.max(4, Math.round(areaM * 0.0036 + areaScale * 0)));
+  const targetCount = isSnow
+    ? Math.min(280, Math.max(8, Math.round(areaM * 0.018 + areaScale * 0)))
+    : Math.min(320, Math.max(8, Math.round(areaM * 0.022 + areaScale * 0)));
 
+  const islandExisting: WorldTallgrassFieldNode[] = [];
   let nextId = target.tallgrassFields.length > 0
     ? target.tallgrassFields[target.tallgrassFields.length - 1].id + 1
     : 1;
   let placed = 0;
-  for (let attempt = 0; attempt < targetCount * 24 && placed < targetCount; attempt++) {
+  for (let attempt = 0; attempt < targetCount * 14 && placed < targetCount; attempt++) {
     const cx = Math.round(bb.minX + rng() * bbW);
     const cy = Math.round(bb.minY + rng() * bbH);
     if (getNormalizedIslandRadialRatio(isl, cx, cy) > maxRatio) continue;
     const sizeClass = pickSizeClass(rng());
     const field = buildOrganicTallgrassField(nextId, cx, cy, sizeClass, isl.id, isSnow, rng);
-    if (!isFieldValidOnIsland(field, isl, maxRatio, target.tallgrassFields, target.overlapsWaterOrMud)) {
+    if (!isFieldValidOnIsland(field, isl, maxRatio, islandExisting, target.overlapsWaterOrMud)) {
       continue;
     }
     nextId++;
     target.tallgrassFields.push(field);
+    islandExisting.push(field);
     target.registerTallgrassField(field);
     placed++;
   }

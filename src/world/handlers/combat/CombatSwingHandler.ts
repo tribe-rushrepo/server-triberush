@@ -235,9 +235,9 @@ export function handleSwingCore(
         bestBush.destroyedAt = now;
         ctx.pendingBushRespawns.add(bestBush);
         if (bestBush.kind === 12) {
-          // Wild Grass Bush: 80% chance to drop strictly 2 or 3 Wheat Seeds!
+          // Wild Grass Bush: 30% chance to drop strictly 1 or 2 Wheat Seeds!
           if (Math.random() < CONFIG.WILD_GRASS_SEED_DROP_CHANCE) {
-            const seedQty = Math.random() < 0.5 ? 2 : 3;
+            const seedQty = Math.random() < 0.5 ? 1 : 2;
             ctx.spawnGroundDrop('wheat_seeds', seedQty, bestBush.x, bestBush.y);
           }
         } else {

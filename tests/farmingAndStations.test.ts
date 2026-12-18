@@ -78,13 +78,41 @@ test('Phase 21 Infinity: Slows both enemy players AND wild predators (inward + t
   assert.ok(wolfMoved < 7, `Expected Wolf slowed inside Infinity, moved ${wolfMoved}`);
 });
 
-test('Wild Grass Bush: Deterministic spawn & strictly 2-3 wheat_seeds on 80% drop', () => {
-  const { ctx } = createFarmingHarness();
+test('Wild Grass Bush: Deterministic spawn & strictly 1-2 wheat_seeds on 30% drop', () => {
+  const { room, ctx, join } = createFarmingHarness();
+  assert.equal(CONFIG.WILD_GRASS_SEED_DROP_CHANCE, 0.30);
   assert.ok(ctx.world.wildGrass.count >= 20, `Expected Wild Grass Bushes in biome, found ${ctx.world.wildGrass.count}`);
   const firstGrass = ctx.world.wildGrass.getAtIndex(0);
   assert.ok(firstGrass, 'Expected materialized first wild grass bush');
   assert.equal(firstGrass.kind, WILD_GRASS_BUSH_KIND);
   assert.equal(firstGrass.spawnsFruit, false);
+
+  // Break 40 wild grass bushes and verify every wheat_seeds drop is strictly 1 or 2
+  const cutter = join({ id: 'grass-cutter', username: 'GrassCutter', elo: 1200, isAdmin: false });
+  cutter.inventory[0] = { itemId: 'stone_sword', count: 1 };
+  cutter.activeSlot = 0;
+  let checkedDrops = 0;
+  let brokenCount = 0;
+  for (let i = 0; i < 60 && brokenCount < 40; i++) {
+    const g = ctx.world.wildGrass.getAtIndex(i);
+    if (!g || g.destroyedAt !== null) continue;
+    cutter.x = g.x - 12;
+    cutter.y = g.y;
+    const before = new Set(ctx.groundDrops.keys());
+    for (let s = 0; s < 4 && g.destroyedAt === null; s++) {
+      cutter.lastSwingAt = 0;
+      room.handleSwing(cutter.id, 0);
+    }
+    if (g.destroyedAt !== null) brokenCount++;
+    for (const [did, drop] of ctx.groundDrops.entries()) {
+      if (!before.has(did) && drop.itemId === 'wheat_seeds') {
+        assert.ok(drop.count === 1 || drop.count === 2, `Expected 1 or 2 wheat_seeds, got ${drop.count}`);
+        checkedDrops++;
+      }
+    }
+  }
+  assert.ok(brokenCount >= 30, `Expected >= 30 wild grass bushes broken, got ${brokenCount}`);
+  assert.ok(checkedDrops >= 1, `Expected at least 1 wheat_seeds drop across ${brokenCount} wild grass cuts`);
 });
 
 test('Phase 21 Farming: Reach limits, bidirectional no-soil-on-structures, Pickaxe-only break, Bucket & 5m growth', () => {

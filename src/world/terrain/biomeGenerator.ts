@@ -410,6 +410,7 @@ export function populateOakBiome(target: BiomeGeneratorTarget): void {
     populateMainlandOuterRim({
       seed: target.seed,
       size: target.size,
+      lakes: target.lakes,
       ponds: target.ponds,
       mudPatches: target.mudPatches,
       tallgrassFields: target.tallgrassFields,
@@ -498,7 +499,7 @@ export function populateOakBiome(target: BiomeGeneratorTarget): void {
 
   const mainGrassMaxRatio = mainIsl.greenRatio - 0.015;
   const targetMainWildGrass = isArchipelago
-    ? Math.min(12000, Math.round((mainIsl.areaPxSq / 1_000_000) * 1.1))
+    ? Math.min(22000, Math.round((mainIsl.areaPxSq / 1_000_000) * 1.85))
     : Math.round(420 * scaleFactor);
   const mbb = mainIsl.bbox;
   const mbbW = mbb.maxX - mbb.minX;
@@ -530,7 +531,7 @@ export function populateOakBiome(target: BiomeGeneratorTarget): void {
     for (let islIdx = 1; islIdx < ARCHIPELAGO_ISLANDS.length; islIdx++) {
       const isl = ARCHIPELAGO_ISLANDS[islIdx];
       const islMaxRatio = isl.greenRatio - 0.015;
-      const targetIslGrass = Math.min(9500, Math.max(950, Math.round((isl.areaPxSq / 1_000_000) * 0.65)));
+      const targetIslGrass = Math.min(24000, Math.max(1200, Math.round((isl.areaPxSq / 1_000_000) * 1.55)));
       const isSnowIsl = isl.biome === 'snow';
       const bb = isl.bbox;
       const bbW = bb.maxX - bb.minX;

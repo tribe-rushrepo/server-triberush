@@ -429,8 +429,13 @@ describe('2. Server-Authoritative Survival Loop: 32 Max Stack, Stone & Coal Mini
     hunter.inventory[0] = { itemId: 'wooden_sword', count: 1 };
     hunter.activeSlot = 0;
 
-    // Place a Cow right in front of hunter, sync spatial grid, and strike it
+    // Place a Cow right in front of hunter (clearing any bystander animal near TEST_C), sync spatial grid, and strike it
     const cow = byKind.cow[0];
+    for (const a of room.animalService.animals) {
+      if (a.id !== cow.id && Math.hypot(a.x - hunter.x, a.y - hunter.y) < 160) {
+        a.x += 400;
+      }
+    }
     cow.x = hunter.x + 48;
     cow.y = hunter.y;
     cow.wanderTargetX = cow.x;

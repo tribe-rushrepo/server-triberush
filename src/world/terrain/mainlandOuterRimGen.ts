@@ -5,6 +5,7 @@ import type {
   WorldBushNode,
   WorldFallenLogNode,
   WorldFlowerNode,
+  WorldLakeNode,
   WorldMudNode,
   WorldPondNode,
   WorldRockNode,
@@ -18,6 +19,7 @@ import {
 } from './islandArchipelago.js';
 import { populateMainlandOuterRimTallgrass } from './tallgrassFieldGen.js';
 import {
+  BAKED_LAKE_POLYGONS,
   BAKED_POND_POLYGONS,
   createSeededRng,
   type SolidCollider,
@@ -27,6 +29,7 @@ import {
 export interface MainlandOuterRimTarget {
   readonly seed: number;
   readonly size: number;
+  readonly lakes: WorldLakeNode[];
   readonly ponds: WorldPondNode[];
   readonly mudPatches: WorldMudNode[];
   readonly tallgrassFields: WorldTallgrassFieldNode[];
@@ -82,6 +85,7 @@ export function populateMainlandOuterRim(target: MainlandOuterRimTarget): void {
     return { x, y, ratio };
   };
 
+  let nextLakeId = target.lakes.length > 0 ? target.lakes[target.lakes.length - 1].id + 1 : 1;
   let nextPondId = target.ponds.length > 0 ? target.ponds[target.ponds.length - 1].id + 1 : 1;
   let nextMudId = target.mudPatches.length > 0 ? target.mudPatches[target.mudPatches.length - 1].id + 1 : 1;
   let nextLogId = target.fallenLogs.length > 0 ? target.fallenLogs[target.fallenLogs.length - 1].id + 1 : 1;
@@ -90,10 +94,59 @@ export function populateMainlandOuterRim(target: MainlandOuterRimTarget): void {
   let nextBushId = target.bushes.length > 0 ? target.bushes[target.bushes.length - 1].id + 1 : 1;
   let nextFlowerId = target.flowers.length > 0 ? target.flowers[target.flowers.length - 1].id + 1 : 1;
 
+  // 0. Big Lakes & Crocodile Lakes across Colossal Hearthland outer continent
+  const targetLakes = 110;
+  let placedLakes = 0;
+  for (let attempt = 0; attempt < targetLakes * 16 && placedLakes < targetLakes; attempt++) {
+    const pt = sampleRimPt(0.80);
+    if (!pt) continue;
+    const outerRadius = Math.round(520 + rng() * 210);
+    const innerRadius = Math.round(outerRadius * 0.58);
+    if (target.overlapsWaterOrMud(pt.x, pt.y, outerRadius + 340)) continue;
+    const rotation = Number((rng() * Math.PI * 2).toFixed(3));
+    const variant = Math.floor(rng() * 3) as 0 | 1 | 2;
+    const lakeType: 'duck' | 'crocodile' = placedLakes % 2 === 0 ? 'crocodile' : 'duck';
+    const lake: WorldLakeNode = {
+      id: nextLakeId++,
+      x: pt.x,
+      y: pt.y,
+      outerRadius,
+      innerRadius,
+      rotation,
+      variant,
+      lakeType
+    };
+    target.lakes.push(lake);
+    const lakeWorldRx = outerRadius * ((276 * 2.32) / 640);
+    const lakeWorldRy = outerRadius * ((248 * 2.32) / 640);
+    const lakePoly = BAKED_LAKE_POLYGONS[variant];
+    target.addSpeedZone({
+      x: pt.x,
+      y: pt.y,
+      radius: Math.ceil(lakeWorldRx * 1.04),
+      rx: lakeWorldRx,
+      ry: lakeWorldRy,
+      rotation,
+      contour: lakePoly,
+      multiplier: 0.65
+    });
+    target.addSpeedZone({
+      x: pt.x,
+      y: pt.y,
+      radius: Math.ceil(lakeWorldRx * 0.56),
+      rx: lakeWorldRx * 0.52,
+      ry: lakeWorldRy * 0.52,
+      rotation,
+      contour: lakePoly,
+      multiplier: 0.5
+    });
+    placedLakes++;
+  }
+
   // 1. Forest Ponds (scaled for Colossal Hearthland outer continent)
-  const targetPonds = 42;
+  const targetPonds = 220;
   let placedPonds = 0;
-  for (let attempt = 0; attempt < targetPonds * 24 && placedPonds < targetPonds; attempt++) {
+  for (let attempt = 0; attempt < targetPonds * 12 && placedPonds < targetPonds; attempt++) {
     const pt = sampleRimPt(0.85);
     if (!pt) continue;
     const radius = Math.round(135 + rng() * 65);
@@ -118,9 +171,9 @@ export function populateMainlandOuterRim(target: MainlandOuterRimTarget): void {
   }
 
   // 2. Muddy Bog Patches
-  const targetMuds = 48;
+  const targetMuds = 220;
   let placedMuds = 0;
-  for (let attempt = 0; attempt < targetMuds * 24 && placedMuds < targetMuds; attempt++) {
+  for (let attempt = 0; attempt < targetMuds * 12 && placedMuds < targetMuds; attempt++) {
     const pt = sampleRimPt(0.85);
     if (!pt) continue;
     const radius = Math.round(145 + rng() * 75);
@@ -154,9 +207,9 @@ export function populateMainlandOuterRim(target: MainlandOuterRimTarget): void {
   });
 
   // 3. Mossy Fallen Logs
-  const targetLogs = 96;
+  const targetLogs = 320;
   let placedLogs = 0;
-  for (let attempt = 0; attempt < targetLogs * 20 && placedLogs < targetLogs; attempt++) {
+  for (let attempt = 0; attempt < targetLogs * 10 && placedLogs < targetLogs; attempt++) {
     const pt = sampleRimPt(0.86);
     if (!pt) continue;
     if (target.overlapsWaterOrMud(pt.x, pt.y, 68)) continue;
@@ -180,9 +233,9 @@ export function populateMainlandOuterRim(target: MainlandOuterRimTarget): void {
   }
 
   // 4. Mainland Rim Trees (Dense Oak/Beech/Birch/Pine inland + Coastal Palms & Island Trees on rim & groves)
-  const targetTrees = 6400;
+  const targetTrees = 16200;
   let placedTrees = 0;
-  for (let attempt = 0; attempt < targetTrees * 8 && placedTrees < targetTrees; attempt++) {
+  for (let attempt = 0; attempt < targetTrees * 6 && placedTrees < targetTrees; attempt++) {
     const pt = sampleRimPt(0.945);
     if (!pt) continue;
     if (target.overlapsWaterOrMud(pt.x, pt.y, 46)) continue;
@@ -231,9 +284,9 @@ export function populateMainlandOuterRim(target: MainlandOuterRimTarget): void {
   }
 
   // 5. Sculpted Oak & Island Stone/Coal Rocks (S, M, L, XL)
-  const targetRocks = 2400;
+  const targetRocks = 8200;
   let placedRocks = 0;
-  for (let attempt = 0; attempt < targetRocks * 8 && placedRocks < targetRocks; attempt++) {
+  for (let attempt = 0; attempt < targetRocks * 6 && placedRocks < targetRocks; attempt++) {
     const pt = sampleRimPt(0.94);
     if (!pt) continue;
     const rockRoll = rng();
@@ -275,9 +328,9 @@ export function populateMainlandOuterRim(target: MainlandOuterRimTarget): void {
   }
 
   // 6. Fruit & Berry Bushes (Kinds 0..4)
-  const targetBushes = 3200;
+  const targetBushes = 9800;
   let placedBushes = 0;
-  for (let attempt = 0; attempt < targetBushes * 6 && placedBushes < targetBushes; attempt++) {
+  for (let attempt = 0; attempt < targetBushes * 5 && placedBushes < targetBushes; attempt++) {
     const pt = sampleRimPt(0.9);
     if (!pt) continue;
     const kind = Math.floor(rng() * 5) as BushKind;
@@ -310,9 +363,9 @@ export function populateMainlandOuterRim(target: MainlandOuterRimTarget): void {
   }
 
   // 7. Wildflowers (Kinds 0..4)
-  const targetFlowers = 4800;
+  const targetFlowers = 13800;
   let placedFlowers = 0;
-  for (let attempt = 0; attempt < targetFlowers * 5 && placedFlowers < targetFlowers; attempt++) {
+  for (let attempt = 0; attempt < targetFlowers * 4 && placedFlowers < targetFlowers; attempt++) {
     const pt = sampleRimPt(0.9);
     if (!pt) continue;
     const kind = Math.floor(rng() * 5) as 0 | 1 | 2 | 3 | 4;

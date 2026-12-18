@@ -129,9 +129,9 @@ export function populateWorldMushrooms(target: MushroomGenTarget): void {
     const mbbH = mbb.maxY - mbb.minY;
     const innerMin = MAINLAND_LEGACY_OFFSET + 280;
     const innerMax = MAINLAND_LEGACY_OFFSET + 25600 - 280;
-    const targetRim = 900;
+    const targetRim = 2100;
     let placedRim = 0;
-    for (let attempt = 0; attempt < targetRim * 6 && placedRim < targetRim; attempt++) {
+    for (let attempt = 0; attempt < targetRim * 5 && placedRim < targetRim; attempt++) {
       const x = Math.round(mbb.minX + rng() * mbbW);
       const y = Math.round(mbb.minY + rng() * mbbH);
       if (x >= innerMin && x <= innerMax && y >= innerMin && y <= innerMax) continue;
@@ -151,13 +151,13 @@ export function populateWorldMushrooms(target: MushroomGenTarget): void {
     for (let islIdx = 1; islIdx < ARCHIPELAGO_ISLANDS.length; islIdx++) {
       const isl = ARCHIPELAGO_ISLANDS[islIdx];
       const areaM = isl.areaPxSq / 1_000_000;
-      const targetIsl = Math.max(40, Math.min(1100, Math.round(areaM * 0.075)));
+      const targetIsl = Math.max(80, Math.min(2800, Math.round(areaM * 0.18)));
       const islMaxRatio = isl.greenRatio - 0.02;
       const bb = isl.bbox;
       const bbW = bb.maxX - bb.minX;
       const bbH = bb.maxY - bb.minY;
       let placedIsl = 0;
-      for (let attempt = 0; attempt < targetIsl * 6 && placedIsl < targetIsl; attempt++) {
+      for (let attempt = 0; attempt < targetIsl * 5 && placedIsl < targetIsl; attempt++) {
         const x = Math.round(bb.minX + rng() * bbW);
         const y = Math.round(bb.minY + rng() * bbH);
         if (getNormalizedIslandRadialRatio(isl, x, y) > islMaxRatio) continue;

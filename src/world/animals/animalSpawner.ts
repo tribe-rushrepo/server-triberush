@@ -34,11 +34,15 @@ export function spawnInitialWildlifeEntities(
   const rng = createSeededRng((world.seed ^ 0x517cc1b7) >>> 0);
   const pad = 260;
 
-  // 1. MUDLAND PIGS: 50% spawn rate per Muddy Bog Patch, roaming in herds of 2-3 pigs (strictly on land grass)
+  // 1. MUDLAND PIGS: Spawn rate per Muddy Bog Patch (scaled cleanly for dense continent mud networks)
+  const effectivePigRate =
+    world.mudPatches.length > 180
+      ? Math.max(0.14, (PIG_SPAWN_RATE * 140) / world.mudPatches.length)
+      : PIG_SPAWN_RATE;
   for (let i = 0; i < world.mudPatches.length; i++) {
     const mud = world.mudPatches[i];
     if (!isStrictLandGrassPoint(mud.x, mud.y, world.size, 0.015)) continue;
-    if (rng() >= PIG_SPAWN_RATE) continue;
+    if (rng() >= effectivePigRate) continue;
 
     const herdSize = rng() < 0.5 ? 2 : 3;
     for (let h = 0; h < herdSize; h++) {
@@ -91,9 +95,13 @@ export function spawnInitialWildlifeEntities(
   ];
 
   let totalDucks = 0;
+  const effectiveDuckRate =
+    waterBodies.length > 220
+      ? Math.max(0.16, (DUCK_SPAWN_RATE * 180) / waterBodies.length)
+      : DUCK_SPAWN_RATE;
   for (let i = 0; i < waterBodies.length; i++) {
     const wb = waterBodies[i];
-    if (rng() >= DUCK_SPAWN_RATE) continue;
+    if (rng() >= effectiveDuckRate) continue;
 
     const waterMaxCap = rng() < 0.5 ? 5 : ANIMAL_MAX_DUCKS;
     const flockSize =
