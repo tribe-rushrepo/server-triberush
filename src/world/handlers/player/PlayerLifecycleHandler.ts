@@ -584,6 +584,7 @@ export function stepPlayersAndWorldCore(
   if (serverTick % 20 === 0) {
     stepResourceRegrowthAndDrops(ctx, now);
     stepDormantTotemsAndCollapseZonesCore(ctx, now);
+    ctx.undergroundService.stepRockRespawns(ctx, now);
   }
 
   ctx.spatialGrid.clear();
@@ -594,7 +595,8 @@ export function stepPlayersAndWorldCore(
   const envCb = helpers.envDamageCallbacks;
 
   for (const p of ctx.playersById.values()) {
-    activePlayersScratch.push(p);
+    const isSurface = !p.worldLayer || p.worldLayer === 'surface';
+    if (isSurface) activePlayersScratch.push(p);
 
     if (p.isDead) {
       const surv = ctx.survivalService.stepPlayerSurvival(p, dt, now, shelterFn);
@@ -636,8 +638,9 @@ export function stepPlayersAndWorldCore(
       ctx.combatService.applyEnvironmentalDamage(stepRes.damageEvent.player, stepRes.damageEvent.damage, stepRes.damageEvent.cause, envCb);
     } else if (stepRes.vitalsChanged && serverTick % 8 === 0) { ctx.syncPlayerVitals(p); }
 
-    // Spiny Sea Urchin beach contact hazard (blocked cleanly by Infinity!)
+    // Spiny Sea Urchin beach contact hazard (surface only, blocked cleanly by Infinity!)
     if (
+      isSurface &&
       !isPlayerProtectedByInfinity(p) &&
       now >= p.spawnProtectedUntil &&
       now - (p.lastUrchinPrickAt || 0) >= CONFIG.URCHIN_PRICK_COOLDOWN_MS

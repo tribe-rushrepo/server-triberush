@@ -12,8 +12,11 @@ import type {
   ItemId,
   WorldBushNode,
   WorldGroundDrop,
+  WorldLayerKind,
   WorldPlacedChest
 } from '../../../models/types.js';
+import { getPlayerWorldLayer, isDropOnPlayerLayer } from '../../underground/UndergroundService.js';
+import { handleUndergroundPortalCore } from '../underground/UndergroundPortalHandler.js';
 import { getWatchtowerLadderPoints } from '../../terrain/islandArchipelago.js';
 import { MUSHROOM_KIND_TO_ITEM } from '../../terrain/mushroomWorldGen.js';
 import { BUSH_FRUIT_ITEMS, type WorldRoomContext } from '../roomContext.js';
@@ -90,7 +93,8 @@ export function deductPlayerItemCore(
 
 export function spawnGroundDropCore(
   ctx: WorldRoomContext, itemId: ItemId, count: number, originX: number, originY: number,
-  targetX?: number, targetY?: number, droppedByPlayer = false, durability?: number
+  targetX?: number, targetY?: number, droppedByPlayer = false, durability?: number,
+  worldLayer: WorldLayerKind = 'surface', worldLayerInstanceId: number = 0
 ): WorldGroundDrop {
   const angle = Math.random() * Math.PI * 2;
   const dist = 28 + Math.random() * 44;
@@ -104,10 +108,19 @@ export function spawnGroundDropCore(
     Math.min(ctx.world.size - pad, Math.round(targetY ?? originY + Math.sin(angle) * dist))
   );
 
+  const instId = worldLayer === 'mineshaft' ? worldLayerInstanceId : 0;
+  const emitDropEv = (payload: Record<string, unknown>) =>
+    worldLayer === 'surface'
+      ? ctx.emitRosterEvent(payload)
+      : ctx.undergroundService.broadcastToLayer(ctx, worldLayer, instId, payload);
+
   const maxStack = getMaxStack(itemId);
   if (maxStack > 1) {
     const mergeR = CONFIG.GROUND_DROP_MERGE_RADIUS;
     for (const existing of ctx.groundDrops.values()) {
+      const el = existing.worldLayer || 'surface';
+      const ei = el === 'mineshaft' ? (existing.worldLayerInstanceId || 0) : 0;
+      if (el !== worldLayer || ei !== instId) continue;
       if (existing.itemId !== itemId || existing.count >= maxStack) continue;
       const dx = existing.x - x;
       const dy = existing.y - y;
@@ -115,7 +128,7 @@ export function spawnGroundDropCore(
         existing.count += count;
         existing.spawnedAt = Date.now();
         if (droppedByPlayer) existing.droppedByPlayer = true;
-        ctx.emitRosterEvent({ type: 'DROP_UPDATED', drop: existing });
+        emitDropEv({ type: 'DROP_UPDATED', drop: existing });
         return existing;
       }
     }
@@ -137,10 +150,11 @@ export function spawnGroundDropCore(
   const drop: WorldGroundDrop = {
     id: ctx.nextDropId(), itemId, count, x, y, originX: Math.round(originX), originY: Math.round(originY),
     spawnedAt: Date.now(), ...(droppedByPlayer ? { droppedByPlayer: true } : {}),
-    ...(dropDur !== undefined ? { durability: dropDur } : {})
+    ...(dropDur !== undefined ? { durability: dropDur } : {}),
+    ...(worldLayer !== 'surface' ? { worldLayer, worldLayerInstanceId: instId } : {})
   };
   ctx.groundDrops.set(drop.id, drop);
-  ctx.emitRosterEvent({ type: 'DROP_SPAWNED', drop });
+  emitDropEv({ type: 'DROP_SPAWNED', drop });
   return drop;
 }
 
@@ -173,12 +187,13 @@ export function handlePickupOrHarvestCore(
   }
 
   const now = Date.now();
+  const isUnderground = player.worldLayer === 'cave' || player.worldLayer === 'mineshaft';
   let pickedCount = 0;
   let harvestedBushId: number | undefined;
 
   let nearestBush: WorldBushNode | null = null;
   let bestBushDist = CONFIG.BUSH_HARVEST_RADIUS;
-  const localBushes = ctx.world.queryNearbyBushes(player.x, player.y);
+  const localBushes = isUnderground ? [] : ctx.world.queryNearbyBushes(player.x, player.y);
   for (let i = 0; i < localBushes.length; i++) {
     const b = localBushes[i];
     if (b.destroyedAt !== null || !b.hasFruit) continue;
@@ -214,8 +229,8 @@ export function handlePickupOrHarvestCore(
     });
   }
 
-  // Forage nearest wild Mushroom (Red, Brown, Shiitake, or hidden Lion's Mane under trees!)
-  const localMushrooms = ctx.world.queryNearbyMushrooms(player.x, player.y);
+  // Forage nearest wild Mushroom (surface only)
+  const localMushrooms = isUnderground ? [] : ctx.world.queryNearbyMushrooms(player.x, player.y);
   let nearestMushroom = null as (typeof localMushrooms)[number] | null;
   let bestMushDist = CONFIG.MUSHROOM_PICKUP_RADIUS;
   for (let i = 0; i < localMushrooms.length; i++) {
@@ -246,6 +261,7 @@ export function handlePickupOrHarvestCore(
   }
 
   for (const drop of ctx.groundDrops.values()) {
+    if (!isDropOnPlayerLayer(drop, player)) continue;
     const dist = Math.hypot(drop.x - player.x, drop.y - player.y);
     if (dist > CONFIG.PICKUP_RADIUS) continue;
 
@@ -280,6 +296,11 @@ export function handlePickupOrHarvestCore(
   if (pickedCount > 0 || harvestedBushId !== undefined) {
     ctx.syncPlayerInventory(player);
     return { ok: true, pickedCount, harvestedBushId };
+  }
+  if (isUnderground) {
+    const act = player.worldLayer === 'cave' ? 'exit_cave' : 'exit_mineshaft';
+    const exRes = handleUndergroundPortalCore(ctx, playerId, act, undefined, now);
+    return { ok: exRes.ok, pickedCount: 0 };
   }
 
   const boatBoard = ctx.pirateBoatService.tryNearestFKeyBoatInteraction({
@@ -325,7 +346,28 @@ export function handlePickupOrHarvestCore(
     }
   }
 
+  if (handleUndergroundPortalCore(ctx, playerId, 'enter_cave', undefined, now).ok) return { ok: true, pickedCount: 0 };
+  if (handleUndergroundPortalCore(ctx, playerId, 'enter_mineshaft', undefined, now).ok) return { ok: true, pickedCount: 0 };
   return { ok: false, pickedCount: 0 };
+}
+
+function resolveAccessibleChestForPlayer(
+  ctx: WorldRoomContext,
+  player: ActiveWorldPlayer,
+  chestId: number
+): { ok: true; chest?: WorldPlacedChest; slots: Array<InventorySlotItem | null> } | { ok: false; error: string } {
+  const chest = ctx.placedChests.get(chestId);
+  if (chest) {
+    if (Math.hypot(chest.x - player.x, chest.y - player.y) > CONFIG.CHEST_INTERACT_RADIUS) {
+      return { ok: false, error: 'Too far from chest.' };
+    }
+    const access = ctx.tribeManager.canAccessChest(player, chest, ctx.playersById);
+    if (!access.allowed) return { ok: false, error: access.reason || `Locked by [${access.lockedTag || 'TRIBE'}] Tribe.` };
+    return { ok: true, chest, slots: chest.slots };
+  }
+  const mChest = ctx.undergroundService.findAccessibleMineshaftChest(player, chestId, ctx.getDayCycleSnapshot().dayNumber);
+  if (!mChest) return { ok: false, error: 'Chest no longer exists.' };
+  return { ok: true, slots: mChest.slots };
 }
 
 export function handleDropHeldItemCore(
@@ -344,24 +386,16 @@ export function handleDropHeldItemCore(
   let slotArr: Array<InventorySlotItem | null>;
   let targetSlot: number;
   let chest: WorldPlacedChest | undefined;
+  let mineshaftChestSlots: Array<InventorySlotItem | null> | null = null;
 
   if (source === 'chest') {
-    if (typeof chestId !== 'number' || typeof explicitSlot !== 'number') {
-      return { ok: false };
-    }
-    chest = ctx.placedChests.get(chestId);
-    if (!chest) return { ok: false };
-    if (Math.hypot(chest.x - player.x, chest.y - player.y) > CONFIG.CHEST_INTERACT_RADIUS) {
-      return { ok: false };
-    }
-    const access = ctx.tribeManager.canAccessChest(player, chest, ctx.playersById);
-    if (!access.allowed) {
-      return { ok: false, error: access.reason || `Locked by [${access.lockedTag || 'TRIBE'}] Tribe.` };
-    }
-    if (explicitSlot < 0 || explicitSlot >= CONFIG.CHEST_SLOTS) {
-      return { ok: false };
-    }
-    slotArr = chest.slots;
+    if (typeof chestId !== 'number' || typeof explicitSlot !== 'number') return { ok: false };
+    const resolved = resolveAccessibleChestForPlayer(ctx, player, chestId);
+    if (!resolved.ok) return { ok: false, error: resolved.error };
+    chest = resolved.chest;
+    mineshaftChestSlots = resolved.chest ? null : resolved.slots;
+    slotArr = resolved.slots;
+    if (explicitSlot < 0 || explicitSlot >= CONFIG.CHEST_SLOTS) return { ok: false };
     targetSlot = explicitSlot;
   } else {
     targetSlot = typeof explicitSlot === 'number' ? explicitSlot : player.activeSlot;
@@ -399,22 +433,17 @@ export function handleDropHeldItemCore(
     slotArr[targetSlot] = null;
   }
 
+  const { layer: dropLayer, instanceId: dropInst } = getPlayerWorldLayer(player);
   const targetX = player.x + Math.cos(player.angle) * 56;
   const targetY = player.y + Math.sin(player.angle) * 56;
-  const drop = ctx.spawnGroundDrop(itemId, dropCount, player.x, player.y, targetX, targetY, true, droppedDurability);
+  const drop = ctx.spawnGroundDrop(itemId, dropCount, player.x, player.y, targetX, targetY, true, droppedDurability, dropLayer, dropInst);
 
   if (chest) {
-    const chestTotem =
-      ctx.totemService.findTotemForTribe(chest.ownerTribeId, ctx.placedTotems.values()) ||
-      ctx.totemService.findTotemForOwner(chest.ownerId, ctx.placedTotems.values());
-    ctx.syncStandingBaseAutosave(
-      chestTotem?.tribeId || chestTotem?.ownerId || chest.ownerTribeId || chest.ownerId
-    );
-    ctx.emitPlayerEvent(player.id, {
-      type: 'CHEST_STATE',
-      chestId: chest.id,
-      slots: chest.slots
-    });
+    const chestTotem = ctx.totemService.findTotemForTribe(chest.ownerTribeId, ctx.placedTotems.values()) || ctx.totemService.findTotemForOwner(chest.ownerId, ctx.placedTotems.values());
+    ctx.syncStandingBaseAutosave(chestTotem?.tribeId || chestTotem?.ownerId || chest.ownerTribeId || chest.ownerId);
+    ctx.emitPlayerEvent(player.id, { type: 'CHEST_STATE', chestId: chest.id, slots: chest.slots });
+  } else if (mineshaftChestSlots && typeof chestId === 'number') {
+    ctx.emitPlayerEvent(player.id, { type: 'CHEST_STATE', chestId, slots: mineshaftChestSlots });
   } else {
     player.urgentInventorySaveAt = Date.now() + 1500;
     ctx.syncPlayerInventory(player);
@@ -453,29 +482,22 @@ export function handleMoveSlotCore(
   }
 
   let chest: WorldPlacedChest | undefined;
+  let chestSlotsRef: Array<InventorySlotItem | null> | null = null;
   if (fromSource === 'chest' || toSource === 'chest') {
     if (typeof chestId !== 'number') return { ok: false, error: 'Missing chestId.' };
-    chest = ctx.placedChests.get(chestId);
-    if (!chest) return { ok: false, error: 'Chest no longer exists.' };
-    if (Math.hypot(chest.x - player.x, chest.y - player.y) > CONFIG.CHEST_INTERACT_RADIUS) {
-      return { ok: false, error: 'Too far from chest.' };
-    }
-    const access = ctx.tribeManager.canAccessChest(player, chest, ctx.playersById);
-    if (!access.allowed) {
-      return { ok: false, error: access.reason || `Locked by [${access.lockedTag || 'TRIBE'}] Tribe.` };
-    }
-    if (
-      (fromSource === 'chest' && (fromSlot < 0 || fromSlot >= CONFIG.CHEST_SLOTS)) ||
-      (toSource === 'chest' && (toSlot < 0 || toSlot >= CONFIG.CHEST_SLOTS))
-    ) {
+    const resolved = resolveAccessibleChestForPlayer(ctx, player, chestId);
+    if (!resolved.ok) return { ok: false, error: resolved.error };
+    chest = resolved.chest;
+    chestSlotsRef = resolved.slots;
+    if ((fromSource === 'chest' && (fromSlot < 0 || fromSlot >= CONFIG.CHEST_SLOTS)) || (toSource === 'chest' && (toSlot < 0 || toSlot >= CONFIG.CHEST_SLOTS))) {
       return { ok: false, error: 'Invalid chest slot.' };
     }
   }
 
   if (fromSource === toSource && fromSlot === toSlot) return { ok: true };
 
-  const srcArr = fromSource === 'inventory' ? player.inventory : chest!.slots;
-  const dstArr = toSource === 'inventory' ? player.inventory : chest!.slots;
+  const srcArr = fromSource === 'inventory' ? player.inventory : chestSlotsRef!;
+  const dstArr = toSource === 'inventory' ? player.inventory : chestSlotsRef!;
   const srcItem = srcArr[fromSlot];
   if (!srcItem) return { ok: false, error: 'Source slot is empty.' };
   if (isBlueprintOnlyPlaceable(getItemDef(srcItem.itemId))) {
@@ -518,12 +540,8 @@ export function handleMoveSlotCore(
     );
   }
   ctx.syncPlayerInventory(player);
-  if (chest) {
-    ctx.emitPlayerEvent(player.id, {
-      type: 'CHEST_STATE',
-      chestId: chest.id,
-      slots: chest.slots
-    });
+  if (chestSlotsRef && typeof chestId === 'number') {
+    ctx.emitPlayerEvent(player.id, { type: 'CHEST_STATE', chestId, slots: chestSlotsRef });
   }
   return { ok: true };
 }
@@ -633,27 +651,10 @@ export function handleOpenChestCore(
 ): { ok: boolean; chest?: WorldPlacedChest; error?: string } {
   const player = ctx.playersById.get(playerId);
   if (!player || player.isDead) return { ok: false, error: 'Player not available.' };
-
-  const chest = ctx.placedChests.get(chestId);
-  if (!chest) return { ok: false, error: 'Chest not found.' };
-  if (Math.hypot(chest.x - player.x, chest.y - player.y) > CONFIG.CHEST_INTERACT_RADIUS) {
-    return { ok: false, error: 'Walk closer to open chest.' };
-  }
-
-  const access = ctx.tribeManager.canAccessChest(player, chest, ctx.playersById);
-  if (!access.allowed) {
-    return {
-      ok: false,
-      error: access.reason || `Locked by [${access.lockedTag || 'TRIBE'}] Tribe.`
-    };
-  }
-
-  ctx.emitPlayerEvent(player.id, {
-    type: 'CHEST_STATE',
-    chestId: chest.id,
-    slots: chest.slots
-  });
-  return { ok: true, chest };
+  const resolved = resolveAccessibleChestForPlayer(ctx, player, chestId);
+  if (!resolved.ok) return { ok: false, error: resolved.error };
+  ctx.emitPlayerEvent(player.id, { type: 'CHEST_STATE', chestId, slots: resolved.slots });
+  return { ok: true, chest: resolved.chest };
 }
 
 export function handleSetChestSignCore(
@@ -665,7 +666,12 @@ export function handleSetChestSignCore(
   const player = ctx.playersById.get(playerId);
   if (!player || player.isDead) return { ok: false, error: 'Player not available.' };
   const chest = ctx.placedChests.get(chestId);
-  if (!chest) return { ok: false, error: 'Chest not found.' };
+  if (!chest) {
+    const mChest = ctx.undergroundService.findAccessibleMineshaftChest(player, chestId, ctx.getDayCycleSnapshot().dayNumber);
+    if (!mChest) return { ok: false, error: 'Chest not found.' };
+    ctx.emitPlayerEvent(player.id, { type: 'CHEST_STATE', chestId: mChest.id, slots: mChest.slots });
+    return { ok: true };
+  }
   if (Math.hypot(chest.x - player.x, chest.y - player.y) > CONFIG.CHEST_INTERACT_RADIUS) {
     return { ok: false, error: 'Walk closer to label this chest.' };
   }

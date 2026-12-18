@@ -14,6 +14,8 @@ import { PirateBoatService } from './PirateBoatService.js';
 import { ProjectileService } from './ProjectileService.js';
 import { SeashellService } from './SeashellService.js';
 import { NpcTribeService } from './npcs/NpcTribeService.js';
+import { UndergroundService } from './underground/UndergroundService.js';
+import { handleUndergroundPortalCore, type UndergroundPortalAction } from './handlers/underground/UndergroundPortalHandler.js';
 import { clearBowStateForPlayer, handleBowActionCore } from './handlers/combat/BowAndQuiverHandler.js';
 import { handleEquipCosmeticCore, handleUnequipCosmeticCore } from './handlers/player/CosmeticSlotHandler.js';
 import { SeededWorld } from './SeededWorld.js';
@@ -82,6 +84,7 @@ export class WorldRoom {
   public readonly totemService: TotemService; public readonly blueprintService: BlueprintService;
   public readonly pirateBoatService: PirateBoatService; public readonly seashellService: SeashellService;
   public readonly projectileService: ProjectileService; public readonly npcTribeService: NpcTribeService;
+  public readonly undergroundService: UndergroundService;
 
   private readonly spatialGrid: SpatialGrid;
   private readonly playersById: Map<string, ActiveWorldPlayer> = new Map();
@@ -144,7 +147,7 @@ export class WorldRoom {
     this.animalService = new AnimalService(this.world); this.totemService = new TotemService();
     this.blueprintService = new BlueprintService(blueprintStoragePath); this.pirateBoatService = new PirateBoatService();
     this.seashellService = new SeashellService(this.world); this.projectileService = new ProjectileService();
-    this.npcTribeService = new NpcTribeService();
+    this.npcTribeService = new NpcTribeService(); this.undergroundService = new UndergroundService(seed, CONFIG.WORLD_SIZE);
     this.blueprintService.onMarkTribeVaultDirty = () => this.onMarkWorldDirty?.();
 
     this.ctx = {
@@ -161,6 +164,7 @@ export class WorldRoom {
       seashellService: this.seashellService,
       projectileService: this.projectileService,
       npcTribeService: this.npcTribeService,
+      undergroundService: this.undergroundService,
       playersById: this.playersById,
       playersByShortId: this.playersByShortId,
       groundDrops: this.groundDrops,
@@ -205,8 +209,8 @@ export class WorldRoom {
       addItemToSlots: (slots, max, itemId, count, dur) => addItemToSlotsCore(slots, max, itemId, count, dur),
       countPlayerItem: (p, itemId) => countPlayerItemCore(p, itemId),
       deductPlayerItem: (p, itemId, count) => deductPlayerItemCore(p, itemId, count),
-      spawnGroundDrop: (itemId, count, ox, oy, tx, ty, droppedByPlayer, dur) =>
-        spawnGroundDropCore(this.ctx, itemId, count, ox, oy, tx, ty, droppedByPlayer, dur),
+      spawnGroundDrop: (itemId, count, ox, oy, tx, ty, droppedByPlayer, dur, wl, wi) =>
+        spawnGroundDropCore(this.ctx, itemId, count, ox, oy, tx, ty, droppedByPlayer, dur, wl, wi),
       registerStructureColliders: (s) => registerStructureCollidersCore(this.ctx, s),
       removeStructureEntity: (s) => removeStructureEntityCore(this.ctx, s),
       removeTotemFromWorld: (totem) => removeTotemFromWorldCore(this.ctx, totem),
@@ -402,35 +406,19 @@ export class WorldRoom {
         }
       }
     }
-    this.dayNumber = 1;
-    this.tickAccumulator = 0;
-    this.groundDrops.clear();
-    this.placedChests.clear();
-    this.placedTorches.clear();
-    this.placedWalls.clear();
-    this.placedTotems.clear();
-    this.placedStructures.clear();
-    this.placedFloorTiles.clear();
-    this.farmingService.clear();
-    this.placedBoats.clear();
-    this.brokenTotemZones.clear();
-    this.pendingTreeRespawns.clear();
-    this.pendingRockRespawns.clear();
-    this.pendingBushRespawns.clear();
-    this.pendingMushroomRespawns.clear();
-    this.offlineSoloOwners.clear();
-    if (typeof explicitSeed === 'number') {
-      this.tribeManager.clear();
-    }
+    this.dayNumber = 1; this.tickAccumulator = 0;
+    this.groundDrops.clear(); this.placedChests.clear(); this.placedTorches.clear();
+    this.placedWalls.clear(); this.placedTotems.clear(); this.placedStructures.clear();
+    this.placedFloorTiles.clear(); this.farmingService.clear(); this.placedBoats.clear();
+    this.brokenTotemZones.clear(); this.pendingTreeRespawns.clear(); this.pendingRockRespawns.clear();
+    this.pendingBushRespawns.clear(); this.pendingMushroomRespawns.clear(); this.offlineSoloOwners.clear();
+    if (typeof explicitSeed === 'number') this.tribeManager.clear();
     this.sessionResumeCache.clear();
     const nextSeed = typeof explicitSeed === 'number' ? explicitSeed : this.world.seed;
-    this.world.regenerateWithSeed(nextSeed);
-    this.animalService.regenerate();
-    this.seashellService.rebuildBeachSlots();
-    this.projectileService.clear();
-    this.npcTribeService.clear();
-    this.spawnDailySeashells();
-    this.onMarkWorldDirty?.();
+    this.world.regenerateWithSeed(nextSeed); this.animalService.regenerate();
+    this.seashellService.rebuildBeachSlots(); this.projectileService.clear();
+    this.npcTribeService.clear(); this.undergroundService.resetToDayOne();
+    this.spawnDailySeashells(); this.onMarkWorldDirty?.();
   }
 
   public getLeaderboardEntries(): LeaderboardEntry[] { return buildLeaderboardEntries(this.ctx); }
@@ -558,6 +546,9 @@ export class WorldRoom {
 
   public handleOpenChest(playerId: string, chestId: number) { return handleOpenChestCore(this.ctx, playerId, chestId); }
   public handleSetChestSign(playerId: string, chestId: number, itemId: string | null) { return handleSetChestSignCore(this.ctx, playerId, chestId, itemId); }
+  public handleUndergroundPortal(playerId: string, action: UndergroundPortalAction, portalId?: number) {
+    return handleUndergroundPortalCore(this.ctx, playerId, action, portalId);
+  }
   public handleRespawn(playerId: string) { return handleRespawnCore(this.ctx, playerId); }
   public handleCreateTribe(playerId: string, name: string, tag: string, visibility: 'public' | 'private' = 'public') {
     return this.dirtyIfOk(handleCreateTribeCore(this.ctx, playerId, name, tag, visibility));
@@ -646,7 +637,7 @@ export class WorldRoom {
     while (this.tickAccumulator >= CONFIG.DAY_CYCLE_TICKS) {
       this.tickAccumulator -= CONFIG.DAY_CYCLE_TICKS;
       this.dayNumber += 1;
-      this.spawnDailySeashells(); this.farmingService.onNewDayDawn(this.ctx, this.dayNumber - 1, this.dayNumber, now); this.npcTribeService.onNewDayDawn(this.ctx, this.dayNumber, now);
+      this.spawnDailySeashells(); this.farmingService.onNewDayDawn(this.ctx, this.dayNumber - 1, this.dayNumber, now); this.npcTribeService.onNewDayDawn(this.ctx, this.dayNumber, now); this.undergroundService.onNewDayDawn(this.ctx, this.dayNumber, now);
     }
     const currPhase = this.getCurrentDayPhase();
     if (currPhase !== prevPhase || this.dayNumber !== prevDay || now - this.lastDaySyncBroadcastAt >= 10000) {
@@ -664,11 +655,14 @@ export class WorldRoom {
     }
 
     if (this.onBroadcastBinarySnapshot) {
+      const emptyAnimalFrame = Buffer.from([2, 0, this.serverTick & 0xff, (this.serverTick >> 8) & 0xff]);
+      const emptyNpcFrame = Buffer.from([4, 0, this.serverTick & 0xff, (this.serverTick >> 8) & 0xff]);
       for (const viewer of this.playersById.values()) {
         const nearby = this.spatialGrid.queryNearbyInto(viewer.x, viewer.y, CONFIG.AOI_RADIUS, this.nearbyPlayersScratch);
         this.onBroadcastBinarySnapshot(viewer.id, this.encodeBinarySnapshot(viewer, nearby, now));
-        this.onBroadcastBinarySnapshot(viewer.id, this.animalService.encodeBinaryAnimalSnapshot(viewer.x, viewer.y, this.serverTick, now));
-        this.onBroadcastBinarySnapshot(viewer.id, this.npcTribeService.encodeBinaryNpcSnapshot(viewer.x, viewer.y, this.serverTick, now));
+        const isUnderground = viewer.worldLayer === 'cave' || viewer.worldLayer === 'mineshaft';
+        this.onBroadcastBinarySnapshot(viewer.id, isUnderground ? emptyAnimalFrame : this.animalService.encodeBinaryAnimalSnapshot(viewer.x, viewer.y, this.serverTick, now));
+        this.onBroadcastBinarySnapshot(viewer.id, isUnderground ? emptyNpcFrame : this.npcTribeService.encodeBinaryNpcSnapshot(viewer.x, viewer.y, this.serverTick, now));
       }
     }
     const elapsedMs = performance.now() - stepStartedAt;

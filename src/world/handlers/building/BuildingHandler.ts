@@ -79,17 +79,23 @@ export function handleUseOrPlaceItemCore(
     return { ok: true, action: 'healed', hp: player.hp, hunger: player.hunger };
   }
 
+  const isUnderground = player.worldLayer === 'cave' || player.worldLayer === 'mineshaft';
   if (!itemDef.placeable) {
     const rx = typeof targetX === 'number' && Number.isFinite(targetX) ? targetX : player.x + Math.cos(player.angle) * 72;
     const ry = typeof targetY === 'number' && Number.isFinite(targetY) ? targetY : player.y + Math.sin(player.angle) * 72;
+    if (isBucketItem(slotItem.itemId)) return ctx.farmingService.handleUseBucket(ctx, player, rx, ry) as PlaceBuildableResult;
+    if (isUnderground) return { ok: false };
     if (isHoeItem(slotItem.itemId)) return ctx.farmingService.handleTillWithHoe(ctx, player, rx, ry) as PlaceBuildableResult;
     if (isPickaxeItem(slotItem.itemId)) return ctx.farmingService.handleBreakSoilWithPickaxe(ctx, player, rx, ry) as PlaceBuildableResult;
-    if (isBucketItem(slotItem.itemId)) return ctx.farmingService.handleUseBucket(ctx, player, rx, ry) as PlaceBuildableResult;
     if (isShovelItem(slotItem.itemId)) return ctx.farmingService.handleDigWithShovel(ctx, player, rx, ry) as PlaceBuildableResult;
     if (slotItem.itemId === 'wheat_seeds' || slotItem.itemId === 'corn_seed' || slotItem.itemId === 'potato_seed') {
       return ctx.farmingService.handlePlantSeed(ctx, player, rx, ry) as PlaceBuildableResult;
     }
     return { ok: false };
+  }
+  if (isUnderground) {
+    ctx.emitPlayerEvent(player.id, { type: 'ACTION_NOTICE', message: 'Structures can only be built on the surface.' });
+    return { ok: false, error: 'Structures can only be built on the surface.' };
   }
 
   return placeBuildableEntityCore(

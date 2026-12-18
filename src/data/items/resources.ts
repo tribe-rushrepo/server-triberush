@@ -287,3 +287,14 @@ export const WILDLIFE_RESOURCE_ITEMS: readonly Omit<ItemDefinition, 'netId'>[] =
     }
   }
 ];
+
+export const MINING_RESOURCE_ITEMS: readonly Omit<ItemDefinition, 'netId'>[] = [
+  {
+    id: 'iron_ore',
+    name: 'Raw Iron Ore',
+    category: 'Resources',
+    maxStack: 32,
+    iconKey: 'iron_ore',
+    handStyle: 'held_item'
+  }
+];

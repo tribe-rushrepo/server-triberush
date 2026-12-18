@@ -618,5 +618,10 @@ export async function dispatchClientMessage(
       if (p) handleGrabStruggleCore(worldRoom.getRoomContext(), p);
       return;
     }
+    case 'UNDERGROUND_PORTAL': {
+      const uRes = worldRoom.handleUndergroundPortal(playerId, msg.action, msg.portalId);
+      sendNoticeIfError(ctx, uRes);
+      return;
+    }
   }
 }

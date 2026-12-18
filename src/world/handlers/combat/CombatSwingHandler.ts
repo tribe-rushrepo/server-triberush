@@ -16,6 +16,8 @@ import {
 } from '../building/StructureWallOcclusionHelper.js';
 import { startBrokenTotemCollapseCore } from '../building/TotemLifecycleHandler.js';
 import { consumeEquippedToolDurabilityCore } from '../player/ToolDurabilityHelper.js';
+import { getPlayerWorldLayer, isSameWorldLayer } from '../../underground/UndergroundService.js';
+import { emitUndergroundLayerStateToPlayer } from '../underground/UndergroundPortalHandler.js';
 
 export function handleSwingCore(
   ctx: WorldRoomContext,
@@ -70,6 +72,28 @@ export function handleSwingCore(
   let hitHarvestable = false;
   let blockedTree: { x: number; y: number } | null = null;
   let blockedRock: { x: number; y: number } | null = null;
+
+  const isUnderground = player.worldLayer === 'cave' || player.worldLayer === 'mineshaft';
+  if (isUnderground) {
+    const uRes = ctx.undergroundService.handleUndergroundRockSwing(ctx, player, stats.reach, stats.rockDmg, now);
+    if (uRes.hitRock) hitHarvestable = true;
+    else if (uRes.blockedRock) {
+      blockedReason = 'Requires Wooden Pickaxe';
+      ctx.emitPlayerEvent(player.id, { type: 'ACTION_NOTICE', message: 'Requires a Pickaxe to break Rocks', x: uRes.blockedRock.x, y: uRes.blockedRock.y });
+    }
+    const { layer: uLayer, instanceId: uInst } = getPlayerWorldLayer(player);
+    const sameLayerPeers = Array.from(ctx.playersById.values()).filter((cand) => isSameWorldLayer(player, cand));
+    const uPvp = ctx.combatService.resolveMeleePvpHits(player, itemDef.id, itemDef.name, stats, sameLayerPeers, ctx.tribeManager, {
+      onSpawnDrop: (itemId, count, ox, oy, dur) => ctx.spawnGroundDrop(itemId, count, ox, oy, undefined, undefined, false, dur, uLayer, uInst),
+      onBroadcastProximityEvent: (x, y, payload) => ctx.undergroundService.broadcastToLayer(ctx, uLayer, uInst, payload, { x, y, maxDist: CONFIG.EVENT_AOI_RADIUS }),
+      onBroadcastGlobalEvent: (payload) => ctx.emitRosterEvent(payload),
+      onSendPlayerEvent: (pid, payload) => ctx.emitPlayerEvent(pid, payload),
+      onSyncInventory: (victim) => ctx.syncPlayerInventory(victim),
+      onPlayerDied: (victim) => { ctx.clearPlayerInventoryPersistence(victim.id); ctx.clearSessionResume(victim.id); }
+    });
+    if (hitHarvestable || uPvp > 0) consumeEquippedToolDurabilityCore(ctx, player, 1);
+    return { ok: true, swingHand: player.swingHand, toolId: itemDef.id, durationMs: stats.durationMs, blockedReason, pvpHits: uPvp, animalHits: 0 };
+  }
 
   // 1. Check closest valid Tree inside forward cone
   const nearbyTrees = ctx.world.queryNearbyTrees(player.x, player.y);
@@ -289,14 +313,14 @@ export function handleSwingCore(
     }
   }
 
-  // 4. Authoritative PvP Player Hit Detection
+  // 4. Authoritative PvP Player Hit Detection (strictly same world layer)
   let nearbyPlayers = ctx.spatialGrid.queryNearby(
     player.x,
     player.y,
     stats.reach + CONFIG.PLAYER_RADIUS * 3
-  );
+  ).filter((cand) => isSameWorldLayer(player, cand));
   if (nearbyPlayers.length <= 1 && ctx.playersById.size > 1) {
-    nearbyPlayers = Array.from(ctx.playersById.values());
+    nearbyPlayers = Array.from(ctx.playersById.values()).filter((cand) => isSameWorldLayer(player, cand));
   }
 
   const prevKills = player.pvpKills;
@@ -621,6 +645,10 @@ export function handleRespawnCore(
     );
   }
 
+  const wasUnderground = player.worldLayer === 'cave' || player.worldLayer === 'mineshaft';
+  player.worldLayer = 'surface';
+  player.worldLayerInstanceId = 0;
+
   const res = ctx.combatService.respawnPlayer(player, spawnPos, {
     onSpawnDrop: (itemId, count, ox, oy) => ctx.spawnGroundDrop(itemId, count, ox, oy),
     onBroadcastProximityEvent: (x, y, payload) => ctx.broadcastProximityEvent(x, y, payload),
@@ -628,5 +656,6 @@ export function handleRespawnCore(
     onSendPlayerEvent: (pid, payload) => ctx.emitPlayerEvent(pid, payload),
     onSyncInventory: (p) => ctx.syncPlayerInventory(p)
   });
+  if (res.ok && wasUnderground) emitUndergroundLayerStateToPlayer(ctx, player, 'Surface');
   return { ok: res.ok, error: res.error };
 }

@@ -385,6 +385,12 @@ export const SitBenchSchema = z.object({
   structureId: z.number().int().positive()
 });
 
+export const UndergroundPortalSchema = z.object({
+  type: z.literal('UNDERGROUND_PORTAL'),
+  action: z.enum(['enter_cave', 'exit_cave', 'enter_mineshaft', 'exit_mineshaft']),
+  portalId: z.number().int().nonnegative().optional()
+});
+
 export const ClientMessageSchema = z.discriminatedUnion('type', [
   JoinWorldSchema,
   LeaveWorldSchema,
@@ -443,7 +449,8 @@ export const ClientMessageSchema = z.discriminatedUnion('type', [
   UnequipCosmeticSchema,
   M82FireSchema,
   M82ReloadSchema,
-  GrabStruggleSchema
+  GrabStruggleSchema,
+  UndergroundPortalSchema
 ]);
 
 export type ClientMessage = z.infer<typeof ClientMessageSchema>;

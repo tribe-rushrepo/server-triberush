@@ -4,6 +4,7 @@ import type { ShelterCheck, SurvivalDamageEvent } from '../../SurvivalService.js
 import { resolvePlayerOutOfBoats } from '../../pirateBoatCollision.js';
 import { computeSurfaceMovementStep } from '../../terrain/surfaceMovementPhysics.js';
 import { applyLimitlessInfinityMovement } from '../admin/AdminLimitlessInfinityHelper.js';
+import { checkUndergroundWalkThroughExit } from '../underground/UndergroundPortalHandler.js';
 import type { WorldRoomContext } from '../roomContext.js';
 
 const MAX_QUEUED_INPUTS = 24;
@@ -99,8 +100,11 @@ function applySingleMovementSlice(
   now: number,
   effectiveBaseSpeed: number
 ): void {
-  const onIce = ctx.world.isPointOnFrozenIce(p.x, p.y);
-  const terrainMult = ctx.world.getMovementSpeedMultiplier(p.x, p.y);
+  const isUnderground = p.worldLayer === 'cave' || p.worldLayer === 'mineshaft';
+  const onIce = !isUnderground && ctx.world.isPointOnFrozenIce(p.x, p.y);
+  const terrainMult = isUnderground
+    ? ctx.undergroundService.getMovementSpeedMultiplier(p)
+    : ctx.world.getMovementSpeedMultiplier(p.x, p.y);
   const surf = computeSurfaceMovementStep({
     x: p.x,
     y: p.y,
@@ -130,7 +134,7 @@ function applySingleMovementSlice(
 
   let totalVx = p.vx + p.kbVx;
   let totalVy = p.vy + p.kbVy;
-  if (ctx.playersById.size > 1) {
+  if (!isUnderground && ctx.playersById.size > 1) {
     const infVel = applyLimitlessInfinityMovement(ctx, p, totalVx, totalVy);
     totalVx = infVel.vx;
     totalVy = infVel.vy;
@@ -140,6 +144,20 @@ function applySingleMovementSlice(
     const prevY = p.y;
     const intendedX = totalVx * sliceDt;
     const intendedY = totalVy * sliceDt;
+    if (isUnderground) {
+      const uResolved = ctx.undergroundService.resolvePlayerPosition(
+        p,
+        prevX + intendedX,
+        prevY + intendedY,
+        CONFIG.PLAYER_RADIUS,
+        now,
+        ctx.getDayCycleSnapshot().dayNumber
+      );
+      p.x = uResolved.x;
+      p.y = uResolved.y;
+      checkUndergroundWalkThroughExit(ctx, p, now);
+      return;
+    }
     const resolved = ctx.world.resolvePositionInto(
       prevX + intendedX,
       prevY + intendedY,

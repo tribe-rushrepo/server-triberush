@@ -1,0 +1,387 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import { CONFIG } from '../src/config/index.js';
+import { getItemDef } from '../src/data/items/index.js';
+import type { PlayerProfileData } from '../src/models/types.js';
+import { WorldRoom } from '../src/world/WorldRoom.js';
+import {
+  CAVE_CHUNK_SIZE,
+  generateCaveChunkRocks,
+  getCaveMovementSpeedMultiplier,
+  getCaveUndergroundExits,
+  getSurfaceCaveEntrances,
+  isPointInCaveWater,
+  sampleCaveFieldAt
+} from '../src/world/underground/caveGeography.js';
+import {
+  generateMineshaftInstance,
+  getSurfaceMineshaftPortals
+} from '../src/world/underground/mineshaftGenerator.js';
+import { UndergroundService } from '../src/world/underground/UndergroundService.js';
+
+const makeAcct = (id: string, username: string): PlayerProfileData => ({
+  id,
+  username,
+  elo: 1500,
+  earnedTitle: null,
+  isAdmin: false,
+  isBanned: false,
+  banReason: null
+});
+
+function countPlayersInBinaryFrame(buf: Buffer): number[] {
+  const count = buf.readUInt8(1);
+  const ids: number[] = [];
+  for (let i = 0; i < count; i++) {
+    ids.push(buf.readUInt16LE(8 + i * 18));
+  }
+  return ids;
+}
+
+describe('Iron Ore Rocks, Ruined Mineshafts & Massive 520k World Cave System', () => {
+  it('registers iron_ore at the tail of the catalog without shifting barrett_m82a1 netId 99', () => {
+    const iron = getItemDef('iron_ore');
+    assert.ok(iron, 'iron_ore item must exist');
+    assert.equal(iron.name, 'Raw Iron Ore');
+    assert.equal(iron.category, 'Resources');
+    assert.equal(iron.maxStack, 32);
+    assert.equal(getItemDef('barrett_m82a1')?.netId, 99, 'barrett_m82a1 netId must remain 99');
+  });
+
+  it('spawns 4 distinct non-repeating cave entrance looks with 1:1 bidirectional linked exits across Massive Water Caves', () => {
+    const room = new WorldRoom(20264101);
+    const entrances = getSurfaceCaveEntrances(room.world.seed, room.world.size);
+    const exits = getCaveUndergroundExits(room.world.seed, room.world.size);
+
+    assert.ok(entrances.length >= 16, `Expected >= 16 surface cave entrances across continents, got ${entrances.length}`);
+    const looksSeen = new Set(entrances.map((e) => e.look));
+    assert.equal(looksSeen.size, 4, 'All 4 distinct surface cave entrance looks (0,1,2,3) must be used');
+
+    const entranceById = new Map(entrances.map((e) => [e.id, e]));
+    assert.equal(exits.length, entrances.length * 2, 'Each entrance must have both a direct return exit and a linked alternate exit');
+
+    let sawLinkedToDifferentEntrance = false;
+    for (const ex of exits) {
+      const targetEntrance = entranceById.get(ex.targetEntranceId);
+      assert.ok(targetEntrance, `Underground exit must map 1:1 to real Surface Cave Entrance #${ex.targetEntranceId}`);
+      assert.equal(ex.targetRegionName, targetEntrance.regionName);
+      if (ex.kind === 'linked' && ex.targetEntranceId !== ex.sourceEntranceId) {
+        sawLinkedToDifferentEntrance = true;
+      }
+      // Underground exit mouth must be carved open (walkable)
+      assert.equal(sampleCaveFieldAt(ex.mouthX, ex.mouthY, room.world.seed, room.world.size).walkable, true);
+    }
+    assert.equal(sawLinkedToDifferentEntrance, true, 'Linked cave exits must route to a DIFFERENT Surface Cave Entrance');
+
+    // End-to-end: Enter Cave Entrance A, traverse to its linked exit across the Water Cave, emerge at Cave Entrance B!
+    const player = room.joinPlayer(makeAcct('cave-explorer', 'CaveExplorer')).player!;
+    const entryA = entrances[0];
+    player.x = entryA.x;
+    player.y = entryA.y + 40;
+
+    const enterRes = room.handleUndergroundPortal(player.id, 'enter_cave', entryA.id);
+    assert.equal(enterRes.ok, true, enterRes.error);
+    assert.equal(player.worldLayer, 'cave');
+    assert.equal(player.worldLayerInstanceId, 0);
+
+    // Move to linked exit belonging to entryA -> emerge at targetEntrance != entryA
+    const linkedExit = exits.find((e) => e.sourceEntranceId === entryA.id && e.kind === 'linked')!;
+    assert.ok(linkedExit);
+    assert.notEqual(linkedExit.targetEntranceId, entryA.id);
+    player.x = linkedExit.mouthX;
+    player.y = linkedExit.mouthY;
+    player.undergroundPortalCooldownUntil = 0;
+
+    const exitRes = room.handleUndergroundPortal(player.id, 'exit_cave');
+    assert.equal(exitRes.ok, true, exitRes.error);
+    assert.equal(player.worldLayer, 'surface');
+    const emergedTarget = entranceById.get(linkedExit.targetEntranceId)!;
+    assert.ok(
+      Math.hypot(player.x - emergedTarget.x, player.y - (emergedTarget.y + 135)) < 240,
+      `Expected player to emerge at linked Surface Cave Entrance '${emergedTarget.regionName}'`
+    );
+  });
+
+  it('slows movement in Massive Water Caves, supports manual wooden_bucket refilling, caps chunk LRU memory, and keeps Stone+Coal dominant with rich Iron Ore', () => {
+    const room = new WorldRoom(20264102);
+    const entrances = getSurfaceCaveEntrances(room.world.seed, room.world.size);
+    const e0 = entrances[0];
+
+    // Water Cave central rocky islet is dry while surrounding Massive Water Cave basin slows movement (0.50-0.65x)
+    const waterTestX = e0.waterCaveX + Math.round(e0.waterCaveRadius * 0.5);
+    const waterTestY = e0.waterCaveY;
+    assert.equal(isPointInCaveWater(waterTestX, waterTestY, room.world.seed, room.world.size), true);
+    const waterSpeed = getCaveMovementSpeedMultiplier(waterTestX, waterTestY, room.world.seed, room.world.size);
+    assert.ok(waterSpeed <= 0.66 && waterSpeed >= 0.49, `Expected cave water speed 0.50-0.65x, got ${waterSpeed}`);
+
+    // Manual bucket refill inside Massive Water Cave
+    const player = room.joinPlayer(makeAcct('cave-water', 'CaveWater')).player!;
+    player.x = e0.x;
+    player.y = e0.y + 30;
+    assert.equal(room.handleUndergroundPortal(player.id, 'enter_cave', e0.id).ok, true);
+    player.x = waterTestX;
+    player.y = waterTestY;
+    player.inventory[0] = { itemId: 'wooden_bucket', count: 1 };
+    player.activeSlot = 0;
+    const bucketRes = room.handleUseOrPlaceItem(player.id, waterTestX, waterTestY);
+    assert.equal(bucketRes.ok, true, 'Empty wooden_bucket should scoop cave water inside Massive Water Cave');
+    assert.equal(player.inventory[0]?.itemId, 'water_bucket');
+
+    // Structures must NOT be buildable underground
+    player.inventory[1] = { itemId: 'wooden_chest', count: 1 };
+    player.activeSlot = 1;
+    const buildRes = room.handleUseOrPlaceItem(player.id, player.x + 64, player.y);
+    assert.equal(buildRes.ok, false, 'Surface structures must be blocked underground');
+
+    // Ore distribution & Iron Ore HP/drop scaling across sampled cave chunks
+    const expectedIronHp: Record<string, number> = { S: 95, M: 240, L: 540, XL: 980 };
+    let stoneCount = 0;
+    let coalCount = 0;
+    let ironCount = 0;
+    const ironTiersSeen = new Set<string>();
+    const baseCx = Math.floor(e0.spawnX / CAVE_CHUNK_SIZE);
+    const baseCy = Math.floor(e0.spawnY / CAVE_CHUNK_SIZE);
+    for (let dy = -3; dy <= 3; dy++) {
+      for (let dx = -3; dx <= 3; dx++) {
+        const rocks = generateCaveChunkRocks(room.world.seed, baseCx + dx, baseCy + dy, room.world.size);
+        for (const r of rocks) {
+          if (r.hasIron) {
+            ironCount++;
+            ironTiersSeen.add(r.sizeTier);
+            assert.equal(r.maxHp, expectedIronHp[r.sizeTier], `Iron Ore ${r.sizeTier} maxHp mismatch`);
+            assert.equal(r.dropItemId, 'iron_ore');
+            assert.ok((r.bonusStoneDrops || 0) >= 1);
+          } else if (r.hasCoal) {
+            coalCount++;
+          } else {
+            stoneCount++;
+          }
+        }
+      }
+    }
+    const total = stoneCount + coalCount + ironCount;
+    assert.ok(total >= 100, `Expected abundant cave rocks across 7x7 chunks, got ${total}`);
+    assert.ok(stoneCount + coalCount > ironCount, `Stone+Coal (${stoneCount + coalCount}) must remain dominant over Iron (${ironCount})`);
+    assert.ok(ironCount / total >= 0.30, `Iron Ore share should be >= 30%, got ${((ironCount / total) * 100).toFixed(1)}%`);
+    assert.equal(ironTiersSeen.size, 4, 'All 4 Iron Ore sizes (S, M, L, XL) must spawn');
+
+    // LRU Chunk Cache bound (query 90 distant chunks -> cache stays strictly <= 64!)
+    for (let i = 0; i < 90; i++) {
+      room.undergroundService.queryNearbyUndergroundRocks(
+        { worldLayer: 'cave', worldLayerInstanceId: 0, x: 40000 + i * CAVE_CHUNK_SIZE * 2, y: 260000 },
+        1000 + i * 10
+      );
+    }
+    assert.ok(
+      room.undergroundService.getCachedCaveChunkCount() <= 64,
+      `Cave chunk cache must stay bounded <= 64, got ${room.undergroundService.getCachedCaveChunkCount()}`
+    );
+  });
+
+  it('requires a pickaxe to mine underground Iron Ore rocks and drops iron_ore + bonus stone strictly on that layer', () => {
+    const room = new WorldRoom(20264103);
+    const e0 = getSurfaceCaveEntrances(room.world.seed, room.world.size)[0];
+    const miner = room.joinPlayer(makeAcct('iron-miner', 'IronMiner')).player!;
+    miner.x = e0.x;
+    miner.y = e0.y + 30;
+    assert.equal(room.handleUndergroundPortal(miner.id, 'enter_cave', e0.id).ok, true);
+
+    // Find a nearby Iron Ore rock in cave chunks
+    const baseCx = Math.floor(e0.spawnX / CAVE_CHUNK_SIZE);
+    const baseCy = Math.floor(e0.spawnY / CAVE_CHUNK_SIZE);
+    let targetIron = null as ReturnType<typeof generateCaveChunkRocks>[number] | null;
+    for (let dy = -2; dy <= 2 && !targetIron; dy++) {
+      for (let dx = -2; dx <= 2 && !targetIron; dx++) {
+        const rocks = generateCaveChunkRocks(room.world.seed, baseCx + dx, baseCy + dy, room.world.size);
+        targetIron = rocks.find((r) => r.hasIron && r.sizeTier === 'S') || null;
+      }
+    }
+    assert.ok(targetIron, 'Must find a Small Iron Ore boulder near cave entrance');
+
+    miner.x = targetIron.x - targetIron.radius - 26;
+    miner.y = targetIron.y;
+    miner.angle = 0;
+
+    // Bare hands cannot damage Iron Ore
+    miner.inventory[0] = null;
+    miner.activeSlot = 0;
+    const bareRes = room.handleSwing(miner.id, 0);
+    assert.equal(bareRes.ok, true);
+    assert.ok(bareRes.blockedReason && /pickaxe/i.test(bareRes.blockedReason));
+
+    // Stone Pickaxe mines and breaks it -> spawns iron_ore + stone on 'cave' layer!
+    miner.inventory[0] = { itemId: 'stone_pickaxe', count: 1, durability: 131 };
+    miner.activeSlot = 0;
+    for (let i = 0; i < 12; i++) {
+      miner.lastSwingAt = 0;
+      room.handleSwing(miner.id, 0);
+    }
+
+    const caveDrops = Array.from(room.groundDrops.values()).filter((d) => d.worldLayer === 'cave');
+    const ironDropTotal = caveDrops.filter((d) => d.itemId === 'iron_ore').reduce((s, d) => s + d.count, 0);
+    const stoneDropTotal = caveDrops.filter((d) => d.itemId === 'stone').reduce((s, d) => s + d.count, 0);
+    assert.ok(ironDropTotal >= 2 && ironDropTotal <= 3, `Small Iron Ore should drop 2-3 iron_ore, got ${ironDropTotal}`);
+    assert.equal(stoneDropTotal, 1, 'Small Iron Ore should drop 1 bonus stone');
+  });
+
+  it('randomizes Ruined Mineshaft corridors per boot/reset, spawns loot chests with exact item chances in random slots, and resets every 2 days', () => {
+    const portals = getSurfaceMineshaftPortals(20264104, CONFIG.WORLD_SIZE);
+    assert.ok(portals.length >= 10, `Expected >= 10 Ruined Mineshaft portals, got ${portals.length}`);
+
+    // Different server boot entropy -> different randomized mineshaft layout!
+    const svcBoot1 = new UndergroundService(20264104, CONFIG.WORLD_SIZE, 11111);
+    const svcBoot2 = new UndergroundService(20264104, CONFIG.WORLD_SIZE, 99999);
+    const msA = svcBoot1.getOrCreateMineshaftInstance(portals[0].id, 1);
+    const msB = svcBoot2.getOrCreateMineshaftInstance(portals[0].id, 1);
+    assert.notEqual(msA.layoutSeed, msB.layoutSeed, 'Server restarts must generate fresh mineshaft layout seeds');
+
+    // Verify loot chest contents & randomized slot placement across 20 generated mineshafts
+    let sawArrows = false;
+    let sawPickaxes = false;
+    let sawIron = false;
+    let sawNonZeroSlot = false;
+    const validArrowCounts = new Set([10, 12, 16]);
+    const validIronCounts = new Set([2, 4, 10, 16]);
+
+    for (let s = 1; s <= 20; s++) {
+      const inst = generateMineshaftInstance(s, (s * 7919 + 424242) >>> 0, 1);
+      const chests = Array.from(inst.chestsById.values());
+      assert.ok(chests.length >= 3 && chests.length <= 4, `Expected 3-4 loot chests per mineshaft, got ${chests.length}`);
+      for (const ch of chests) {
+        let pickaxeCount = 0;
+        let nonEmpty = 0;
+        for (let idx = 0; idx < ch.slots.length; idx++) {
+          const item = ch.slots[idx];
+          if (!item) continue;
+          nonEmpty++;
+          if (idx > 0) sawNonZeroSlot = true;
+          if (item.itemId === 'arrow') {
+            sawArrows = true;
+            assert.equal(validArrowCounts.has(item.count), true, `Arrow stack must be 10, 12, or 16, got ${item.count}`);
+          } else if (item.itemId === 'stone_pickaxe') {
+            sawPickaxes = true;
+            pickaxeCount += item.count;
+            assert.equal(item.count, 1);
+            assert.equal(item.durability, getItemDef('stone_pickaxe')!.maxDurability);
+          } else if (item.itemId === 'iron_ore') {
+            sawIron = true;
+            assert.equal(validIronCounts.has(item.count), true, `Iron ore stack must be 2, 4, 10, or 16, got ${item.count}`);
+          } else {
+            assert.fail(`Unexpected mineshaft chest item: ${item.itemId}`);
+          }
+        }
+        assert.ok(nonEmpty >= 1, 'Every mineshaft chest must have at least 1 loot stack');
+        assert.ok(pickaxeCount <= 2, `At most 2 stone_pickaxes per mineshaft chest, got ${pickaxeCount}`);
+      }
+    }
+    assert.equal(sawArrows, true, 'Mineshaft chests must roll arrows (10/12/16)');
+    assert.equal(sawPickaxes, true, 'Mineshaft chests must roll stone_pickaxe (up to 2x)');
+    assert.equal(sawIron, true, 'Mineshaft chests must roll iron_ore (2/4/10/16)');
+    assert.equal(sawNonZeroSlot, true, 'Mineshaft chest items must be placed randomly across slots');
+
+    // End-to-end: Enter Ruined Mineshaft, open & loot chest, verify 2-day reset returns player safely to surface!
+    const room = new WorldRoom(20264104);
+    const eventsByPlayer = new Map<string, Array<Record<string, unknown>>>();
+    room.onSendPlayerEvent = (pid, payload) => {
+      const list = eventsByPlayer.get(pid) || [];
+      list.push(payload);
+      eventsByPlayer.set(pid, list);
+    };
+    const delver = room.joinPlayer(makeAcct('shaft-delver', 'ShaftDelver')).player!;
+    const p0 = room.undergroundService.getSurfaceMineshaftPortals()[0];
+    delver.x = p0.x;
+    delver.y = p0.y + 30;
+    assert.equal(room.handleUndergroundPortal(delver.id, 'enter_mineshaft', p0.id).ok, true);
+    assert.equal(delver.worldLayer, 'mineshaft');
+    assert.equal(delver.worldLayerInstanceId, p0.id);
+
+    const instDay1 = room.undergroundService.getOrCreateMineshaftInstance(p0.id, 1);
+    const seedDay1 = instDay1.layoutSeed;
+    const chest0 = Array.from(instDay1.chestsById.values())[0];
+    delver.x = chest0.x;
+    delver.y = chest0.y + 42;
+    assert.equal(room.handleOpenChest(delver.id, chest0.id).ok, true);
+
+    const lootSlotIdx = chest0.slots.findIndex((sl) => sl !== null);
+    assert.ok(lootSlotIdx >= 0);
+    const expectedLootId = chest0.slots[lootSlotIdx]!.itemId;
+    const moveRes = room.handleMoveSlot(delver.id, 'chest', lootSlotIdx, 'inventory', 2, chest0.id);
+    assert.equal(moveRes.ok, true, 'Player inside mineshaft must be able to loot mineshaft chest');
+    assert.equal(delver.inventory[2]?.itemId, expectedLootId);
+
+    // Day 2 dawn does NOT reset yet (2-day cycle: Day 1 -> Day 3)
+    assert.equal(room.undergroundService.onNewDayDawn(room.getRoomContext(), 2), false);
+    assert.equal(delver.worldLayer, 'mineshaft');
+
+    // Day 3 dawn triggers 2-day reset -> regenerates fresh layout seed & safely surfaces player!
+    assert.equal(room.undergroundService.onNewDayDawn(room.getRoomContext(), 3), true);
+    assert.equal(delver.worldLayer, 'surface');
+    assert.equal(delver.worldLayerInstanceId, 0);
+    const instDay3 = room.undergroundService.getOrCreateMineshaftInstance(p0.id, 3);
+    assert.notEqual(instDay3.layoutSeed, seedDay1, '2-day mineshaft reset must generate a brand-new layout seed');
+  });
+
+  it('strictly isolates surface, cave, and mineshaft players in snapshots, PvP, drops, and animal/NPC frames', () => {
+    const room = new WorldRoom(20264105);
+    const caveEntry = getSurfaceCaveEntrances(room.world.seed, room.world.size)[0];
+    const shaftPortal = getSurfaceMineshaftPortals(room.world.seed, room.world.size)[0];
+
+    const pSurface = room.joinPlayer(makeAcct('iso-surface', 'IsoSurface')).player!;
+    const pCave = room.joinPlayer(makeAcct('iso-cave', 'IsoCave')).player!;
+    const pShaft = room.joinPlayer(makeAcct('iso-shaft', 'IsoShaft')).player!;
+    pSurface.spawnProtectedUntil = 0;
+    pCave.spawnProtectedUntil = 0;
+    pShaft.spawnProtectedUntil = 0;
+
+    pCave.x = caveEntry.x; pCave.y = caveEntry.y + 30;
+    assert.equal(room.handleUndergroundPortal(pCave.id, 'enter_cave', caveEntry.id).ok, true);
+
+    pShaft.x = shaftPortal.x; pShaft.y = shaftPortal.y + 30;
+    assert.equal(room.handleUndergroundPortal(pShaft.id, 'enter_mineshaft', shaftPortal.id).ok, true);
+
+    // Place all 3 at IDENTICAL (x, y) coordinates on their different layers!
+    pSurface.x = pCave.x; pSurface.y = pCave.y;
+    pShaft.x = pCave.x; pShaft.y = pCave.y;
+    room.getRoomContext().spatialGrid.insert(pSurface);
+    room.getRoomContext().spatialGrid.insert(pCave);
+    room.getRoomContext().spatialGrid.insert(pShaft);
+
+    // 1. Binary player snapshots + animal/NPC frames MUST strictly isolate layers!
+    const framesByPid = new Map<string, Map<number, Buffer>>();
+    room.onBroadcastBinarySnapshot = (pid, buf) => {
+      const pktType = buf.readUInt8(0);
+      const m = framesByPid.get(pid) || new Map<number, Buffer>();
+      m.set(pktType, Buffer.from(buf));
+      framesByPid.set(pid, m);
+    };
+    const allPlayers = [pSurface, pCave, pShaft];
+    assert.deepEqual(countPlayersInBinaryFrame(room.encodeBinarySnapshot(pSurface, allPlayers)), [pSurface.shortId]);
+    assert.deepEqual(countPlayersInBinaryFrame(room.encodeBinarySnapshot(pCave, allPlayers)), [pCave.shortId]);
+    assert.deepEqual(countPlayersInBinaryFrame(room.encodeBinarySnapshot(pShaft, allPlayers)), [pShaft.shortId]);
+
+    // 2. PvP swings MUST NOT hit players on different layers even at identical (x, y)
+    pSurface.inventory[0] = { itemId: 'stone_sword', count: 1, durability: 131 };
+    pSurface.activeSlot = 0;
+    const hpBefore = pCave.hp;
+    const swing = room.handleSwing(pSurface.id, 0);
+    assert.equal(swing.pvpHits, 0);
+    assert.equal(pCave.hp, hpBefore);
+
+    // 3. Ground drops MUST NOT be picked up across layers
+    const caveDrop = room.getRoomContext().spawnGroundDrop('iron_ore', 4, pCave.x, pCave.y, pCave.x, pCave.y, false, undefined, 'cave', 0);
+    const surfPick = room.handlePickupOrHarvest(pSurface.id);
+    assert.equal(surfPick.pickedCount, 0);
+    assert.equal(room.groundDrops.has(caveDrop.id), true);
+
+    const cavePick = room.handlePickupOrHarvest(pCave.id);
+    assert.equal(cavePick.pickedCount, 4);
+    assert.equal(room.groundDrops.has(caveDrop.id), false);
+
+    // 4. Underground players receive 0 surface animals (packet 2) and 0 surface NPCs (packet 4) on simulation ticks
+    room.stepSimulation(0.05);
+    assert.equal(framesByPid.get(pCave.id)?.get(2)?.readUInt8(1), 0);
+    assert.equal(framesByPid.get(pCave.id)?.get(4)?.readUInt8(1), 0);
+    assert.equal(framesByPid.get(pShaft.id)?.get(2)?.readUInt8(1), 0);
+    assert.equal(framesByPid.get(pShaft.id)?.get(4)?.readUInt8(1), 0);
+  });
+});

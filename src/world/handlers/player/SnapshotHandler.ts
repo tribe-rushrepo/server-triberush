@@ -16,6 +16,7 @@ import {
 import { BINARY_PACKET_SNAPSHOT, SNAPSHOT_HEADER_BYTES, SNAPSHOT_PLAYER_STRIDE, SNAPSHOT_TRAILER_BYTES, type WorldRoomContext } from '../roomContext.js';
 import { computeBowCharge, getPlayerQuiverFillLevel, isBowDrawing, isBowReloading } from '../combat/BowAndQuiverHandler.js';
 import { getUnlockedAdminCosmetics } from './CosmeticSlotHandler.js';
+import { isSameWorldLayer } from '../../underground/UndergroundService.js';
 
 export function buildLeaderboardEntries(ctx: WorldRoomContext): LeaderboardEntry[] {
   const players = Array.from(ctx.playersById.values());
@@ -154,7 +155,7 @@ export function buildDynamicWorldStateSnapshot(ctx: WorldRoomContext) {
     rocks: damagedOrDestroyedRocks,
     bushes: alteredBushes,
     mushrooms: alteredMushrooms,
-    drops: Array.from(ctx.groundDrops.values()),
+    drops: Array.from(ctx.groundDrops.values()).filter((d) => !d.worldLayer || d.worldLayer === 'surface'),
     chests: Array.from(ctx.placedChests.values()).map((c) => ({
       id: c.id, x: c.x, y: c.y, radius: c.radius, ...(c.variant ? { variant: c.variant } : {}),
       ownerId: c.ownerId, ownerTribeId: c.ownerTribeId, signItemId: c.signItemId ?? null
@@ -208,9 +209,11 @@ export function buildSavedPlayerWorldState(
   p: ActiveWorldPlayer,
   now: number
 ): SavedPlayerWorldState {
+  const saveX = p.worldLayer === 'mineshaft' && typeof p.surfaceReturnX === 'number' ? p.surfaceReturnX : p.x;
+  const saveY = p.worldLayer === 'mineshaft' && typeof p.surfaceReturnY === 'number' ? p.surfaceReturnY : p.y;
   return {
-    x: Math.round(p.x * 10) / 10,
-    y: Math.round(p.y * 10) / 10,
+    x: Math.round(saveX * 10) / 10,
+    y: Math.round(saveY * 10) / 10,
     hp: Math.max(1, Math.min(p.maxHp, p.hp)),
     stamina: Math.max(0, Math.min(p.maxStamina, p.stamina)),
     hunger: Math.max(0, Math.min(p.maxHunger, p.hunger)),
@@ -541,15 +544,15 @@ export function encodePlayerBinarySnapshot(
   nearby: ReadonlyArray<ActiveWorldPlayer>,
   now: number = Date.now()
 ): Buffer {
-  const scanLimit = Math.min(CONFIG.MAX_PLAYERS, nearby.length);
+  const filtered: ActiveWorldPlayer[] = [];
   let hasViewer = false;
-  for (let i = 0; i < scanLimit; i++) {
-    if (nearby[i].shortId === viewer.shortId) {
-      hasViewer = true;
-      break;
-    }
+  for (let i = 0; i < nearby.length && filtered.length < CONFIG.MAX_PLAYERS; i++) {
+    const cand = nearby[i];
+    if (!isSameWorldLayer(viewer, cand)) continue;
+    if (cand.shortId === viewer.shortId) hasViewer = true;
+    filtered.push(cand);
   }
-  const source: ReadonlyArray<ActiveWorldPlayer> = hasViewer ? nearby : [viewer, ...nearby];
+  const source: ReadonlyArray<ActiveWorldPlayer> = hasViewer ? filtered : [viewer, ...filtered];
   const count = Math.min(CONFIG.MAX_PLAYERS, source.length);
   const playersBytes = count * SNAPSHOT_PLAYER_STRIDE;
   const buf = Buffer.allocUnsafe(

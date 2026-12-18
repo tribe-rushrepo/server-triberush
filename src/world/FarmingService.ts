@@ -414,8 +414,12 @@ export class FarmingService {
     // (Prevents a full Water Bucket from endlessly refilling instead of pouring on crops near water/wells!)
     const clickDist = Math.hypot(rawX - player.x, rawY - player.y);
     const shouldTryScoop = held.itemId === 'wooden_bucket' || !clickedTile;
-    if (shouldTryScoop && isWaterSourceAtPoint(ctx, rawX, rawY, 34)) {
-      const playerNearWater = isWaterSourceAtPoint(ctx, player.x, player.y, CONFIG.BUCKET_REACH_RADIUS);
+    const isCaveScoop =
+      player.worldLayer === 'cave' &&
+      shouldTryScoop &&
+      ctx.undergroundService.isPlayerNearCaveWater(player);
+    if (isCaveScoop || (shouldTryScoop && player.worldLayer !== 'mineshaft' && player.worldLayer !== 'cave' && isWaterSourceAtPoint(ctx, rawX, rawY, 34))) {
+      const playerNearWater = isCaveScoop || isWaterSourceAtPoint(ctx, player.x, player.y, CONFIG.BUCKET_REACH_RADIUS);
       if (!playerNearWater && clickDist > CONFIG.BUCKET_REACH_RADIUS + 20) {
         return { ok: false, error: 'Walk closer to the water edge to fill your Wooden Bucket.' };
       }

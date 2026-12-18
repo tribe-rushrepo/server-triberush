@@ -135,6 +135,8 @@ export interface WorldTreeNode {
   isSnow?: boolean;
 }
 
+export type WorldLayerKind = 'surface' | 'cave' | 'mineshaft';
+
 export interface WorldRockNode {
   id: number;
   kind: 0 | 1 | 2 | 3 | 4 | 5 | 6;
@@ -144,8 +146,10 @@ export interface WorldRockNode {
   radius: number;
   rotation: number;
   hasCoal: boolean;
-  dropItemId: 'coal' | 'stone';
-  dropCount: 3 | 4 | 5 | 8;
+  hasIron?: boolean;
+  dropItemId: 'coal' | 'stone' | 'iron_ore';
+  dropCount: number;
+  bonusStoneDrops?: number;
   hp: number;
   maxHp: number;
   destroyedAt: number | null;
@@ -211,6 +215,8 @@ export interface WorldGroundDrop {
   spawnedAt: number;
   droppedByPlayer?: boolean;
   durability?: number;
+  worldLayer?: WorldLayerKind;
+  worldLayerInstanceId?: number;
 }
 
 export interface WorldPlacedChest {
@@ -656,4 +662,9 @@ export interface ActiveWorldPlayer {
   lastShovelDigAt?: number;
   seatedBenchId?: number | null;
   seatedSeatIdx?: 0 | 1;
+  worldLayer?: WorldLayerKind;
+  worldLayerInstanceId?: number;
+  surfaceReturnX?: number;
+  surfaceReturnY?: number;
+  undergroundPortalCooldownUntil?: number;
 }
