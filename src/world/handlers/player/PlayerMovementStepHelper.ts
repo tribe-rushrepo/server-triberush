@@ -2,6 +2,7 @@ import { CONFIG } from '../../../config/index.js';
 import type { ActiveWorldPlayer, QueuedPlayerInput } from '../../../models/types.js';
 import type { ShelterCheck, SurvivalDamageEvent } from '../../SurvivalService.js';
 import { resolvePlayerOutOfBoats } from '../../pirateBoatCollision.js';
+import { computeSurfaceMovementStep } from '../../terrain/surfaceMovementPhysics.js';
 import { applyLimitlessInfinityMovement } from '../admin/AdminLimitlessInfinityHelper.js';
 import type { WorldRoomContext } from '../roomContext.js';
 
@@ -87,6 +88,8 @@ export function enqueuePlayerInputState(
 export function clearPlayerInputQueue(player: ActiveWorldPlayer): void {
   if (player.inputQueue) player.inputQueue.length = 0;
   player.inputTimeCredit = 0;
+  player.iceVx = 0;
+  player.iceVy = 0;
 }
 
 function applySingleMovementSlice(
@@ -96,11 +99,26 @@ function applySingleMovementSlice(
   now: number,
   effectiveBaseSpeed: number
 ): void {
+  const onIce = ctx.world.isPointOnFrozenIce(p.x, p.y);
   const terrainMult = ctx.world.getMovementSpeedMultiplier(p.x, p.y);
-  const effectiveSpeed =
-    now < (p.domainParalyzedUntil || 0) ? 0 : effectiveBaseSpeed * terrainMult;
-  p.vx = p.moveX * effectiveSpeed;
-  p.vy = p.moveY * effectiveSpeed;
+  const surf = computeSurfaceMovementStep({
+    x: p.x,
+    y: p.y,
+    moveX: p.moveX,
+    moveY: p.moveY,
+    effectiveBaseSpeed,
+    terrainMult,
+    onIce,
+    worldSize: ctx.world.size,
+    dt: sliceDt,
+    prevIceVx: p.iceVx ?? 0,
+    prevIceVy: p.iceVy ?? 0,
+    paralyzed: now < (p.domainParalyzedUntil || 0)
+  });
+  p.vx = surf.vx;
+  p.vy = surf.vy;
+  p.iceVx = surf.iceVx;
+  p.iceVy = surf.iceVy;
 
   const kbDecay = Math.exp(-CONFIG.KNOCKBACK_DAMPING * sliceDt);
   p.kbVx *= kbDecay;
@@ -118,9 +136,13 @@ function applySingleMovementSlice(
     totalVy = infVel.vy;
   }
   if (totalVx !== 0 || totalVy !== 0) {
+    const prevX = p.x;
+    const prevY = p.y;
+    const intendedX = totalVx * sliceDt;
+    const intendedY = totalVy * sliceDt;
     const resolved = ctx.world.resolvePositionInto(
-      p.x + totalVx * sliceDt,
-      p.y + totalVy * sliceDt,
+      prevX + intendedX,
+      prevY + intendedY,
       CONFIG.PLAYER_RADIUS,
       resolvePosScratch
     );
@@ -138,6 +160,15 @@ function applySingleMovementSlice(
     } else {
       p.x = resolved.x;
       p.y = resolved.y;
+    }
+    // Slide cleanly along solid walls/trees on ice instead of banking blocked momentum
+    if (surf.onIce && sliceDt > 0.0005) {
+      if (Math.abs(intendedX) > 0.5 && Math.abs(p.x - prevX) < Math.abs(intendedX) * 0.35) {
+        p.iceVx = (p.iceVx ?? 0) * 0.2;
+      }
+      if (Math.abs(intendedY) > 0.5 && Math.abs(p.y - prevY) < Math.abs(intendedY) * 0.35) {
+        p.iceVy = (p.iceVy ?? 0) * 0.2;
+      }
     }
   } else if (ctx.placedBoats.size > 0) {
     const boatResolved = resolvePlayerOutOfBoats(

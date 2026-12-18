@@ -23,29 +23,20 @@ const makeAcct = (id: string, username: string): PlayerProfileData => ({
 });
 
 describe('Phase 15: The Beach, Archipelago & Pirate Seas', () => {
-  it('expands world to 520,000x520,000 (3x area) with 18 non-circular disjoint islands (11 Oak + 7 Snow), Pirate Boat open-sea voyages, Mainland spawns & 85,600/300,000->520,000 migration', () => {
+  it('expands world to 520,000x520,000 (3x area) with 20 unified continents & islands (15 Oak + 5 Snow), open-sea channels, Boat voyages, Mainland spawns & legacy coordinate migration', () => {
     assert.equal(CONFIG.WORLD_SIZE, 520000);
-    assert.equal(ARCHIPELAGO_ISLANDS.length, 18);
+    assert.equal(ARCHIPELAGO_ISLANDS.length, 20);
     const mainland = ARCHIPELAGO_ISLANDS[0];
     assert.equal(mainland.key, 'main');
     assert.equal(mainland.cx, 260000);
     assert.equal(mainland.cy, 260000);
 
-    // Verify all 18 islands have ample open-sea sailing channels between every pair
-    const BOAT_SPEED = 310;
-    const sampleShore = (isl: (typeof ARCHIPELAGO_ISLANDS)[number]) => {
-      const pts: Array<[number, number]> = [];
-      for (let i = 0; i < 72; i++) {
-        const pt = getIslandPointAt(isl, (i / 72) * Math.PI * 2, 1);
-        pts.push([pt.x, pt.y]);
-      }
-      return pts;
-    };
-    const shores = ARCHIPELAGO_ISLANDS.map(sampleShore);
-    const minShoreDist = (idxA: number, idxB: number) => {
+    // Verify all 20 landmasses remain cleanly separated by navigable seawater channels,
+    // and every Snow Tundra continent sits >= 45,000 px away from every Oak landmass.
+    const minPolyDist = (a: (typeof ARCHIPELAGO_ISLANDS)[number], b: (typeof ARCHIPELAGO_ISLANDS)[number]) => {
       let best = Infinity;
-      for (const [x1, y1] of shores[idxA]) {
-        for (const [x2, y2] of shores[idxB]) {
+      for (const [x1, y1] of a.poly) {
+        for (const [x2, y2] of b.poly) {
           const d = Math.hypot(x1 - x2, y1 - y2);
           if (d < best) best = d;
         }
@@ -53,20 +44,21 @@ describe('Phase 15: The Beach, Archipelago & Pirate Seas', () => {
       return best;
     };
 
-    for (let i = 1; i < ARCHIPELAGO_ISLANDS.length; i++) {
-      const dMain = minShoreDist(0, i);
-      const secMain = dMain / BOAT_SPEED;
-      assert.ok(
-        secMain >= 95,
-        `Mainland -> ${ARCHIPELAGO_ISLANDS[i].key} must have open-sea channel (>= 95s at 310px/s), got ${secMain.toFixed(0)}s`
-      );
+    for (let i = 0; i < ARCHIPELAGO_ISLANDS.length; i++) {
       for (let j = i + 1; j < ARCHIPELAGO_ISLANDS.length; j++) {
-        const dPair = minShoreDist(i, j);
-        const secPair = dPair / BOAT_SPEED;
+        const a = ARCHIPELAGO_ISLANDS[i];
+        const b = ARCHIPELAGO_ISLANDS[j];
+        const dPair = minPolyDist(a, b);
         assert.ok(
-          secPair >= 35,
-          `${ARCHIPELAGO_ISLANDS[i].key} <-> ${ARCHIPELAGO_ISLANDS[j].key} must remain cleanly separated by open sea, got ${secPair.toFixed(0)}s`
+          dPair >= 2500,
+          `${a.key} <-> ${b.key} must remain cleanly separated by navigable sea (>= 2500px), got ${dPair.toFixed(0)}px`
         );
+        if (a.biome !== b.biome) {
+          assert.ok(
+            dPair >= 45000,
+            `Snow/Oak separation ${a.key} <-> ${b.key} must be >= 45,000px polar ocean, got ${dPair.toFixed(0)}px`
+          );
+        }
       }
     }
 

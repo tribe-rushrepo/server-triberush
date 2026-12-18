@@ -64,7 +64,8 @@ const COASTAL_HP_BY_KIND: Record<5 | 6 | 7 | 8 | 9, number> = {
 
 const ROCK_RADIUS_BY_TIER: Record<RockSizeTier, number> = { S: 34, M: 62, L: 106, XL: 148 };
 const ROCK_DROPS_BY_TIER: Record<RockSizeTier, 3 | 4 | 5 | 8> = { S: 3, M: 4, L: 5, XL: 8 };
-const ROCK_HP_BY_TIER: Record<RockSizeTier, number> = { S: 56, M: 88, L: 128, XL: 185 };
+const ROCK_STONE_HP_BY_TIER: Record<RockSizeTier, number> = { S: 52, M: 145, L: 340, XL: 620 };
+const ROCK_COAL_HP_BY_TIER: Record<RockSizeTier, number> = { S: 56, M: 160, L: 380, XL: 680 };
 
 /**
  * Deterministic Outer-Island & Snow Biome Generator (100% Backend <-> Frontend RNG parity).
@@ -84,25 +85,24 @@ export function populateArchipelagoOuterIslands(target: OuterIslandsPopulateTarg
   for (let islIdx = 1; islIdx < ARCHIPELAGO_ISLANDS.length; islIdx++) {
     const isl = ARCHIPELAGO_ISLANDS[islIdx];
     const isSnow = isl.biome === 'snow';
-    const areaScale = (isl.rx * isl.ry) / (11500 * 11500);
-    const cosR = Math.cos(isl.rotation || 0);
-    const sinR = Math.sin(isl.rotation || 0);
-    const sampleIslandPt = (maxRad: number): { x: number; y: number } => {
-      const ang = rng() * Math.PI * 2;
-      const radFrac = Math.sqrt(rng()) * maxRad;
-      const lx = Math.cos(ang) * isl.rx * radFrac * 1.12;
-      const ly = Math.sin(ang) * isl.ry * radFrac * 1.12;
-      return {
-        x: Math.round(isl.cx + lx * cosR - ly * sinR),
-        y: Math.round(isl.cy + lx * sinR + ly * cosR)
-      };
-    };
+    const areaScale = Math.min(3.5, Math.max(0.42, isl.areaPxSq / (Math.PI * 13000 * 13000)));
+    const bb = isl.bbox;
+    const bbW = bb.maxX - bb.minX;
+    const bbH = bb.maxY - bb.minY;
+    const sampleIslandPt = (_maxRad: number): { x: number; y: number } => ({
+      x: Math.round(bb.minX + rng() * bbW),
+      y: Math.round(bb.minY + rng() * bbH)
+    });
 
-    // 0. Frozen Lakes (everywhere across Snow islands) & Crocodile / Duck Lakes (Outer Oak islands)
-    const desiredLakes = isSnow ? Math.max(7, Math.min(16, Math.round(7.5 * areaScale))) : 1;
-    const lakeMaxRad = isSnow ? Math.min(0.82, isl.greenRatio - 0.04) : 0.56;
+    // 0. Frozen Lakes (abundant across Snow Tundras) & Crocodile / Duck Lakes (Oak Continents & Isles)
+    const desiredLakes = isSnow
+      ? Math.max(6, Math.min(18, Math.round(7.0 * areaScale)))
+      : isl.isContinent
+        ? Math.max(2, Math.min(4, Math.round(areaScale)))
+        : 1;
+    const lakeMaxRad = isSnow ? Math.min(0.84, isl.greenRatio - 0.03) : 0.78;
     let placedLakes = 0;
-    for (let attempt = 0; attempt < desiredLakes * 22 && placedLakes < desiredLakes; attempt++) {
+    for (let attempt = 0; attempt < desiredLakes * 30 && placedLakes < desiredLakes; attempt++) {
       const { x, y } = sampleIslandPt(lakeMaxRad);
       if (getNormalizedIslandRadialRatio(isl, x, y) > lakeMaxRad) continue;
       const outerRadius = isSnow
@@ -140,7 +140,8 @@ export function populateArchipelagoOuterIslands(target: OuterIslandsPopulateTarg
           ry: lakeWorldRy,
           rotation,
           contour: lakePoly,
-          multiplier: 1.08
+          multiplier: 1.22,
+          isIce: true
         });
       } else {
         target.addSpeedZone({
@@ -203,7 +204,7 @@ export function populateArchipelagoOuterIslands(target: OuterIslandsPopulateTarg
       if (target.overlapsAnySolid(x, y, radius + 34)) continue;
 
       const rotation = Number((rng() * Math.PI * 2).toFixed(3));
-      const maxHp = ROCK_HP_BY_TIER[sizeTier] + (hasCoal ? 8 : 0);
+      const maxHp = hasCoal ? ROCK_COAL_HP_BY_TIER[sizeTier] : ROCK_STONE_HP_BY_TIER[sizeTier];
       const node: WorldRockNode = {
         id: nextRockId++,
         kind,
@@ -227,12 +228,12 @@ export function populateArchipelagoOuterIslands(target: OuterIslandsPopulateTarg
       placedRocks++;
     }
 
-    // 2. Trees (Dense Snowy Oak Forests 0..4 on Snow Biome; Coastal 5..9 on Oak islands)
+    // 2. Trees (Dense Snowy Oak Forests 0..4 on Snow Biome; Coastal 5..9 on Oak continents/islands)
     const targetTrees = isSnow
-      ? Math.min(2400, Math.max(950, Math.round(1150 * areaScale)))
-      : Math.min(440, Math.max(140, Math.round(340 * areaScale)));
+      ? Math.min(2400, Math.max(920, Math.round(1050 * areaScale)))
+      : Math.min(680, Math.max(195, Math.round(310 * areaScale)));
     const treeMaxRad = isSnow ? Math.min(0.86, isl.greenRatio + 0.04) : 0.93;
-    const treeAttempts = isSnow ? targetTrees * 10 : targetTrees * 8;
+    const treeAttempts = isSnow ? targetTrees * 12 : targetTrees * 10;
     let placedTrees = 0;
     for (let attempt = 0; attempt < treeAttempts && placedTrees < targetTrees; attempt++) {
       const { x, y } = sampleIslandPt(treeMaxRad);

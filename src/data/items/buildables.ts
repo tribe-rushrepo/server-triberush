@@ -457,7 +457,7 @@ export const BUILDABLE_ITEMS: readonly Omit<ItemDefinition, 'netId'>[] = [
   },
   {
     id: 'pirate_boat',
-    name: 'Pirate Boat',
+    name: 'Boat',
     category: 'Build',
     maxStack: 1,
     iconKey: 'pirate_boat',

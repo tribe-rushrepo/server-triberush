@@ -584,6 +584,8 @@ export interface ActiveWorldPlayer {
   y: number;
   vx: number;
   vy: number;
+  iceVx?: number; // Slippery ice glide momentum X
+  iceVy?: number; // Slippery ice glide momentum Y
   kbVx: number; // Knockback velocity X
   kbVy: number; // Knockback velocity Y
   moveX: number;

@@ -28,18 +28,15 @@ export function spawnBiomeWildlifeEntities(
 
   const sampleIslandTurf = (
     isl: IslandSpec,
-    maxFrac: number
+    _maxFrac: number
   ): { x: number; y: number } | null => {
-    const cosR = Math.cos(isl.rotation || 0);
-    const sinR = Math.sin(isl.rotation || 0);
+    const bb = isl.bbox;
+    const bbW = bb.maxX - bb.minX;
+    const bbH = bb.maxY - bb.minY;
     const limitRatio = isl.biome === 'snow' ? Math.min(0.86, isl.greenRatio + 0.02) : isl.greenRatio - 0.03;
-    for (let tries = 0; tries < 24; tries++) {
-      const a = rng() * Math.PI * 2;
-      const r = Math.sqrt(rng()) * maxFrac;
-      const lx = Math.cos(a) * isl.rx * r;
-      const ly = Math.sin(a) * isl.ry * r;
-      const x = Math.round(isl.cx + lx * cosR - ly * sinR);
-      const y = Math.round(isl.cy + lx * sinR + ly * cosR);
+    for (let tries = 0; tries < 28; tries++) {
+      const x = Math.round(bb.minX + rng() * bbW);
+      const y = Math.round(bb.minY + rng() * bbH);
       if (getNormalizedIslandRadialRatio(isl, x, y) > limitRatio) continue;
       if (world.overlapsWaterOrMud(x, y, 42)) continue;
       if (world.overlapsAnySolid(x, y, 36)) continue;

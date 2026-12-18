@@ -32,6 +32,7 @@ function findClearTotemSpot(room: WorldRoom): { x: number; y: number } {
         for (let oy = -192; oy <= 192; oy += 64) {
           if (
             room.world.overlapsWaterOrMud(cx + ox, cy + oy, 64) ||
+            room.world.isPointInTallgrass(cx + ox, cy + oy, 64) ||
             room.world.overlapsAnySolid(cx + ox, cy + oy, 56)
           ) {
             blocked = true;

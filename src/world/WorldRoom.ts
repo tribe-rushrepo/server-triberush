@@ -533,7 +533,7 @@ export class WorldRoom {
     const player = this.playersById.get(playerId);
     if (!player || player.isDead) return { ok: false, error: 'Player not available.' };
     const boat = this.placedBoats.get(boatId);
-    if (!boat) return { ok: false, error: 'Pirate Boat not found.' };
+    if (!boat) return { ok: false, error: 'Boat not found.' };
     const res = this.dirtyIfOk(
       this.pirateBoatService.handleInteractBoat({
         player,

@@ -55,8 +55,8 @@ const HP_BY_KIND = [84, 120, 64, 84, 72, 78, 74, 76, 84, 112] as const;
 const SIZE_TIERS: readonly RockSizeTier[] = ['S', 'M', 'L'];
 const RADIUS_BY_TIER: Record<RockSizeTier, number> = { S: 34, M: 62, L: 106, XL: 148 };
 const DROPS_BY_TIER: Record<RockSizeTier, 3 | 4 | 5 | 8> = { S: 3, M: 4, L: 5, XL: 8 };
-const STONE_HP_BY_TIER: Record<RockSizeTier, number> = { S: 52, M: 82, L: 118, XL: 168 };
-const COAL_HP_BY_TIER: Record<RockSizeTier, number> = { S: 56, M: 88, L: 126, XL: 178 };
+const STONE_HP_BY_TIER: Record<RockSizeTier, number> = { S: 52, M: 145, L: 340, XL: 620 };
+const COAL_HP_BY_TIER: Record<RockSizeTier, number> = { S: 56, M: 160, L: 380, XL: 680 };
 
 /**
  * Populates the expanded Mainland outer belt outside the legacy 25,600x25,600 core box
@@ -70,16 +70,13 @@ export function populateMainlandOuterRim(target: MainlandOuterRimTarget): void {
   const mainIsl = ARCHIPELAGO_ISLANDS[0];
   const innerMin = MAINLAND_LEGACY_OFFSET + 280;
   const innerMax = MAINLAND_LEGACY_OFFSET + 25600 - 280;
-  const cosR = Math.cos(mainIsl.rotation || 0);
-  const sinR = Math.sin(mainIsl.rotation || 0);
+  const bb = mainIsl.bbox;
+  const bbW = bb.maxX - bb.minX;
+  const bbH = bb.maxY - bb.minY;
 
   const sampleRimPt = (maxRatio: number): { x: number; y: number; ratio: number } | null => {
-    const spanX = mainIsl.rx * maxRatio * 1.28;
-    const spanY = mainIsl.ry * maxRatio * 1.28;
-    const lx = (rng() * 2 - 1) * spanX;
-    const ly = (rng() * 2 - 1) * spanY;
-    const x = Math.round(mainIsl.cx + lx * cosR - ly * sinR);
-    const y = Math.round(mainIsl.cy + lx * sinR + ly * cosR);
+    const x = Math.round(bb.minX + rng() * bbW);
+    const y = Math.round(bb.minY + rng() * bbH);
     if (x >= innerMin && x <= innerMax && y >= innerMin && y <= innerMax) return null;
     const ratio = getNormalizedIslandRadialRatio(mainIsl, x, y);
     if (ratio > maxRatio) return null;
@@ -184,7 +181,7 @@ export function populateMainlandOuterRim(target: MainlandOuterRimTarget): void {
   }
 
   // 4. Mainland Rim Trees (Oak/Beech inland, Coastal Palms & Screw Pines along shore rim)
-  const targetTrees = 720;
+  const targetTrees = 1150;
   let placedTrees = 0;
   for (let attempt = 0; attempt < targetTrees * 16 && placedTrees < targetTrees; attempt++) {
     const pt = sampleRimPt(0.945);

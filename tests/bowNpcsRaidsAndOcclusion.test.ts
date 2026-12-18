@@ -30,11 +30,15 @@ function createCleanRoom(seed = 20262401) {
   const ctx = room.getRoomContext();
   let clearX = snapTileCenter(CONFIG.SPAWN_CENTER + 3200);
   let clearY = snapTileCenter(CONFIG.SPAWN_CENTER + 3200);
-  outer: for (let dy = -1200; dy <= 1200; dy += 128) {
-    for (let dx = -1200; dx <= 1200; dx += 128) {
+  outer: for (let dy = -4800; dy <= 4800; dy += 128) {
+    for (let dx = -4800; dx <= 4800; dx += 128) {
       const cx = snapTileCenter(CONFIG.SPAWN_CENTER + 3200 + dx);
       const cy = snapTileCenter(CONFIG.SPAWN_CENTER + 3200 + dy);
-      if (!ctx.world.overlapsWaterOrMud(cx, cy, 420) && !ctx.world.overlapsAnySolid(cx, cy, 420)) {
+      if (
+        !ctx.world.overlapsWaterOrMud(cx, cy, 420) &&
+        !ctx.world.isPointInTallgrass(cx, cy, 420) &&
+        !ctx.world.overlapsAnySolid(cx, cy, 420)
+      ) {
         clearX = cx;
         clearY = cy;
         break outer;

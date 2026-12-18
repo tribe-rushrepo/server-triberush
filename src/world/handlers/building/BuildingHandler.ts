@@ -127,22 +127,22 @@ export function placeBuildableEntityCore(
       ? targetY
       : player.y + Math.sin(player.angle) * 72;
 
-  // 0. Placing a Pirate Boat (Seawater ONLY — Shallow or Deep, allowed even outside Tribe Totem territory!)
+  // 0. Placing a Boat (Seawater or Wide Navigable River, allowed even outside Tribe Totem territory)
   if (placeCfg.kind === 'pirate_boat') {
     const placeX = Math.round(rawX);
     const placeY = Math.round(rawY);
     if (Math.hypot(placeX - player.x, placeY - player.y) > placeCfg.maxDistance + 84) {
-      return { ok: false, error: 'Aim closer to nearby seawater to launch the Pirate Boat.' };
+      return { ok: false, error: 'Aim closer to nearby seawater or navigable river to launch the Boat.' };
     }
     const boatStat = getVaultBoatStatus(ctx, player);
     if (boatStat.loadedBoatsCount >= CONFIG.MAX_PIRATE_BOATS_PER_TRIBE) {
       return {
         ok: false,
-        error: `Maximum ${CONFIG.MAX_PIRATE_BOATS_PER_TRIBE} Pirate Boats per Tribe.`
+        error: `Maximum ${CONFIG.MAX_PIRATE_BOATS_PER_TRIBE} Boats per Tribe.`
       };
     }
     if (ctx.placedBoats.size >= CONFIG.MAX_WORLD_PIRATE_BOATS) {
-      return { ok: false, error: 'World Pirate Boat limit reached.' };
+      return { ok: false, error: 'World Boat limit reached.' };
     }
     const check = ctx.pirateBoatService.canPlaceBoatAt(
       ctx.world,

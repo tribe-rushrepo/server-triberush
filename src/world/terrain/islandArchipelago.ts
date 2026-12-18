@@ -1,6 +1,18 @@
 /**
- * Deterministic 520,000 x 520,000 Vast 3x Archipelago & Snow Biome Geography (Shared Backend + Frontend Parity).
+ * Deterministic 520,000 x 520,000 Unified Single-Polygon Continents & Archipelago Geography
+ * (Shared Backend <-> Frontend 1:1 Parity).
  */
+import {
+  BEACH_BAND_PX,
+  MID_SEA_PX,
+  SHALLOW_SEA_PX,
+  SHELF_SEA_PX,
+  getIslandClosestCoast,
+  getIslandSignedDistance,
+  isPointInsidePolygon,
+  sampleIslandPerimeterPoint,
+  type ClosestShoreSample
+} from './continentSdf.js';
 import {
   ARCHIPELAGO_ISLANDS,
   ARCHIPELAGO_WORLD_SIZE,
@@ -13,77 +25,29 @@ import {
 export {
   ARCHIPELAGO_ISLANDS,
   ARCHIPELAGO_WORLD_SIZE,
+  BEACH_BAND_PX,
   MAINLAND_LEGACY_OFFSET,
+  MID_SEA_PX,
+  SHALLOW_SEA_PX,
+  SHELF_SEA_PX,
+  getIslandClosestCoast,
+  getIslandSignedDistance,
+  isPointInsidePolygon,
+  sampleIslandPerimeterPoint,
   type ArchipelagoZoneKind,
+  type ClosestShoreSample,
   type IslandBiomeKind,
   type IslandSpec
 };
 
-export function getIslandModulation(isl: IslandSpec, angle: number): number {
-  let mod = 1;
-  for (let i = 0; i < isl.lobes.length; i++) {
-    const lobe = isl.lobes[i];
-    mod += lobe[1] * Math.sin(lobe[0] * angle + lobe[2]);
-  }
-  return mod;
-}
-
-export function getIslandPointAt(
-  isl: IslandSpec,
-  angle: number,
-  scale = 1
-): { x: number; y: number } {
-  const mod = getIslandModulation(isl, angle) * scale;
-  const lx = Math.cos(angle) * isl.rx * mod;
-  const ly = Math.sin(angle) * isl.ry * mod;
-  const rot = isl.rotation || 0;
-  if (rot === 0) {
-    return { x: isl.cx + lx, y: isl.cy + ly };
-  }
-  const cosR = Math.cos(rot);
-  const sinR = Math.sin(rot);
-  return {
-    x: isl.cx + lx * cosR - ly * sinR,
-    y: isl.cy + lx * sinR + ly * cosR
-  };
-}
-
-export function getNormalizedIslandRadialRatio(
-  isl: IslandSpec,
-  x: number,
-  y: number
-): number {
-  const dx = x - isl.cx;
-  const dy = y - isl.cy;
-  const maxR = Math.max(isl.rx, isl.ry) * 1.68;
-  // Fast bounding-box reject (skips trig & harmonics for 90%+ of islands)
-  if (Math.abs(dx) > maxR || Math.abs(dy) > maxR) {
-    return 999;
-  }
-  const rot = isl.rotation || 0;
-  let lx = dx;
-  let ly = dy;
-  if (rot !== 0) {
-    const cosR = Math.cos(-rot);
-    const sinR = Math.sin(-rot);
-    lx = dx * cosR - dy * sinR;
-    ly = dx * sinR + dy * cosR;
-  }
-  const nx = lx / isl.rx;
-  const ny = ly / isl.ry;
-  const distSq = nx * nx + ny * ny;
-  if (distSq > 2.65) {
-    return 999;
-  }
-  const angle = Math.atan2(ny, nx);
-  const mod = getIslandModulation(isl, angle);
-  return Math.sqrt(distSq) / Math.max(0.35, mod);
-}
+export const SHALLOW_SEA_MAX_RATIO = 1.042;
+export const MID_SEA_MAX_RATIO = 1.125;
 
 export interface ArchipelagoPointInfo {
   zone: ArchipelagoZoneKind;
   island: IslandSpec | null;
   radialRatio: number;
+  signedDistPx: number;
   speedMult: number;
   blocksFoot: boolean;
   isSeawater: boolean;
@@ -91,8 +55,108 @@ export interface ArchipelagoPointInfo {
   isSnowy: boolean;
 }
 
-export const SHALLOW_SEA_MAX_RATIO = 1.042;
-export const MID_SEA_MAX_RATIO = 1.125;
+export function signedDistToRatio(isl: IslandSpec, d: number): number {
+  if (d <= -BEACH_BAND_PX) {
+    return Math.max(0.05, isl.greenRatio - (-d - BEACH_BAND_PX) / 14000);
+  }
+  if (d <= 0) {
+    return isl.greenRatio + (1.0 - isl.greenRatio) * ((d + BEACH_BAND_PX) / BEACH_BAND_PX);
+  }
+  if (d <= SHALLOW_SEA_PX) {
+    return 1.0 + (SHALLOW_SEA_MAX_RATIO - 1.0) * (d / SHALLOW_SEA_PX);
+  }
+  if (d <= MID_SEA_PX) {
+    return (
+      SHALLOW_SEA_MAX_RATIO +
+      (MID_SEA_MAX_RATIO - SHALLOW_SEA_MAX_RATIO) *
+        ((d - SHALLOW_SEA_PX) / (MID_SEA_PX - SHALLOW_SEA_PX))
+    );
+  }
+  return MID_SEA_MAX_RATIO + (d - MID_SEA_PX) / 14000;
+}
+
+export function ratioToSignedDist(isl: IslandSpec, ratio: number): number {
+  if (ratio <= isl.greenRatio) {
+    return -BEACH_BAND_PX - (isl.greenRatio - ratio) * 14000;
+  }
+  if (ratio <= 1.0) {
+    const frac = (ratio - isl.greenRatio) / Math.max(0.001, 1.0 - isl.greenRatio);
+    return -BEACH_BAND_PX * (1 - frac);
+  }
+  if (ratio <= SHALLOW_SEA_MAX_RATIO) {
+    return SHALLOW_SEA_PX * ((ratio - 1.0) / (SHALLOW_SEA_MAX_RATIO - 1.0));
+  }
+  if (ratio <= MID_SEA_MAX_RATIO) {
+    return (
+      SHALLOW_SEA_PX +
+      (MID_SEA_PX - SHALLOW_SEA_PX) *
+        ((ratio - SHALLOW_SEA_MAX_RATIO) / (MID_SEA_MAX_RATIO - SHALLOW_SEA_MAX_RATIO))
+    );
+  }
+  return MID_SEA_PX + (ratio - MID_SEA_MAX_RATIO) * 14000;
+}
+
+export function getIslandModulation(_isl: IslandSpec, _angle: number): number {
+  return 1;
+}
+
+export function getIslandPointAt(
+  isl: IslandSpec,
+  angle: number,
+  scale = 1
+): { x: number; y: number } {
+  const offsetPx = ratioToSignedDist(isl, scale);
+  return sampleIslandPerimeterPoint(isl, angle, offsetPx);
+}
+
+export function getNormalizedIslandRadialRatio(
+  isl: IslandSpec,
+  x: number,
+  y: number
+): number {
+  const d = getIslandSignedDistance(isl, x, y);
+  if (d >= 999999) return 999;
+  return signedDistToRatio(isl, d);
+}
+
+/**
+ * Returns exact signed distance (in px) to the nearest unified landmass shoreline
+ * (`< 0` inside dry land, `> 0` in ocean). Fast O(1) for interior & deep sea.
+ */
+export function getArchipelagoCoastalDistance(
+  x: number,
+  y: number,
+  worldSize: number
+): { distPx: number; island: IslandSpec | null } {
+  if (worldSize < 50000) return { distPx: -6000, island: null };
+  let bestD = 999999;
+  let bestIsl: IslandSpec | null = null;
+  let minBboxD = 999999;
+
+  for (let i = 0; i < ARCHIPELAGO_ISLANDS.length; i++) {
+    const isl = ARCHIPELAGO_ISLANDS[i];
+    const d = getIslandSignedDistance(isl, x, y);
+    if (d < bestD) {
+      bestD = d;
+      bestIsl = isl;
+      if (d <= -4000) break;
+    } else if (d >= 999999 && bestD >= 999999) {
+      const bb = isl.bbox;
+      const dx = x < bb.minX ? bb.minX - x : x > bb.maxX ? x - bb.maxX : 0;
+      const dy = y < bb.minY ? bb.minY - y : y > bb.maxY ? y - bb.maxY : 0;
+      const bd = Math.hypot(dx, dy);
+      if (bd < minBboxD) {
+        minBboxD = bd;
+        bestIsl = isl;
+      }
+    }
+  }
+
+  return {
+    distPx: bestD < 999999 ? bestD : Math.max(4400, minBboxD),
+    island: bestIsl
+  };
+}
 
 export function classifyArchipelagoPoint(
   x: number,
@@ -104,6 +168,7 @@ export function classifyArchipelagoPoint(
       zone: 'main_grass',
       island: null,
       radialRatio: 0,
+      signedDistPx: -6000,
       speedMult: 1,
       blocksFoot: false,
       isSeawater: false,
@@ -113,23 +178,25 @@ export function classifyArchipelagoPoint(
   }
 
   let bestIsl: IslandSpec | null = null;
-  let bestRatio = 999;
+  let bestDist = 999999;
 
   for (let i = 0; i < ARCHIPELAGO_ISLANDS.length; i++) {
     const isl = ARCHIPELAGO_ISLANDS[i];
-    const r = getNormalizedIslandRadialRatio(isl, x, y);
-    if (r < bestRatio) {
-      bestRatio = r;
+    const d = getIslandSignedDistance(isl, x, y);
+    if (d < bestDist) {
+      bestDist = d;
       bestIsl = isl;
-      if (r <= 0.85) break;
+      if (d <= -1400) break;
     }
   }
 
-  if (!bestIsl || bestRatio > MID_SEA_MAX_RATIO) {
+  if (!bestIsl || bestDist > MID_SEA_PX) {
+    const ratio = bestIsl && bestDist < 999999 ? signedDistToRatio(bestIsl, bestDist) : 999;
     return {
       zone: 'deep_sea',
       island: bestIsl,
-      radialRatio: bestRatio,
+      radialRatio: ratio,
+      signedDistPx: bestDist,
       speedMult: 0.55,
       blocksFoot: true,
       isSeawater: true,
@@ -138,11 +205,14 @@ export function classifyArchipelagoPoint(
     };
   }
 
-  if (bestRatio > SHALLOW_SEA_MAX_RATIO) {
+  const bestRatio = signedDistToRatio(bestIsl, bestDist);
+
+  if (bestDist > SHALLOW_SEA_PX) {
     return {
       zone: 'mid_sea',
       island: bestIsl,
       radialRatio: bestRatio,
+      signedDistPx: bestDist,
       speedMult: 0.6,
       blocksFoot: true,
       isSeawater: true,
@@ -151,11 +221,12 @@ export function classifyArchipelagoPoint(
     };
   }
 
-  if (bestRatio > 1.0) {
+  if (bestDist > 0) {
     return {
       zone: 'shallow_sea',
       island: bestIsl,
       radialRatio: bestRatio,
+      signedDistPx: bestDist,
       speedMult: 0.68,
       blocksFoot: false,
       isSeawater: true,
@@ -165,11 +236,12 @@ export function classifyArchipelagoPoint(
   }
 
   const isSnowBiome = bestIsl.biome === 'snow';
-  if (bestRatio > bestIsl.greenRatio) {
+  if (bestDist > -BEACH_BAND_PX) {
     return {
       zone: isSnowBiome ? 'snow_sand' : 'beach_sand',
       island: bestIsl,
       radialRatio: bestRatio,
+      signedDistPx: bestDist,
       speedMult: 1.0,
       blocksFoot: false,
       isSeawater: false,
@@ -179,11 +251,12 @@ export function classifyArchipelagoPoint(
   }
 
   if (isSnowBiome) {
-    const isSnowRim = bestRatio >= bestIsl.greenRatio - 0.1;
+    const isSnowRim = bestDist >= -BEACH_BAND_PX - 1250;
     return {
       zone: isSnowRim ? 'snow_coastal' : 'snow_turf',
       island: bestIsl,
       radialRatio: bestRatio,
+      signedDistPx: bestDist,
       speedMult: 1.0,
       blocksFoot: false,
       isSeawater: false,
@@ -193,11 +266,12 @@ export function classifyArchipelagoPoint(
   }
 
   if (bestIsl.isMain) {
-    const isCoastalRim = bestRatio >= bestIsl.greenRatio - 0.1;
+    const isCoastalRim = bestDist >= -BEACH_BAND_PX - 1400;
     return {
       zone: isCoastalRim ? 'main_coastal_grass' : 'main_grass',
       island: bestIsl,
       radialRatio: bestRatio,
+      signedDistPx: bestDist,
       speedMult: 1.0,
       blocksFoot: false,
       isSeawater: false,
@@ -210,6 +284,7 @@ export function classifyArchipelagoPoint(
     zone: 'island_lush',
     island: bestIsl,
     radialRatio: bestRatio,
+    signedDistPx: bestDist,
     speedMult: 1.0,
     blocksFoot: false,
     isSeawater: false,
@@ -224,15 +299,18 @@ export function getArchipelagoRadialRatioFast(
   worldSize: number
 ): number {
   if (worldSize < 50000) return 0;
-  let bestRatio = 999;
+  let bestDist = 999999;
+  let bestIsl: IslandSpec | null = null;
   for (let i = 0; i < ARCHIPELAGO_ISLANDS.length; i++) {
-    const r = getNormalizedIslandRadialRatio(ARCHIPELAGO_ISLANDS[i], x, y);
-    if (r < bestRatio) {
-      bestRatio = r;
-      if (r <= 0.85) return r;
+    const isl = ARCHIPELAGO_ISLANDS[i];
+    const d = getIslandSignedDistance(isl, x, y);
+    if (d < bestDist) {
+      bestDist = d;
+      bestIsl = isl;
+      if (d <= -1400) return signedDistToRatio(isl, d);
     }
   }
-  return bestRatio;
+  return bestIsl && bestDist < 999999 ? signedDistToRatio(bestIsl, bestDist) : 999;
 }
 
 export function getArchipelagoSpeedMultFast(
@@ -248,10 +326,6 @@ export function getArchipelagoSpeedMultFast(
   return 0.55;
 }
 
-/**
- * Returns true strictly when (x, y) lies inside dry island turf (green grass OR snow turf),
- * never on sandy beaches and never in shallow/deep seawater. Zero object allocation.
- */
 export function isStrictLandGrassPoint(
   x: number,
   y: number,
@@ -259,19 +333,12 @@ export function isStrictLandGrassPoint(
   marginRatio: number = 0.02
 ): boolean {
   if (worldSize < 50000) return true;
-  let bestIsl: IslandSpec | null = null;
-  let bestRatio = 999;
+  const marginPx = BEACH_BAND_PX + Math.max(0, marginRatio) * 10000;
   for (let i = 0; i < ARCHIPELAGO_ISLANDS.length; i++) {
-    const isl = ARCHIPELAGO_ISLANDS[i];
-    const r = getNormalizedIslandRadialRatio(isl, x, y);
-    if (r < bestRatio) {
-      bestRatio = r;
-      bestIsl = isl;
-      if (r <= 0.85) break;
-    }
+    const d = getIslandSignedDistance(ARCHIPELAGO_ISLANDS[i], x, y);
+    if (d <= -marginPx) return true;
   }
-  if (!bestIsl || bestRatio > 1.0) return false;
-  return bestRatio <= bestIsl.greenRatio - marginRatio;
+  return false;
 }
 
 export function clampFootPositionToIslandShalllows(
@@ -282,37 +349,37 @@ export function clampFootPositionToIslandShalllows(
 ): { x: number; y: number } {
   if (worldSize < 50000) return { x, y };
 
+  const maxAllowedDist = SHALLOW_SEA_PX * Math.max(0.5, (maxAllowedRatio - 1.0) / (SHALLOW_SEA_MAX_RATIO - 1.0));
   let bestIsl: IslandSpec = ARCHIPELAGO_ISLANDS[0];
-  let bestRatio = 999;
+  let bestDist = 999999;
+  let bestBboxDist = 999999;
+
   for (let i = 0; i < ARCHIPELAGO_ISLANDS.length; i++) {
     const isl = ARCHIPELAGO_ISLANDS[i];
-    const r = getNormalizedIslandRadialRatio(isl, x, y);
-    if (r < bestRatio) {
-      bestRatio = r;
+    const d = getIslandSignedDistance(isl, x, y);
+    if (d < bestDist) {
+      bestDist = d;
       bestIsl = isl;
-      if (r <= 0.85) break;
-    } else if (r === 999 && bestRatio > maxAllowedRatio) {
-      const approx = Math.hypot((x - isl.cx) / isl.rx, (y - isl.cy) / isl.ry);
-      if (approx < bestRatio) {
-        bestRatio = approx;
+      if (d <= maxAllowedDist) return { x, y };
+    } else if (d >= 999999 && bestDist >= 999999) {
+      const bb = isl.bbox;
+      const dx = x < bb.minX ? bb.minX - x : x > bb.maxX ? x - bb.maxX : 0;
+      const dy = y < bb.minY ? bb.minY - y : y > bb.maxY ? y - bb.maxY : 0;
+      const bd = Math.hypot(dx, dy);
+      if (bd < bestBboxDist) {
+        bestBboxDist = bd;
         bestIsl = isl;
       }
     }
   }
 
-  if (bestRatio <= maxAllowedRatio) {
-    return { x, y };
-  }
+  if (bestDist <= maxAllowedDist) return { x, y };
 
-  const dx = x - bestIsl.cx;
-  const dy = y - bestIsl.cy;
-  const rot = bestIsl.rotation || 0;
-  const cosR = Math.cos(-rot);
-  const sinR = Math.sin(-rot);
-  const lx = (dx * cosR - dy * sinR) / bestIsl.rx;
-  const ly = (dx * sinR + dy * cosR) / bestIsl.ry;
-  const angle = Math.atan2(ly, lx);
-  return getIslandPointAt(bestIsl, angle, maxAllowedRatio);
+  const shore = getIslandClosestCoast(bestIsl, x, y);
+  return {
+    x: shore.shoreX + shore.nx * maxAllowedDist,
+    y: shore.shoreY + shore.ny * maxAllowedDist
+  };
 }
 
 export interface WalkablePierZone {
@@ -330,8 +397,6 @@ export function getDockHutWingBoxes(
   rotationQuarter: number = 0
 ): Array<{ kind: 'structure'; id: number; x: number; y: number; halfW: number; halfH: number }> {
   const rot = ((Math.round(rotationQuarter) % 4) + 4) % 4;
-  // Unrotated (rot=0): Thin perimeter walls matching visual timber cabin (-148..+12 x -142..+114),
-  // opening the entire 136x232 interior room with wide 72px West & East doors (-36..+36)!
   const localWings = [
     { lx: -68, ly: -136, hw: 80, hh: 6 },
     { lx: -68, ly: 108, hw: 80, hh: 6 },
@@ -359,14 +424,7 @@ export function getDockHutWingBoxes(
       halfW = w.hh;
       halfH = w.hw;
     }
-    return {
-      kind: 'structure' as const,
-      id: structureId,
-      x: x + rx,
-      y: y + ry,
-      halfW,
-      halfH
-    };
+    return { kind: 'structure' as const, id: structureId, x: x + rx, y: y + ry, halfW, halfH };
   });
 }
 
@@ -377,7 +435,6 @@ export function getWatchtowerParapetBoxes(
   rotationQuarter: number = 0
 ): Array<{ kind: 'structure'; id: number; x: number; y: number; halfW: number; halfH: number }> {
   const rot = ((Math.round(rotationQuarter) % 4) + 4) % 4;
-  // Unrotated (rot=0): North (-Y), West (-X), East (+X) parapet walls; South (+Y) ladder open for climbing!
   const localWalls = [
     { lx: 0, ly: -50, hw: 52, hh: 7 },
     { lx: -50, ly: 0, hw: 7, hh: 52 },
@@ -402,14 +459,7 @@ export function getWatchtowerParapetBoxes(
       halfW = w.hh;
       halfH = w.hw;
     }
-    return {
-      kind: 'structure' as const,
-      id: structureId,
-      x: x + rx,
-      y: y + ry,
-      halfW,
-      halfH
-    };
+    return { kind: 'structure' as const, id: structureId, x: x + rx, y: y + ry, halfW, halfH };
   });
 }
 
@@ -437,9 +487,7 @@ export function isPointInsideAnyPier(
 ): boolean {
   if (piers.size === 0) return false;
   for (const p of piers.values()) {
-    if (Math.abs(x - p.x) <= p.halfW && Math.abs(y - p.y) <= p.halfH) {
-      return true;
-    }
+    if (Math.abs(x - p.x) <= p.halfW && Math.abs(y - p.y) <= p.halfH) return true;
   }
   return false;
 }
@@ -457,7 +505,6 @@ export function clampFootPositionWithPiers(
   const maxRatio = SHALLOW_SEA_MAX_RATIO - 0.003;
   if (info.radialRatio <= maxRatio) return { x, y };
 
-  // If stepping off the deep-water edge of a coastal dock pier, clamp to the pier deck edge
   for (const p of piers.values()) {
     if (Math.abs(x - p.x) <= p.halfW + 58 && Math.abs(y - p.y) <= p.halfH + 58) {
       return {
@@ -500,9 +547,7 @@ export function migrateLegacyArchipelagoPoint(
     for (let i = 0; i < LEGACY_85600_CENTERS.length && i < ARCHIPELAGO_ISLANDS.length; i++) {
       const [ox, oy] = LEGACY_85600_CENTERS[i];
       const isl = ARCHIPELAGO_ISLANDS[i];
-      const nx = (x - ox) / isl.rx;
-      const ny = (y - oy) / isl.ry;
-      const d = Math.hypot(nx, ny);
+      const d = Math.hypot((x - ox) / isl.rx, (y - oy) / isl.ry);
       if (d <= 1.48 && d < bestScore) {
         bestScore = d;
         bestIdx = i;

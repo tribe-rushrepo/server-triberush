@@ -30,6 +30,7 @@ export interface SpeedZone {
   y: number;
   radius: number; // Bounding radius for spatial bucket & fast-reject
   multiplier: number;
+  isIce?: boolean;
   rx?: number;
   ry?: number;
   rotation?: number;
@@ -202,4 +203,25 @@ export function isPointInsideFreeformZone(
     if (intersect) inside = !inside;
   }
   return inside;
+}
+
+export function isPointInIceSpeedZones(
+  list: readonly SpeedZone[] | undefined,
+  x: number,
+  y: number
+): boolean {
+  if (!list) return false;
+  for (let i = 0; i < list.length; i++) {
+    const z = list[i];
+    if (!z.isIce) continue;
+    if ((x - z.x) ** 2 + (y - z.y) ** 2 > z.radius * z.radius) continue;
+    if (z.contour && z.rx && z.ry) {
+      if (isPointInsideFreeformZone(x, y, z.x, z.y, z.rx, z.ry, z.rotation || 0, z.contour)) {
+        return true;
+      }
+    } else {
+      return true;
+    }
+  }
+  return false;
 }

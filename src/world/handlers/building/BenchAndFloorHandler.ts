@@ -116,7 +116,7 @@ export function handleSitBenchCore(
 ): { ok: boolean; seated?: boolean; seatIdx?: 0 | 1; error?: string } {
   const player = ctx.playersById.get(playerId);
   if (!player || player.isDead) return { ok: false, error: 'Player not available.' };
-  if (player.aboardBoatId) return { ok: false, error: 'Disembark the Pirate Boat first.' };
+  if (player.aboardBoatId) return { ok: false, error: 'Disembark the Boat first.' };
 
   const bench = ctx.placedStructures.get(structureId);
   if (!bench || bench.kind !== 'bench_chair') {

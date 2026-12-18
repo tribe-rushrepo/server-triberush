@@ -85,11 +85,11 @@ export function handleBlueprintRetrieveBoatCore(
   const player = ctx.playersById.get(playerId);
   if (!player || player.isDead) return { ok: false, error: 'Player not available.' };
   if (ctx.countPlayerItem(player, 'blueprint') < 1) {
-    return { ok: false, error: 'Hold or carry a Base Blueprint to retrieve your Pirate Boat.' };
+    return { ok: false, error: 'Hold or carry a Base Blueprint to retrieve your Boat.' };
   }
   const now = Date.now();
   if (now < player.combatUntil) {
-    return { ok: false, error: 'Cannot retrieve Pirate Boat during Combat Mode.' };
+    return { ok: false, error: 'Cannot retrieve Boat during Combat Mode.' };
   }
 
   const vaultKey = player.tribeId || player.id;
@@ -106,7 +106,7 @@ export function handleBlueprintRetrieveBoatCore(
 
   const boatStat = getVaultBoatStatus(ctx, player);
   if (boatStat.loadedBoatsCount === 0) {
-    return { ok: false, error: 'No Pirate Boat is currently loaded on the sea.' };
+    return { ok: false, error: 'No Boat is currently loaded on the water.' };
   }
 
   const hasTribePerm = player.tribeId ? ctx.tribeManager.hasBuildPermission(player) : true;
@@ -116,7 +116,7 @@ export function handleBlueprintRetrieveBoatCore(
   if (permittedBoats.length === 0) {
     return {
       ok: false,
-      error: 'Only Chief, High Chief, Chieftains, or the ship builder can retrieve Tribe Pirate Boats.'
+      error: 'Only Chief, High Chief, Chieftains, or the ship builder can retrieve Tribe Boats.'
     };
   }
 
@@ -124,13 +124,13 @@ export function handleBlueprintRetrieveBoatCore(
   if (emptyBoats.length === 0) {
     return {
       ok: false,
-      error: 'Cannot retrieve Pirate Boat while players are still present on board!'
+      error: 'Cannot retrieve Boat while players are still present on board!'
     };
   }
 
   const safeBoats = emptyBoats.filter((b) => now - b.lastDamagedAt >= CONFIG.COMBAT_MODE_MS);
   if (safeBoats.length === 0) {
-    return { ok: false, error: 'Cannot retrieve Pirate Boat while it is taking damage in combat.' };
+    return { ok: false, error: 'Cannot retrieve Boat while it is taking damage in combat.' };
   }
 
   safeBoats.sort((a, b) => {
@@ -154,7 +154,7 @@ export function handleBlueprintRetrieveBoatCore(
   syncBoatBlueprintForOwner(ctx, player.tribeId, player.id);
   ctx.emitPlayerEvent(player.id, {
     type: 'ACTION_NOTICE',
-    message: `Retrieved Pirate Boat into Blueprint (${nextCount}x stored · 3:00 cooldown)`
+    message: `Retrieved Boat into Blueprint (${nextCount}x stored · 3:00 cooldown)`
   });
   return { ok: true, boatId: targetBoat.id, storedCount: nextCount };
 }
@@ -322,10 +322,7 @@ export function findTerritoryObstructionCore(
 ): string | null {
   // Natural trees, rocks, and bushes do NOT block Load Base; any node colliding with a
   // deployed structure, wall, chest, torch, totem, farmland, or floor tile is auto-cleared.
-  for (let i = 0; i < ctx.world.fallenLogs.length; i++) {
-    const l = ctx.world.fallenLogs[i];
-    if (circleIntersectsSquare(l.x, l.y, l.coreRadius, cx, cy, halfPx)) return 'fallen logs';
-  }
+  // Check permanent water hazards first so players are never told to clear logs over a lake.
   for (let i = 0; i < ctx.world.lakes.length; i++) {
     const lk = ctx.world.lakes[i];
     if (circleIntersectsSquare(lk.x, lk.y, lk.outerRadius, cx, cy, halfPx)) return 'water';
@@ -337,6 +334,10 @@ export function findTerritoryObstructionCore(
   for (let i = 0; i < ctx.world.mudPatches.length; i++) {
     const md = ctx.world.mudPatches[i];
     if (circleIntersectsSquare(md.x, md.y, md.radius * 0.72, cx, cy, halfPx)) return 'mud';
+  }
+  for (let i = 0; i < ctx.world.fallenLogs.length; i++) {
+    const l = ctx.world.fallenLogs[i];
+    if (circleIntersectsSquare(l.x, l.y, l.coreRadius, cx, cy, halfPx)) return 'fallen logs';
   }
   for (const w of ctx.placedWalls.values()) {
     if (Math.abs(w.x - cx) <= halfPx + 8 && Math.abs(w.y - cy) <= halfPx + 8) return 'existing builds';

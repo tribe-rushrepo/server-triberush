@@ -53,15 +53,15 @@ const makeAcct = (id: string, username: string): PlayerProfileData => ({
 });
 
 describe('3x Archipelago Expansion, Snow Biome, Tallgrass Fields, Totem Auto-Clear & Wildlife', () => {
-  it('expands world to 520,000x520,000 (3x area) with 18 asymmetric non-circular islands (11 Oak + 7 Snow) and Snow Biome flora/frozen lakes', () => {
+  it('expands world to 520,000x520,000 (3x area) with 20 unified continents & islands (15 Oak + 5 Snow) and Snow Biome flora/frozen lakes', () => {
     assert.equal(CONFIG.WORLD_SIZE, 520000);
     assert.equal(CONFIG.SPAWN_CENTER, 260000);
-    assert.equal(ARCHIPELAGO_ISLANDS.length, 18);
+    assert.equal(ARCHIPELAGO_ISLANDS.length, 20);
 
     const snowIslands = ARCHIPELAGO_ISLANDS.filter((i) => i.biome === 'snow');
     const oakIslands = ARCHIPELAGO_ISLANDS.filter((i) => i.biome === 'oak');
-    assert.equal(snowIslands.length, 7);
-    assert.equal(oakIslands.length, 11);
+    assert.equal(snowIslands.length, 5);
+    assert.equal(oakIslands.length, 15);
 
     // Non-circular asymmetric scatter check: outer island radial distances must span a wide band (> 45,000 px)
     const main = ARCHIPELAGO_ISLANDS[0];
@@ -74,11 +74,11 @@ describe('3x Archipelago Expansion, Snow Biome, Tallgrass Fields, Totem Auto-Cle
     const room = new WorldRoom(282801);
     const frozenLakes = room.world.lakes.filter((l) => l.lakeType === 'frozen');
     const crocLakes = room.world.lakes.filter((l) => l.lakeType === 'crocodile');
-    // Verify dense frozen lakes (everywhere across all 7 Snow islands) & Crocodile Lakes on Oak islands
-    assert.ok(frozenLakes.length >= 65, `Expected dense frozen lakes across 7 Snow islands, got ${frozenLakes.length}`);
+    // Verify dense frozen lakes (everywhere across all 5 Snow Tundras) & Crocodile Lakes on Oak continents
+    assert.ok(frozenLakes.length >= 60, `Expected dense frozen lakes across 5 Snow landmasses, got ${frozenLakes.length}`);
     for (const isl of snowIslands) {
-      const islFrozen = frozenLakes.filter((l) => Math.hypot(l.x - isl.cx, l.y - isl.cy) < Math.max(isl.rx, isl.ry) * 1.4);
-      const islTrees = room.world.trees.filter((t) => t.isSnow && Math.hypot(t.x - isl.cx, t.y - isl.cy) < Math.max(isl.rx, isl.ry) * 1.4);
+      const islFrozen = frozenLakes.filter((l) => classifyArchipelagoPoint(l.x, l.y, room.world.size).island?.id === isl.id);
+      const islTrees = room.world.trees.filter((t) => t.isSnow && classifyArchipelagoPoint(t.x, t.y, room.world.size).island?.id === isl.id);
       assert.ok(islFrozen.length >= 6, `Snow island ${isl.name} must have >= 6 frozen lakes, got ${islFrozen.length}`);
       assert.ok(islTrees.length >= 850, `Snow island ${isl.name} must have >= 850 snowy trees, got ${islTrees.length}`);
     }
@@ -418,30 +418,30 @@ describe('3x Archipelago Expansion, Snow Biome, Tallgrass Fields, Totem Auto-Cle
     assert.equal(nearbySafeTree!.destroyedAt, null, 'Non-colliding nearby tree must remain intact');
   });
 
-  it('splits Mainland and all 10 outer Oak islands with flowing rivers that block obstacles, slow wading, refill buckets, and keep spawn dry', () => {
+  it('carves 10 curved Catmull-Rom rivers across Oak continents and large islands that block obstacles, slow wading, refill buckets, and keep spawn dry', () => {
     const room = new WorldRoom(282815);
     const ctx = room.getRoomContext();
 
-    // Spawn Center must remain 100% dry land while Mainland river runs nearby (~1,180px east)
+    // Spawn Center must remain 100% dry land while Mainland river runs nearby
     assert.equal(isPointInMainlandRiver(CONFIG.SPAWN_CENTER, CONFIG.SPAWN_CENTER, room.world.size, 80), false);
-    assert.equal(OAK_ISLAND_RIVERS.length, 11, 'Mainland + all 10 outer Oak islands must have rivers');
+    assert.equal(OAK_ISLAND_RIVERS.length, 10, 'All 5 Oak continents + 2 large outer islands must have 10 curved rivers');
 
-    // Mainland river centerline spans across interior (north -> mid -> south) with deep 0.52x center & bucket refill
+    // Mainland river centerline spans across interior (north -> mid -> south) with deep 0.54x center & bucket refill
     for (const sampleY of [249000, 260000, 271000]) {
       const rx = getMainlandRiverCenterX(sampleY);
       assert.equal(isPointInMainlandRiver(rx, sampleY, room.world.size, 0), true, `Mainland river must flow at y=${sampleY}`);
-      assert.equal(getMainlandRiverSpeedMult(rx, sampleY, room.world.size), 0.52);
-      assert.equal(room.world.getMovementSpeedMultiplier(rx, sampleY), 0.52);
+      assert.equal(getMainlandRiverSpeedMult(rx, sampleY, room.world.size), 0.54);
+      assert.equal(room.world.getMovementSpeedMultiplier(rx, sampleY), 0.54);
       assert.equal(isWaterSourceAtPoint(ctx, rx, sampleY), true, 'River must allow Wooden Bucket water refill');
     }
 
-    // Every outer Oak biome island must also have a deep flowing river splitting its interior
+    // Every curved river must target an Oak landmass with deep flowing center & bucket refill
     for (const spec of OAK_ISLAND_RIVERS) {
       const isl = ARCHIPELAGO_ISLANDS[spec.islandId];
       assert.equal(isl.biome, 'oak', `River spec ${spec.islandId} must target an Oak biome island`);
       const midPt = getRiverWorldPoint(spec, isl, 0);
       assert.equal(isPointInMainlandRiver(midPt.x, midPt.y, room.world.size, 0), true, `River missing on ${isl.name}`);
-      assert.equal(getMainlandRiverSpeedMult(midPt.x, midPt.y, room.world.size), 0.52, `Deep river speed missing on ${isl.name}`);
+      assert.equal(getMainlandRiverSpeedMult(midPt.x, midPt.y, room.world.size), 0.54, `Deep river speed missing on ${isl.name}`);
       assert.equal(isWaterSourceAtPoint(ctx, midPt.x, midPt.y), true, `Bucket refill missing on ${isl.name} river`);
     }
 

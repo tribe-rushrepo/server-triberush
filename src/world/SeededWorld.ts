@@ -31,6 +31,7 @@ import {
   BAKED_LAKE_POLYGONS,
   BAKED_POND_POLYGONS,
   createSeededRng,
+  isPointInIceSpeedZones,
   isPointInsideFreeformZone,
   type BoxCollider,
   type SolidCollider,
@@ -442,6 +443,12 @@ export class SeededWorld {
 
   public isPointInTallgrass(x: number, y: number, pad: number = 0): boolean {
     return this.tallgrassIndex.isPointInTallgrass(x, y, pad);
+  }
+
+  public isPointOnFrozenIce(x: number, y: number): boolean {
+    const cx = Math.max(0, Math.min(this.gridCols - 1, Math.floor(x / COLLISION_CELL_SIZE)));
+    const cy = Math.max(0, Math.min(this.gridCols - 1, Math.floor(y / COLLISION_CELL_SIZE)));
+    return isPointInIceSpeedZones(this.speedZoneBuckets.get(this.bucketKey(cx, cy)), x, y);
   }
 
   public getMovementSpeedMultiplier(x: number, y: number): number {

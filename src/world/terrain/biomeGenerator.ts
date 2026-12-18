@@ -303,8 +303,8 @@ export function populateOakBiome(target: BiomeGeneratorTarget): void {
   const sizeTiers: readonly RockSizeTier[] = ['S', 'M', 'L'];
   const radiusByTier: Record<RockSizeTier, number> = { S: 34, M: 62, L: 106, XL: 148 };
   const dropsByTier: Record<RockSizeTier, 3 | 4 | 5 | 8> = { S: 3, M: 4, L: 5, XL: 8 };
-  const stoneHpByTier: Record<RockSizeTier, number> = { S: 52, M: 82, L: 118, XL: 168 };
-  const coalHpByTier: Record<RockSizeTier, number> = { S: 56, M: 88, L: 126, XL: 178 };
+  const stoneHpByTier: Record<RockSizeTier, number> = { S: 52, M: 145, L: 340, XL: 620 };
+  const coalHpByTier: Record<RockSizeTier, number> = { S: 56, M: 160, L: 380, XL: 680 };
   let rockId = 1;
 
   for (let attempt = 0; attempt < targetRocks * 6 && target.rocks.length < targetRocks; attempt++) {

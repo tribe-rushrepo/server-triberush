@@ -295,22 +295,19 @@ export function populateMainlandOuterRimTallgrass(target: TallgrassPopulateTarge
   const mainIsl = ARCHIPELAGO_ISLANDS[0];
   const innerMin = MAINLAND_LEGACY_OFFSET + 280;
   const innerMax = MAINLAND_LEGACY_OFFSET + 25600 - 280;
-  const cosR = Math.cos(mainIsl.rotation || 0);
-  const sinR = Math.sin(mainIsl.rotation || 0);
   const maxRatio = mainIsl.greenRatio - 0.05;
-  const spanX = mainIsl.rx * maxRatio * 1.24;
-  const spanY = mainIsl.ry * maxRatio * 1.24;
-  const targetCount = 18;
+  const bb = mainIsl.bbox;
+  const bbW = bb.maxX - bb.minX;
+  const bbH = bb.maxY - bb.minY;
+  const targetCount = 24;
 
   let nextId = target.tallgrassFields.length > 0
     ? target.tallgrassFields[target.tallgrassFields.length - 1].id + 1
     : 1;
   let placed = 0;
   for (let attempt = 0; attempt < targetCount * 24 && placed < targetCount; attempt++) {
-    const lx = (rng() * 2 - 1) * spanX;
-    const ly = (rng() * 2 - 1) * spanY;
-    const cx = Math.round(mainIsl.cx + lx * cosR - ly * sinR);
-    const cy = Math.round(mainIsl.cy + lx * sinR + ly * cosR);
+    const cx = Math.round(bb.minX + rng() * bbW);
+    const cy = Math.round(bb.minY + rng() * bbH);
     if (cx >= innerMin && cx <= innerMax && cy >= innerMin && cy <= innerMax) continue;
     if (getNormalizedIslandRadialRatio(mainIsl, cx, cy) > maxRatio) continue;
     const sizeClass = pickSizeClass(rng());
@@ -341,21 +338,18 @@ export function populateOuterIslandTallgrass(
   const rng = createSeededRng((target.seed ^ 0x3c6ef372 ^ Math.imul(isl.id, 0x9e3779b1)) >>> 0);
   const isSnow = isl.biome === 'snow';
   const maxRatio = isl.greenRatio - 0.055;
-  const cosR = Math.cos(isl.rotation || 0);
-  const sinR = Math.sin(isl.rotation || 0);
-  const targetCount = Math.min(12, Math.max(5, Math.round(7.5 * areaScale)));
+  const bb = isl.bbox;
+  const bbW = bb.maxX - bb.minX;
+  const bbH = bb.maxY - bb.minY;
+  const targetCount = Math.min(14, Math.max(4, Math.round(6.5 * areaScale)));
 
   let nextId = target.tallgrassFields.length > 0
     ? target.tallgrassFields[target.tallgrassFields.length - 1].id + 1
     : 1;
   let placed = 0;
-  for (let attempt = 0; attempt < targetCount * 22 && placed < targetCount; attempt++) {
-    const ang = rng() * Math.PI * 2;
-    const radFrac = Math.sqrt(rng()) * maxRatio;
-    const lx = Math.cos(ang) * isl.rx * radFrac * 1.1;
-    const ly = Math.sin(ang) * isl.ry * radFrac * 1.1;
-    const cx = Math.round(isl.cx + lx * cosR - ly * sinR);
-    const cy = Math.round(isl.cy + lx * sinR + ly * cosR);
+  for (let attempt = 0; attempt < targetCount * 24 && placed < targetCount; attempt++) {
+    const cx = Math.round(bb.minX + rng() * bbW);
+    const cy = Math.round(bb.minY + rng() * bbH);
     if (getNormalizedIslandRadialRatio(isl, cx, cy) > maxRatio) continue;
     const sizeClass = pickSizeClass(rng());
     const field = buildOrganicTallgrassField(nextId, cx, cy, sizeClass, isl.id, isSnow, rng);

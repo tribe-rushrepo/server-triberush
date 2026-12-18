@@ -77,13 +77,13 @@ export function handleBlueprintPlaceBuildCore(
     if (!useStored && boatStat.loadedBoatsCount + storedCount >= CONFIG.MAX_PIRATE_BOATS_PER_TRIBE) {
       return {
         ok: false,
-        error: `Maximum ${CONFIG.MAX_PIRATE_BOATS_PER_TRIBE} Pirate Boats can be crafted per Tribe (${CONFIG.MAX_PIRATE_BOATS_PER_TRIBE}/${CONFIG.MAX_PIRATE_BOATS_PER_TRIBE}). Retrieve or use a stored boat instead.`
+        error: `Maximum ${CONFIG.MAX_PIRATE_BOATS_PER_TRIBE} Boats can be crafted per Tribe (${CONFIG.MAX_PIRATE_BOATS_PER_TRIBE}/${CONFIG.MAX_PIRATE_BOATS_PER_TRIBE}). Retrieve or use a stored boat instead.`
       };
     }
     if (useStored && boatStat.loadedBoatsCount >= CONFIG.MAX_PIRATE_BOATS_PER_TRIBE) {
       return {
         ok: false,
-        error: `All ${CONFIG.MAX_PIRATE_BOATS_PER_TRIBE} Tribe Pirate Boats are already loaded on the sea.`
+        error: `All ${CONFIG.MAX_PIRATE_BOATS_PER_TRIBE} Tribe Boats are already loaded on the water.`
       };
     }
   }
@@ -285,14 +285,14 @@ export function handleBlueprintRemoveEntityCore(
     label = 'Torch';
   } else if (targetKind === 'boat') {
     const boat = ctx.placedBoats.get(targetId);
-    if (!boat) return { ok: false, error: 'Pirate Ship not found.' };
+    if (!boat) return { ok: false, error: 'Boat not found.' };
     const canManageBoat = boat.tribeId
       ? ctx.canTribeManageEntity(player, boat.ownerId, boat.tribeId) || boat.ownerId === player.id
       : boat.ownerId === player.id;
     if (!canManageBoat) {
       return {
         ok: false,
-        error: 'Only the ship owner or Tribe builders can retrieve this Pirate Ship.'
+        error: 'Only the ship owner or Tribe builders can retrieve this Boat.'
       };
     }
     const nowBoat = Date.now();
@@ -308,11 +308,11 @@ export function handleBlueprintRemoveEntityCore(
     if (countPlayersAboardBoat(ctx, boat) > 0) {
       return {
         ok: false,
-        error: 'Cannot retrieve Pirate Boat while players are still present on board!'
+        error: 'Cannot retrieve Boat while players are still present on board!'
       };
     }
     if (nowBoat - boat.lastDamagedAt < CONFIG.COMBAT_MODE_MS) {
-      return { ok: false, error: 'Cannot retrieve Pirate Ship while it is taking damage in combat.' };
+      return { ok: false, error: 'Cannot retrieve Boat while it is taking damage in combat.' };
     }
     ctx.placedBoats.delete(boat.id);
     ctx.emitRosterEvent({ type: 'BOAT_REMOVED', id: boat.id });
@@ -320,7 +320,7 @@ export function handleBlueprintRemoveEntityCore(
     mappedItemId = 'pirate_boat';
     entityX = boat.x;
     entityY = boat.y;
-    label = 'Pirate Boat';
+    label = 'Boat';
   } else if (targetKind === 'totem') {
     const rmBanner = removePoleBannerCore(ctx, player, targetId);
     if (!rmBanner.ok) return { ok: false, error: rmBanner.error };

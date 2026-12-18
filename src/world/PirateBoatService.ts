@@ -1,7 +1,15 @@
 import { CONFIG } from '../config/index.js';
 import type { ActiveWorldPlayer, WorldPirateBoat } from '../models/types.js';
 import type { SeededWorld } from './SeededWorld.js';
-import { classifyArchipelagoPoint } from './terrain/islandArchipelago.js';
+import {
+  classifyArchipelagoPoint,
+  getArchipelagoCoastalDistance
+} from './terrain/islandArchipelago.js';
+import {
+  getRiverCurrentVelocity,
+  isPointInNavigableRiver
+} from './terrain/mainlandRiver.js';
+import { sampleBoatWaveHydrodynamics } from './terrain/oceanWaveField.js';
 import {
   BOAT_BOW_X,
   BOAT_DECK_HALF_Y,
@@ -88,19 +96,20 @@ export class PirateBoatService {
     }
     if (world.size >= 50000) {
       const centerInfo = classifyArchipelagoPoint(x, y, world.size);
-      if (!centerInfo.isSeawater) {
+      const inNavRiver = isPointInNavigableRiver(x, y, world.size, -12);
+      if (!centerInfo.isSeawater && !inNavRiver) {
         return {
           ok: false,
-          error: 'Pirate Boats can only be placed on shallow or deep seawater.'
+          error: 'Boats can only be placed on seawater or wide navigable rivers.'
         };
       }
     }
     if (world.isPointOnWalkablePier(x, y)) {
-      return { ok: false, error: 'Place the Pirate Boat in the seawater beside the Dock pier.' };
+      return { ok: false, error: 'Place the Boat in the water beside the Dock pier.' };
     }
     for (const other of boats) {
       if (Math.hypot(other.x - x, other.y - y) < 420) {
-        return { ok: false, error: 'Too close to another Pirate Ship.' };
+        return { ok: false, error: 'Too close to another Boat.' };
       }
     }
     return { ok: true };
@@ -235,7 +244,7 @@ export class PirateBoatService {
               player.x = settled.x;
               player.y = settled.y;
               onBoatUpdated(boat);
-              onPlayerNotice?.('Climbed down the Pirate Ship ladder.');
+              onPlayerNotice?.('Climbed down the Boat ladder.');
               return { ok: true, boarded: false, steering: false };
             }
           }
@@ -246,12 +255,12 @@ export class PirateBoatService {
         };
       }
 
-      // 2. Climb up the designated side ladder onto the Pirate Ship upper deck
+      // 2. Climb up the designated side ladder onto the Boat upper deck
       const dPort = Math.hypot(player.x - ladders.port.x, player.y - ladders.port.y);
       const dStarboard = Math.hypot(player.x - ladders.starboard.x, player.y - ladders.starboard.y);
       const minLadderDist = Math.min(dPort, dStarboard);
       if (minLadderDist > 140) {
-        return { ok: false, error: 'Walk to the Pirate Ship side ladder to climb onto the upper deck.' };
+        return { ok: false, error: 'Walk to the Boat side ladder to climb onto the upper deck.' };
       }
 
       if (player.aboardBoatId && player.aboardBoatId !== boat.id) {
@@ -266,7 +275,7 @@ export class PirateBoatService {
       player.x = deckPos.x;
       player.y = deckPos.y;
       onBoatUpdated(boat);
-      onPlayerNotice?.('Climbed onto the Pirate Ship upper deck! Walk to the stern wheel to sail.');
+      onPlayerNotice?.('Climbed onto the Boat upper deck! Walk to the stern wheel to sail.');
       return { ok: true, boarded: true, steering: false };
     }
 
@@ -274,7 +283,7 @@ export class PirateBoatService {
     if (player.aboardBoatId !== boat.id) {
       return {
         ok: false,
-        error: 'Climb up the side boarding ladder onto the Pirate Ship deck first before sailing!'
+        error: 'Climb up the side boarding ladder onto the Boat deck first before sailing!'
       };
     }
 
@@ -424,9 +433,11 @@ export class PirateBoatService {
     world: SeededWorld;
     boats: Map<number, WorldPirateBoat>;
     playersById: Map<string, ActiveWorldPlayer>;
+    timeSec?: number;
   }): WorldPirateBoat[] {
     const { dt, world, boats, playersById } = params;
     if (boats.size === 0) return EMPTY_MOVING_BOATS;
+    const tSec = params.timeSec ?? Date.now() * 0.001;
     const activeMovingBoats: WorldPirateBoat[] = [];
     const boatList = Array.from(boats.values());
 
@@ -490,28 +501,61 @@ export class PirateBoatService {
         if (boat.angle < -Math.PI) boat.angle += Math.PI * 2;
       }
 
-      if (boat.speed !== 0) {
+      if (wasMoving) {
+        const riverFlow =
+          world.size >= 50000 ? getRiverCurrentVelocity(boat.x, boat.y, world.size) : null;
+        const coastalDist =
+          world.size >= 50000
+            ? getArchipelagoCoastalDistance(boat.x, boat.y, world.size).distPx
+            : 4000;
+        const waveHydro = sampleBoatWaveHydrodynamics(
+          boat.x,
+          boat.y,
+          boat.angle,
+          tSec,
+          coastalDist,
+          boat.angularVel
+        );
+
         const cos = Math.cos(boat.angle);
         const sin = Math.sin(boat.angle);
-        const candX = Math.max(480, Math.min(world.size - 480, boat.x + cos * boat.speed * dt));
-        const candY = Math.max(480, Math.min(world.size - 480, boat.y + sin * boat.speed * dt));
+        const waveSurge =
+          !riverFlow && Math.abs(boat.speed) > 12 ? waveHydro.surgeSpeed : 0;
+        const effectiveSpeed = boat.speed + waveSurge;
+        const driftVx = riverFlow ? riverFlow.vx * 0.55 : waveHydro.leewayVx;
+        const driftVy = riverFlow ? riverFlow.vy * 0.55 : waveHydro.leewayVy;
+        const moveDx = (cos * effectiveSpeed + driftVx) * dt;
+        const moveDy = (sin * effectiveSpeed + driftVy) * dt;
 
-        const probeX = candX + cos * (boat.speed >= 0 ? 350 : -340);
-        const probeY = candY + sin * (boat.speed >= 0 ? 350 : -340);
-        const centerInfo = classifyArchipelagoPoint(candX, candY, world.size);
-        const probeInfo = classifyArchipelagoPoint(probeX, probeY, world.size);
-        const hitsDryBeach =
-          world.size >= 50000 &&
-          (centerInfo.radialRatio < 0.998 ||
-            probeInfo.radialRatio < 0.996 ||
-            world.isPointOnWalkablePier(probeX, probeY));
+        if (Math.abs(moveDx) > 0.001 || Math.abs(moveDy) > 0.001) {
+          const candX = Math.max(480, Math.min(world.size - 480, boat.x + moveDx));
+          const candY = Math.max(480, Math.min(world.size - 480, boat.y + moveDy));
 
-        if (!hitsDryBeach) {
-          boat.x = candX;
-          boat.y = candY;
-        } else {
-          boat.speed *= 0.25;
-          if (Math.abs(boat.speed) < 6) boat.speed = 0;
+          const useHullProbe = Math.abs(effectiveSpeed) >= 4;
+          const probeAngle = useHullProbe ? boat.angle : Math.atan2(moveDy, moveDx);
+          const probeSign = useHullProbe ? (effectiveSpeed >= 0 ? 1 : -1) : 1;
+          const probeDist = useHullProbe ? (effectiveSpeed >= 0 ? 350 : 340) : 230;
+          const probeX = candX + Math.cos(probeAngle) * probeSign * probeDist;
+          const probeY = candY + Math.sin(probeAngle) * probeSign * probeDist;
+          const centerInfo = classifyArchipelagoPoint(candX, candY, world.size);
+          const probeInfo = classifyArchipelagoPoint(probeX, probeY, world.size);
+          const centerNav =
+            centerInfo.radialRatio >= 0.998 ||
+            isPointInNavigableRiver(candX, candY, world.size, -12);
+          const probeNav =
+            probeInfo.radialRatio >= 0.996 ||
+            isPointInNavigableRiver(probeX, probeY, world.size, -18);
+          const hitsDryBeach =
+            world.size >= 50000 &&
+            (!centerNav || !probeNav || world.isPointOnWalkablePier(probeX, probeY));
+
+          if (!hitsDryBeach) {
+            boat.x = candX;
+            boat.y = candY;
+          } else {
+            boat.speed *= 0.25;
+            if (Math.abs(boat.speed) < 6) boat.speed = 0;
+          }
         }
       }
 
