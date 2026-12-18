@@ -10,7 +10,13 @@ import { snapGridLine, snapTileCenter, type WorldRoomContext } from '../roomCont
 import { placePoleBannerCore } from './PoleBannerHandler.js';
 import { isBucketItem, isHoeItem, isPickaxeItem, isShovelItem } from '../../FarmingService.js';
 import { clearCollidingResourcesAtCircle, getStructurePlacementSpec, isMultiTileStructureKind } from './StructurePlacementMeta.js';
-import { canStructureCoexistInsideBoxHut, doesWallOverlapAnyStructure } from './BoxHutInteriorHelper.js';
+import {
+  canStructureCoexistInsideBoxHut,
+  doesChestOverlapAnyStructure,
+  doesStructureOverlapAnyWall,
+  doesWallOverlapAnyStructure,
+  getStructureFootprintHalfExtents
+} from './BoxHutInteriorHelper.js';
 import { getEffectiveStructureTiles, placeFloorTileCore } from './BenchAndFloorHandler.js';
 import {
   findActiveCollapseZoneForPlayer,
@@ -406,7 +412,11 @@ export function placeBuildableEntityCore(
     if (ctx.farmingService.hasFarmlandInRect(placeX, placeY, chestRadius, chestRadius)) {
       return { ok: false, error: 'Break Farmland Soil with a Pickaxe before building here.' };
     }
-    if (ctx.world.overlapsAnySolid(placeX, placeY, 21)) {
+    if (
+      ctx.world.overlapsAnySolid(placeX, placeY, 21) ||
+      doesChestOverlapAnyStructure(ctx.placedStructures, placeX, placeY) ||
+      doesStructureOverlapAnyWall(ctx.placedWalls, placeX, placeY, 28, 28)
+    ) {
       return { ok: false, error: 'Blocked by obstacle.' };
     }
 
@@ -532,7 +542,7 @@ export function placeBuildableEntityCore(
     if (ctx.farmingService.hasFarmlandInRect(placeX, placeY, halfW, halfH)) {
       return { ok: false, error: 'Break Farmland Soil with a Pickaxe before building walls here.' };
     }
-    if (ctx.world.overlapsAnySolid(placeX, placeY, 12)) {
+    if (ctx.world.overlapsAnySolid(placeX, placeY, 5)) {
       return { ok: false, error: 'Blocked by tree, rock, or structure.' };
     }
     if (doesWallOverlapAnyStructure(ctx.placedStructures, placeX, placeY, wallOri, length)) {
@@ -597,15 +607,19 @@ export function placeBuildableEntityCore(
     if (!structClaim) {
       return { ok: false, error: 'Must build inside your Tribe Totem or Pole Banner territory.' };
     }
-    if (ctx.farmingService.hasFarmlandInRect(placeX, placeY, halfW - 4, halfH - 4)) {
+    const isGateV = sKind === 'wall_gate' && (resolvedRot & 1) === 1;
+    const fpHalfW = sKind === 'wall_gate' ? (isGateV ? 4 : 64) : halfW;
+    const fpHalfH = sKind === 'wall_gate' ? (isGateV ? 64 : 4) : halfH;
+    if (ctx.farmingService.hasFarmlandInRect(placeX, placeY, Math.max(4, fpHalfW - 4), Math.max(4, fpHalfH - 4))) {
       return { ok: false, error: 'Cannot build over Farmland Soil. Break soil with a Pickaxe first.' };
     }
-
+    if (doesStructureOverlapAnyWall(ctx.placedWalls, placeX, placeY, Math.max(4, fpHalfW - 4), Math.max(4, fpHalfH - 4))) {
+      return { ok: false, error: 'Blocked by existing wall.' };
+    }
     for (const s of ctx.placedStructures.values()) {
-      const sHalfW = (s.tilesW * CONFIG.BUILD_GRID_SIZE) / 2;
-      const sHalfH = (s.tilesH * CONFIG.BUILD_GRID_SIZE) / 2;
-      if (Math.abs(placeX - s.x) < halfW + sHalfW - 4 && Math.abs(placeY - s.y) < halfH + sHalfH - 4) {
-        if (canStructureCoexistInsideBoxHut(sKind, placeX, placeY, halfW, halfH, s)) continue;
+      const sExt = getStructureFootprintHalfExtents(s);
+      if (Math.abs(placeX - s.x) < fpHalfW + sExt.halfW - 4 && Math.abs(placeY - s.y) < fpHalfH + sExt.halfH - 4) {
+        if (canStructureCoexistInsideBoxHut(sKind, placeX, placeY, fpHalfW, fpHalfH, s)) continue;
         return { ok: false, error: 'Overlaps another structure.' };
       }
     }
@@ -630,7 +644,7 @@ export function placeBuildableEntityCore(
         return { ok: false, error: 'Blocked by trees, rocks, or existing builds.' };
       }
     } else {
-      const checkRadius = sKind === 'wall_gate' ? 44 : Math.max(18, Math.min(halfW, halfH) - 10);
+      const checkRadius = sKind === 'wall_gate' ? 14 : Math.max(18, Math.min(halfW, halfH) - 10);
       if (ctx.world.overlapsWaterOrMud(placeX, placeY, checkRadius)) {
         return { ok: false, error: `Cannot build ${itemDef.name} in water or mud.` };
       }

@@ -84,13 +84,31 @@ export function isRectInsideBoxHutInterior(
   );
 }
 
+export function getStructureFootprintHalfExtents(
+  s: Pick<WorldPlacedStructure, 'kind' | 'tilesW' | 'tilesH'> & { rotationQuarter?: RotationQuarter }
+): { halfW: number; halfH: number } {
+  if (s.kind === 'wall_gate') {
+    const isV = ((s.rotationQuarter ?? 0) & 1) === 1;
+    return { halfW: isV ? 4 : 64, halfH: isV ? 64 : 4 };
+  }
+  return {
+    halfW: ((s.tilesW || 2) * 64) / 2,
+    halfH: ((s.tilesH || 2) * 64) / 2
+  };
+}
+
 /**
  * Returns true if a wall segment centered at `(placeX, placeY)` would cross into
  * the interior of any placed structure (`townhall`, `hut_box`, `hut`, `dock_hut`, etc.),
  * while still allowing walls flush along the exterior perimeter grid line.
  */
 export function doesWallOverlapAnyStructure(
-  structures: ReadonlyMap<number, Pick<WorldPlacedStructure, 'x' | 'y' | 'tilesW' | 'tilesH'>>,
+  structures: ReadonlyMap<
+    number,
+    Pick<WorldPlacedStructure, 'kind' | 'x' | 'y' | 'tilesW' | 'tilesH'> & {
+      rotationQuarter?: RotationQuarter;
+    }
+  >,
   placeX: number,
   placeY: number,
   wallOri: 'h' | 'v',
@@ -99,9 +117,52 @@ export function doesWallOverlapAnyStructure(
   const spanX = wallOri === 'h' ? length / 2 - 4 : 2;
   const spanY = wallOri === 'v' ? length / 2 - 4 : 2;
   for (const s of structures.values()) {
-    const sHalfW = ((s.tilesW || 2) * 64) / 2 - 4;
-    const sHalfH = ((s.tilesH || 2) * 64) / 2 - 4;
+    const ext = getStructureFootprintHalfExtents(s);
+    const sHalfW = Math.max(2, ext.halfW - 4);
+    const sHalfH = Math.max(2, ext.halfH - 4);
     if (Math.abs(placeX - s.x) < spanX + sHalfW && Math.abs(placeY - s.y) < spanY + sHalfH) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Returns true if a structure/chest footprint cuts across an existing wall,
+ * while still allowing structures placed flush against an outer perimeter wall.
+ */
+export function doesStructureOverlapAnyWall(
+  walls: ReadonlyMap<number, { x: number; y: number; orientation: 'h' | 'v'; length: number }>,
+  placeX: number,
+  placeY: number,
+  halfW: number,
+  halfH: number
+): boolean {
+  for (const w of walls.values()) {
+    const spanX = w.orientation === 'h' ? w.length / 2 - 4 : 2;
+    const spanY = w.orientation === 'v' ? w.length / 2 - 4 : 2;
+    if (Math.abs(placeX - w.x) < halfW + spanX && Math.abs(placeY - w.y) < halfH + spanY) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Checks whether a 1x1 chest or storage barrel overlaps any placed structure footprint
+ * (while permitting indoor chests/barrels inside `hut_box` and `townhall`).
+ */
+export function doesChestOverlapAnyStructure(
+  structures: ReadonlyMap<number, WorldPlacedStructure>,
+  placeX: number,
+  placeY: number
+): boolean {
+  for (const s of structures.values()) {
+    const ext = getStructureFootprintHalfExtents(s);
+    if (Math.abs(placeX - s.x) < 28 + ext.halfW && Math.abs(placeY - s.y) < 28 + ext.halfH) {
+      if ((s.kind === 'hut_box' || s.kind === 'townhall') && isRectInsideBoxHutInterior(s, placeX, placeY, 28, 28)) {
+        continue;
+      }
       return true;
     }
   }

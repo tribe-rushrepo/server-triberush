@@ -12,7 +12,13 @@ import type {
   WorldPlacedWall
 } from '../../../models/types.js';
 import { placeBuildableEntityCore } from './BuildingHandler.js';
-import { canStructureCoexistInsideBoxHut, doesWallOverlapAnyStructure } from './BoxHutInteriorHelper.js';
+import {
+  canStructureCoexistInsideBoxHut,
+  doesChestOverlapAnyStructure,
+  doesStructureOverlapAnyWall,
+  doesWallOverlapAnyStructure,
+  getStructureFootprintHalfExtents
+} from './BoxHutInteriorHelper.js';
 import { findFloorTileByIdCore, getEffectiveStructureTiles, releaseSeatedPlayersOnBench } from './BenchAndFloorHandler.js';
 import { removePoleBannerCore } from './PoleBannerHandler.js';
 import {
@@ -444,7 +450,7 @@ export function handleBlueprintMoveEntityCore(
     ctx.world.removeBoxCollider('wall', wall.id, wall.x, wall.y, oldHalfW, oldHalfH);
     if (
       ctx.world.overlapsWaterOrMud(placeX, placeY, 16) ||
-      ctx.world.overlapsAnySolid(placeX, placeY, 12) ||
+      ctx.world.overlapsAnySolid(placeX, placeY, 5) ||
       doesWallOverlapAnyStructure(ctx.placedStructures, placeX, placeY, nextOri, wall.length)
     ) {
       ctx.world.addBoxCollider({
@@ -495,7 +501,8 @@ export function handleBlueprintMoveEntityCore(
     const placeY = eff.tilesH % 2 === 1 ? snapTileCenter(targetY) : snapGridLine(targetY);
     const halfW = (eff.tilesW * CONFIG.BUILD_GRID_SIZE) / 2;
     const halfH = (eff.tilesH * CONFIG.BUILD_GRID_SIZE) / 2;
-    if (Math.hypot(placeX - player.x, placeY - player.y) > (s.kind === 'townhall' ? 380 : 260)) {
+    const maxMoveDist = s.kind === 'townhall' ? 380 : Math.max(260, (getItemDef(s.kind)?.placeable?.maxDistance ?? 196) + 64);
+    if (Math.hypot(placeX - player.x, placeY - player.y) > maxMoveDist) {
       return { ok: false, error: 'Move closer to relocate this structure.' };
     }
     const moveStructClaim = ctx.totemService.findCoveringTribeClaim(
@@ -509,15 +516,20 @@ export function handleBlueprintMoveEntityCore(
     if (!moveStructClaim) {
       return { ok: false, error: 'Structure must stay inside Tribe Totem or Pole Banner territory.' };
     }
+    const isGateV = s.kind === 'wall_gate' && (nextRot & 1) === 1;
+    const fpHalfW = s.kind === 'wall_gate' ? (isGateV ? 4 : 64) : halfW;
+    const fpHalfH = s.kind === 'wall_gate' ? (isGateV ? 64 : 4) : halfH;
+    if (doesStructureOverlapAnyWall(ctx.placedWalls, placeX, placeY, Math.max(4, fpHalfW - 4), Math.max(4, fpHalfH - 4))) {
+      return { ok: false, error: 'Blocked by existing wall.' };
+    }
     for (const other of ctx.placedStructures.values()) {
       if (other.id === s.id) continue;
-      const oHalfW = (other.tilesW * CONFIG.BUILD_GRID_SIZE) / 2;
-      const oHalfH = (other.tilesH * CONFIG.BUILD_GRID_SIZE) / 2;
+      const oExt = getStructureFootprintHalfExtents(other);
       if (
-        Math.abs(placeX - other.x) < halfW + oHalfW - 4 &&
-        Math.abs(placeY - other.y) < halfH + oHalfH - 4
+        Math.abs(placeX - other.x) < fpHalfW + oExt.halfW - 4 &&
+        Math.abs(placeY - other.y) < fpHalfH + oExt.halfH - 4
       ) {
-        if (canStructureCoexistInsideBoxHut(s.kind, placeX, placeY, halfW, halfH, other)) continue;
+        if (canStructureCoexistInsideBoxHut(s.kind, placeX, placeY, fpHalfW, fpHalfH, other)) continue;
         return { ok: false, error: 'Overlaps another structure.' };
       }
     }
@@ -534,9 +546,9 @@ export function handleBlueprintMoveEntityCore(
     else if (s.kind === 'dock_hut') ctx.world.removeDockHutColliders(s.id, prevX, prevY);
     else if (s.kind === 'watchtower') ctx.world.removeWatchtowerColliders(s.id, prevX, prevY);
     else ctx.world.removeSolidCollider('structure', s.id, prevX, prevY, 38);
-    const checkR = s.kind === 'wall_gate' ? 44 : Math.max(18, Math.min(halfW, halfH) - 10);
+    const checkR = s.kind === 'wall_gate' ? 14 : Math.max(18, Math.min(halfW, halfH) - 10);
     const blockedMove =
-      ctx.farmingService.hasFarmlandInRect(placeX, placeY, halfW - 4, halfH - 4) ||
+      ctx.farmingService.hasFarmlandInRect(placeX, placeY, Math.max(4, fpHalfW - 4), Math.max(4, fpHalfH - 4)) ||
       (s.kind === 'dock_hut'
         ? ctx.world.overlapsAnySolid(placeX, placeY, 64)
         : ctx.world.overlapsWaterOrMud(placeX, placeY, checkR) ||
@@ -567,7 +579,7 @@ export function handleBlueprintMoveEntityCore(
     }
     const placeX = snapTileCenter(targetX);
     const placeY = snapTileCenter(targetY);
-    if (Math.hypot(placeX - player.x, placeY - player.y) > 210) {
+    if (Math.hypot(placeX - player.x, placeY - player.y) > 260) {
       return { ok: false, error: 'Move closer to place the chest.' };
     }
     const moveChestClaim = ctx.totemService.findCoveringTribeClaim(
@@ -584,7 +596,9 @@ export function handleBlueprintMoveEntityCore(
     ctx.world.removeSolidCollider('chest', chest.id, chest.x, chest.y, chest.radius);
     if (
       ctx.world.overlapsWaterOrMud(placeX, placeY, chest.radius) ||
-      ctx.world.overlapsAnySolid(placeX, placeY, 21)
+      ctx.world.overlapsAnySolid(placeX, placeY, 21) ||
+      doesChestOverlapAnyStructure(ctx.placedStructures, placeX, placeY) ||
+      doesStructureOverlapAnyWall(ctx.placedWalls, placeX, placeY, 28, 28)
     ) {
       ctx.world.addSolidCollider({
         kind: 'chest',

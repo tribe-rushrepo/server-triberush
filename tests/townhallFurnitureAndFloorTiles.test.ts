@@ -577,3 +577,63 @@ test('Moving rotatable structures persists updated rotationQuarter and orientati
   assert.equal(wallMove.ok, true, `Wall move+rotate failed: ${wallMove.error}`);
   assert.equal(wall.orientation, 'v');
 });
+
+test('Accurate flush placement beside walls, gates, and chests without false blocking', () => {
+  const { room, chief, clearX, clearY } = createHarness();
+  chief.inventory[0] = { itemId: 'blueprint', count: 1 };
+  chief.inventory[1] = { itemId: 'wood', count: 200 };
+  chief.inventory[2] = { itemId: 'stone', count: 200 };
+  chief.inventory[3] = { itemId: 'rope', count: 64 };
+  chief.inventory[4] = { itemId: 'wool', count: 64 };
+  chief.activeSlot = 0;
+
+  // Horizontal wall along top boundary of a 3x3 windmill spot
+  const wmX = snapTileCenter(clearX - 192);
+  const wmY = snapTileCenter(clearY - 128);
+  const topWallY = wmY - 96; // exact flush top grid line of the 3x3 windmill
+  chief.x = wmX;
+  chief.y = wmY;
+  const topWall = room.handleBlueprintPlaceBuild(chief.id, 'wooden_wall', snapGridLine(wmX), topWallY, 'h', 0);
+  assert.equal(topWall.ok, true, `Top flush wall failed: ${topWall.error}`);
+
+  // Two chests flush along the right edge of the 3x3 windmill
+  const rightChestX = wmX + 128;
+  chief.x = rightChestX;
+  chief.y = wmY;
+  const c1 = room.handleBlueprintPlaceBuild(chief.id, 'wooden_chest', rightChestX, wmY - 64);
+  const c2 = room.handleBlueprintPlaceBuild(chief.id, 'wooden_chest', rightChestX, wmY);
+  assert.equal(c1.ok, true, `Flush right chest #1 failed: ${c1.error}`);
+  assert.equal(c2.ok, true, `Flush right chest #2 failed: ${c2.error}`);
+
+  // Place Windmill flush below the wall & left of both chests
+  chief.x = wmX;
+  chief.y = wmY + 96;
+  const wmRes = room.handleBlueprintPlaceBuild(chief.id, 'windmill', wmX, wmY, undefined, 0);
+  assert.equal(wmRes.ok, true, `Windmill flush beside wall & chests failed: ${wmRes.error}`);
+  const wm = wmRes.structure!;
+
+  // Moving the Windmill in-place with rotation MUST succeed (never falsely blocked!)
+  const wmMove = room.handleBlueprintMoveEntity(chief.id, 'structure', wm.id, wmX, wmY, undefined, 1);
+  assert.equal(wmMove.ok, true, `Windmill move+rotate on flush spot failed: ${wmMove.error}`);
+  assert.equal(wm.rotationQuarter, 1);
+
+  // Moving the Windmill ON TOP of the horizontal wall (cutting through interior) MUST be blocked!
+  const wmIntoWall = room.handleBlueprintMoveEntity(chief.id, 'structure', wm.id, wmX, wmY - 64, undefined, 1);
+  assert.equal(wmIntoWall.ok, false, 'Windmill overlapping wall interior must be blocked');
+
+  // Vertical Wall Gate + flush adjacent Storage Barrel & 1x1 Wall beside barrel
+  const gateX = snapGridLine(clearX + 192);
+  const gateY = snapGridLine(clearY + 64);
+  chief.x = gateX + 64;
+  chief.y = gateY;
+  const gateRes = room.handleBlueprintPlaceBuild(chief.id, 'wall_gate', gateX, gateY, undefined, 1);
+  assert.equal(gateRes.ok, true, `Vertical wall_gate failed: ${gateRes.error}`);
+
+  const barrelX = gateX + 32;
+  const barrelY = gateY - 32;
+  const barrelRes = room.handleBlueprintPlaceBuild(chief.id, 'storage_barrel', barrelX, barrelY);
+  assert.equal(barrelRes.ok, true, `Storage barrel flush beside vertical gate failed: ${barrelRes.error}`);
+
+  const w1x1Res = room.handleBlueprintPlaceBuild(chief.id, 'wooden_wall_1x1', barrelX, barrelY - 32, 'h', 0);
+  assert.equal(w1x1Res.ok, true, `1x1 wall flush beside storage barrel failed: ${w1x1Res.error}`);
+});
