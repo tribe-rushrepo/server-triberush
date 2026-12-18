@@ -10,6 +10,7 @@ import { CompactNodeSpatialIndex } from './terrain/CompactNodeSpatialIndex.js';
 import { CompactWildGrassStore } from './terrain/CompactWildGrassStore.js';
 import { populateWorldMushrooms } from './terrain/mushroomWorldGen.js';
 import { TallgrassSpatialIndex } from './terrain/tallgrassFieldGen.js';
+import { WaterHazardSpatialIndex } from './terrain/waterHazardIndex.js';
 import { getMainlandRiverSpeedMult, isPointInMainlandRiver } from './terrain/mainlandRiver.js';
 import { carveMainlandRiverCorridor } from './terrain/mainlandRiverCarve.js';
 import { buildBoxHutWallColliders } from './handlers/building/BoxHutInteriorHelper.js';
@@ -77,6 +78,10 @@ export class SeededWorld {
   private bushIndex: CompactNodeSpatialIndex<WorldBushNode>;
   private mushroomIndex: CompactNodeSpatialIndex<WorldMushroomNode>;
   private readonly tallgrassIndex: TallgrassSpatialIndex;
+  private readonly waterHazardIndex: WaterHazardSpatialIndex;
+  private indexedLakesCount = 0;
+  private indexedPondsCount = 0;
+  private indexedMudsCount = 0;
   public readonly wildGrass: CompactWildGrassStore;
   private readonly nearbyBushesScratch: WorldBushNode[] = [];
   private readonly resolveScratch: { x: number; y: number } = { x: 0, y: 0 };
@@ -100,6 +105,7 @@ export class SeededWorld {
     this.bushIndex = new CompactNodeSpatialIndex(this.bushes, size, COLLISION_CELL_SIZE);
     this.mushroomIndex = new CompactNodeSpatialIndex(this.mushrooms, size, COLLISION_CELL_SIZE);
     this.tallgrassIndex = new TallgrassSpatialIndex(size);
+    this.waterHazardIndex = new WaterHazardSpatialIndex(size);
     this.wildGrass = new CompactWildGrassStore(size, COLLISION_CELL_SIZE);
     this.generateOakBiome();
   }
@@ -113,7 +119,8 @@ export class SeededWorld {
     this.lakesById.clear(); this.pondsById.clear();
     this.colliderIndex.clear(); this.boxColliderBuckets.clear(); this.walkablePierZones.clear();
     this.speedZoneBuckets.clear(); this.treeIndex.clear(); this.rockIndex.clear();
-    this.bushIndex.clear(); this.mushroomIndex.clear(); this.tallgrassIndex.clear(); this.wildGrass.clear();
+    this.bushIndex.clear(); this.mushroomIndex.clear(); this.tallgrassIndex.clear(); this.waterHazardIndex.clear(); this.wildGrass.clear();
+    this.indexedLakesCount = 0; this.indexedPondsCount = 0; this.indexedMudsCount = 0;
     this.alteredTreeIds.clear(); this.alteredRockIds.clear(); this.alteredBushIds.clear(); this.alteredMushroomIds.clear();
     this.relocatedTreeIds.clear(); this.relocatedRockIds.clear(); this.relocatedBushIds.clear();
     this.generateOakBiome();
@@ -179,6 +186,10 @@ export class SeededWorld {
     for (let i = 0; i < this.bushes.length; i++) this.bushIndex.insert(this.bushes[i], i);
     for (let i = 0; i < this.mushrooms.length; i++) this.mushroomIndex.insert(this.mushrooms[i], i);
     for (let i = 0; i < this.tallgrassFields.length; i++) this.tallgrassIndex.insert(this.tallgrassFields[i]);
+    this.waterHazardIndex.rebuildFromLists(this.lakes, this.ponds, this.mudPatches);
+    this.indexedLakesCount = this.lakes.length;
+    this.indexedPondsCount = this.ponds.length;
+    this.indexedMudsCount = this.mudPatches.length;
   }
 
   private bucketKey(cx: number, cy: number): number {
@@ -200,10 +211,10 @@ export class SeededWorld {
         const isl = preferOuterIslands
           ? ARCHIPELAGO_ISLANDS[1 + Math.floor(Math.random() * (ARCHIPELAGO_ISLANDS.length - 1))]
           : ARCHIPELAGO_ISLANDS[0];
-        const ang = Math.random() * Math.PI * 2;
-        const rad = Math.sqrt(Math.random()) * 0.92;
-        cx = Math.round(isl.cx + Math.cos(ang) * isl.rx * rad);
-        cy = Math.round(isl.cy + Math.sin(ang) * isl.ry * rad);
+        const bb = isl.bbox;
+        cx = Math.round(bb.minX + Math.random() * (bb.maxX - bb.minX));
+        cy = Math.round(bb.minY + Math.random() * (bb.maxY - bb.minY));
+        if (getNormalizedIslandRadialRatio(isl, cx, cy) > 0.92) continue;
       } else {
         cx = Math.round(margin + Math.random() * span);
         cy = Math.round(margin + Math.random() * span);
@@ -505,22 +516,19 @@ export class SeededWorld {
       if (arch.isSeawater || arch.radialRatio > 0.992 - padding / 12000) return true;
       if (!this.isGeneratingBiome && isPointInMainlandRiver(x, y, this.size, padding)) return true;
     }
-    for (let i = 0; i < this.lakes.length; i++) {
-      const lk = this.lakes[i];
-      const d = lk.outerRadius + padding;
-      if ((x - lk.x) ** 2 + (y - lk.y) ** 2 < d * d) return true;
+    while (this.indexedLakesCount < this.lakes.length) {
+      const lk = this.lakes[this.indexedLakesCount++];
+      this.waterHazardIndex.insert(lk.x, lk.y, lk.outerRadius);
     }
-    for (let i = 0; i < this.ponds.length; i++) {
-      const pd = this.ponds[i];
-      const d = pd.radius + padding;
-      if ((x - pd.x) ** 2 + (y - pd.y) ** 2 < d * d) return true;
+    while (this.indexedPondsCount < this.ponds.length) {
+      const pd = this.ponds[this.indexedPondsCount++];
+      this.waterHazardIndex.insert(pd.x, pd.y, pd.radius);
     }
-    for (let i = 0; i < this.mudPatches.length; i++) {
-      const md = this.mudPatches[i];
-      const d = md.radius * 0.72 + padding;
-      if ((x - md.x) ** 2 + (y - md.y) ** 2 < d * d) return true;
+    while (this.indexedMudsCount < this.mudPatches.length) {
+      const md = this.mudPatches[this.indexedMudsCount++];
+      this.waterHazardIndex.insert(md.x, md.y, md.radius * 0.72);
     }
-    return false;
+    return this.waterHazardIndex.overlaps(x, y, padding);
   }
 
   public overlapsAnySolid(x: number, y: number, minGapRadius: number): boolean {

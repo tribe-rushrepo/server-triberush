@@ -102,28 +102,30 @@ export function spawnBiomeWildlifeEntities(
     }
   }
 
-  // Group trees by island for Arctic Owl (10% rare tree top), Wolverine & Cobra under-tree ambushes
+  // Group trees by island using unified polygon bbox for Arctic Owl, Wolverine & Cobra under-tree ambushes
   const snowTreesByIsland = new Map<number, typeof world.trees>();
   const oakTreesByIsland = new Map<number, typeof world.trees>();
   for (let i = 0; i < world.trees.length; i++) {
     const t = world.trees[i];
     if (t.isSnow) {
+      if (i % 2 !== 0) continue;
       for (let idx = 1; idx < ARCHIPELAGO_ISLANDS.length; idx++) {
         const isl = ARCHIPELAGO_ISLANDS[idx];
         if (isl.biome !== 'snow') continue;
-        if (Math.abs(t.x - isl.cx) < isl.rx * 1.4 && Math.abs(t.y - isl.cy) < isl.ry * 1.4) {
+        const bb = isl.bbox;
+        if (t.x >= bb.minX && t.x <= bb.maxX && t.y >= bb.minY && t.y <= bb.maxY) {
           let arr = snowTreesByIsland.get(isl.id);
           if (!arr) { arr = []; snowTreesByIsland.set(isl.id, arr); }
           arr.push(t);
           break;
         }
       }
-    } else if (i % 5 === 0) {
-      // Sample oak trees for Cobra under-tree hiding spots
+    } else if (i % 6 === 0) {
       for (let idx = 0; idx < ARCHIPELAGO_ISLANDS.length; idx++) {
         const isl = ARCHIPELAGO_ISLANDS[idx];
         if (isl.biome !== 'oak') continue;
-        if (Math.abs(t.x - isl.cx) < isl.rx * 1.4 && Math.abs(t.y - isl.cy) < isl.ry * 1.4) {
+        const bb = isl.bbox;
+        if (t.x >= bb.minX && t.x <= bb.maxX && t.y >= bb.minY && t.y <= bb.maxY) {
           let arr = oakTreesByIsland.get(isl.id);
           if (!arr) { arr = []; oakTreesByIsland.set(isl.id, arr); }
           arr.push(t);
@@ -137,7 +139,7 @@ export function spawnBiomeWildlifeEntities(
 
   for (let idx = 0; idx < islandsToPopulate.length; idx++) {
     const isl = islandsToPopulate[idx];
-    const scale = isArch ? Math.max(0.7, (isl.rx * isl.ry) / (14000 * 14000)) : 0.6;
+    const scale = isArch ? Math.min(4.2, Math.max(0.7, isl.areaPxSq / (Math.PI * 14000 * 14000))) : 0.6;
 
     if (isl.biome === 'snow') {
       // ---- ALL 10 SNOW BIOME SPECIES (densely populated across every Snow Biome island!) ----

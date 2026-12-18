@@ -52,7 +52,6 @@ export interface MainlandOuterRimTarget {
 const TRUNK_BY_KIND = [30, 38, 24, 30, 27, 25, 24, 27, 29, 36] as const;
 const CANOPY_BY_KIND = [120, 144, 106, 118, 112, 112, 108, 104, 116, 138] as const;
 const HP_BY_KIND = [84, 120, 64, 84, 72, 78, 74, 76, 84, 112] as const;
-const SIZE_TIERS: readonly RockSizeTier[] = ['S', 'M', 'L'];
 const RADIUS_BY_TIER: Record<RockSizeTier, number> = { S: 34, M: 62, L: 106, XL: 148 };
 const DROPS_BY_TIER: Record<RockSizeTier, 3 | 4 | 5 | 8> = { S: 3, M: 4, L: 5, XL: 8 };
 const STONE_HP_BY_TIER: Record<RockSizeTier, number> = { S: 52, M: 145, L: 340, XL: 620 };
@@ -91,8 +90,8 @@ export function populateMainlandOuterRim(target: MainlandOuterRimTarget): void {
   let nextBushId = target.bushes.length > 0 ? target.bushes[target.bushes.length - 1].id + 1 : 1;
   let nextFlowerId = target.flowers.length > 0 ? target.flowers[target.flowers.length - 1].id + 1 : 1;
 
-  // 1. Forest Ponds
-  const targetPonds = 12;
+  // 1. Forest Ponds (scaled for Colossal Hearthland outer continent)
+  const targetPonds = 42;
   let placedPonds = 0;
   for (let attempt = 0; attempt < targetPonds * 24 && placedPonds < targetPonds; attempt++) {
     const pt = sampleRimPt(0.85);
@@ -119,7 +118,7 @@ export function populateMainlandOuterRim(target: MainlandOuterRimTarget): void {
   }
 
   // 2. Muddy Bog Patches
-  const targetMuds = 14;
+  const targetMuds = 48;
   let placedMuds = 0;
   for (let attempt = 0; attempt < targetMuds * 24 && placedMuds < targetMuds; attempt++) {
     const pt = sampleRimPt(0.85);
@@ -155,7 +154,7 @@ export function populateMainlandOuterRim(target: MainlandOuterRimTarget): void {
   });
 
   // 3. Mossy Fallen Logs
-  const targetLogs = 28;
+  const targetLogs = 96;
   let placedLogs = 0;
   for (let attempt = 0; attempt < targetLogs * 20 && placedLogs < targetLogs; attempt++) {
     const pt = sampleRimPt(0.86);
@@ -180,10 +179,10 @@ export function populateMainlandOuterRim(target: MainlandOuterRimTarget): void {
     placedLogs++;
   }
 
-  // 4. Mainland Rim Trees (Oak/Beech inland, Coastal Palms & Screw Pines along shore rim)
-  const targetTrees = 1150;
+  // 4. Mainland Rim Trees (Dense Oak/Beech/Birch/Pine inland + Coastal Palms & Island Trees on rim & groves)
+  const targetTrees = 6400;
   let placedTrees = 0;
-  for (let attempt = 0; attempt < targetTrees * 16 && placedTrees < targetTrees; attempt++) {
+  for (let attempt = 0; attempt < targetTrees * 8 && placedTrees < targetTrees; attempt++) {
     const pt = sampleRimPt(0.945);
     if (!pt) continue;
     if (target.overlapsWaterOrMud(pt.x, pt.y, 46)) continue;
@@ -191,12 +190,18 @@ export function populateMainlandOuterRim(target: MainlandOuterRimTarget): void {
     const spRoll = rng();
     const kind: TreeKind =
       pt.ratio >= 0.815
-        ? spRoll < 0.62
+        ? spRoll < 0.45
           ? 6
-          : spRoll < 0.84
+          : spRoll < 0.70
             ? 5
-            : 7
-        : (Math.floor(spRoll * 5) as TreeKind);
+            : spRoll < 0.85
+              ? 7
+              : spRoll < 0.93
+                ? 8
+                : 9
+        : spRoll < 0.78
+          ? (Math.floor((spRoll / 0.78) * 5) as TreeKind)
+          : ((5 + Math.floor(((spRoll - 0.78) / 0.22) * 5)) as TreeKind);
     const scale = Number((0.88 + rng() * 0.34).toFixed(3));
     const trunkRadius = Math.round(TRUNK_BY_KIND[kind] * scale);
     const canopyRadius = Math.round(CANOPY_BY_KIND[kind] * scale);
@@ -225,16 +230,23 @@ export function populateMainlandOuterRim(target: MainlandOuterRimTarget): void {
     placedTrees++;
   }
 
-  // 5. Sculpted Stone & Coal Rocks
-  const targetRocks = 460;
+  // 5. Sculpted Oak & Island Stone/Coal Rocks (S, M, L, XL)
+  const targetRocks = 2400;
   let placedRocks = 0;
-  for (let attempt = 0; attempt < targetRocks * 16 && placedRocks < targetRocks; attempt++) {
+  for (let attempt = 0; attempt < targetRocks * 8 && placedRocks < targetRocks; attempt++) {
     const pt = sampleRimPt(0.94);
     if (!pt) continue;
-    const kind = Math.floor(rng() * 4) as 0 | 1 | 2 | 3;
-    const sizeTier = SIZE_TIERS[Math.floor(rng() * 3)];
+    const rockRoll = rng();
+    const kind = (
+      pt.ratio >= 0.80 || rockRoll >= 0.65
+        ? 4 + Math.floor(rng() * 3)
+        : Math.floor(rng() * 4)
+    ) as 0 | 1 | 2 | 3 | 4 | 5 | 6;
+    const tierRoll = rng();
+    const sizeTier: RockSizeTier =
+      tierRoll < 0.28 ? 'S' : tierRoll < 0.62 ? 'M' : tierRoll < 0.88 ? 'L' : 'XL';
     const radius = RADIUS_BY_TIER[sizeTier];
-    const hasCoal = rng() < 0.6;
+    const hasCoal = kind === 4 || rng() < 0.48;
     if (target.overlapsWaterOrMud(pt.x, pt.y, radius + 18)) continue;
     if (target.isPointInTallgrass(pt.x, pt.y, radius + 28)) continue;
     if (target.overlapsAnySolid(pt.x, pt.y, radius + 44)) continue;
@@ -263,9 +275,9 @@ export function populateMainlandOuterRim(target: MainlandOuterRimTarget): void {
   }
 
   // 6. Fruit & Berry Bushes (Kinds 0..4)
-  const targetBushes = 660;
+  const targetBushes = 3200;
   let placedBushes = 0;
-  for (let attempt = 0; attempt < targetBushes * 14 && placedBushes < targetBushes; attempt++) {
+  for (let attempt = 0; attempt < targetBushes * 6 && placedBushes < targetBushes; attempt++) {
     const pt = sampleRimPt(0.9);
     if (!pt) continue;
     const kind = Math.floor(rng() * 5) as BushKind;
@@ -298,9 +310,9 @@ export function populateMainlandOuterRim(target: MainlandOuterRimTarget): void {
   }
 
   // 7. Wildflowers (Kinds 0..4)
-  const targetFlowers = 1450;
+  const targetFlowers = 4800;
   let placedFlowers = 0;
-  for (let attempt = 0; attempt < targetFlowers * 10 && placedFlowers < targetFlowers; attempt++) {
+  for (let attempt = 0; attempt < targetFlowers * 5 && placedFlowers < targetFlowers; attempt++) {
     const pt = sampleRimPt(0.9);
     if (!pt) continue;
     const kind = Math.floor(rng() * 5) as 0 | 1 | 2 | 3 | 4;

@@ -2,7 +2,11 @@ import { CONFIG } from '../../config/index.js';
 import type { ActiveWorldPlayer } from '../../models/types.js';
 import { isPointInsideEnclosedStructure } from '../handlers/building/BoxHutInteriorHelper.js';
 import type { WorldRoomContext } from '../handlers/roomContext.js';
-import { ARCHIPELAGO_ISLANDS, isStrictLandGrassPoint } from '../terrain/islandArchipelago.js';
+import {
+  ARCHIPELAGO_ISLANDS,
+  classifyArchipelagoPoint,
+  isStrictLandGrassPoint
+} from '../terrain/islandArchipelago.js';
 import { dematerializeNpcBase, materializeNpcBase } from './npcBaseTemplates.js';
 import { encodeNpcBinaryFrame, isInsidePlayerSafeSpawn, stepSingleNpcAi } from './npcCombatAi.js';
 import { NpcRaidController } from './npcRaidController.js';
@@ -91,14 +95,10 @@ export class NpcTribeService {
 
     if (this.campsById.size >= CONFIG.NPC_TRIBE_MAX_WORLD_BASES) return spawned;
 
-    const countMainland = (): number => {
+    const countOnIsland = (islIdx: number): number => {
       let c = 0;
-      for (const camp of this.campsById.values()) if (camp.islandIndex === 0) c++;
+      for (const camp of this.campsById.values()) if (camp.islandIndex === islIdx) c++;
       return c;
-    };
-    const hasCampOnIsland = (islIdx: number): boolean => {
-      for (const camp of this.campsById.values()) if (camp.islandIndex === islIdx) return true;
-      return false;
     };
 
     const usedClans = new Set<NpcClanId>();
@@ -111,17 +111,50 @@ export class NpcTribeService {
       return chosen;
     };
 
-    for (let slot = 0; slot < 4; slot++) {
+    // 1. Mainland (Colossal Hearthland) — up to CONFIG.NPC_TRIBE_MAX_MAINLAND_BASES camps
+    for (let slot = 0; slot < CONFIG.NPC_TRIBE_MAX_MAINLAND_BASES + 1; slot++) {
       if (this.campsById.size >= CONFIG.NPC_TRIBE_MAX_WORLD_BASES) break;
-      if (countMainland() >= CONFIG.NPC_TRIBE_MAX_MAINLAND_BASES) break;
+      if (countOnIsland(0) >= CONFIG.NPC_TRIBE_MAX_MAINLAND_BASES) break;
       if (Math.random() >= chance) continue;
       const pt = this.findRandomValidCampSpot(ctx, 0);
       if (pt) spawned.push(this.spawnCampAt(ctx, pickClan(), pt.x, pt.y, 0, dayNumber, now));
     }
+    if (chance > 0 && countOnIsland(0) === 0 && this.campsById.size < CONFIG.NPC_TRIBE_MAX_WORLD_BASES) {
+      const pt = this.findRandomValidCampSpot(ctx, 0);
+      if (pt) spawned.push(this.spawnCampAt(ctx, pickClan(), pt.x, pt.y, 0, dayNumber, now));
+    }
 
+    // 2. Outer Oak Continents — up to 3 camps each across their wide interior peninsulas
     for (let i = 1; i < ARCHIPELAGO_ISLANDS.length; i++) {
+      const isl = ARCHIPELAGO_ISLANDS[i];
+      if (!isl.isContinent || isl.biome !== 'oak') continue;
+      const maxForContinent = 3;
+      for (let slot = 0; slot < maxForContinent + 1; slot++) {
+        if (this.campsById.size >= CONFIG.NPC_TRIBE_MAX_WORLD_BASES) break;
+        if (countOnIsland(i) >= maxForContinent) break;
+        if (Math.random() >= chance) continue;
+        const pt = this.findRandomValidCampSpot(ctx, i);
+        if (pt) spawned.push(this.spawnCampAt(ctx, pickClan(), pt.x, pt.y, i, dayNumber, now));
+      }
+      if (chance > 0 && countOnIsland(i) === 0 && this.campsById.size < CONFIG.NPC_TRIBE_MAX_WORLD_BASES) {
+        const pt = this.findRandomValidCampSpot(ctx, i);
+        if (pt) spawned.push(this.spawnCampAt(ctx, pickClan(), pt.x, pt.y, i, dayNumber, now));
+      }
+    }
+
+    // 3. Outer Oak Archipelago Islands & Snow Tundras (Oak islands prioritized first)
+    const remainingIndices: number[] = [];
+    for (let i = 1; i < ARCHIPELAGO_ISLANDS.length; i++) {
+      const isl = ARCHIPELAGO_ISLANDS[i];
+      if (!isl.isContinent && isl.biome === 'oak') remainingIndices.push(i);
+    }
+    for (let i = 1; i < ARCHIPELAGO_ISLANDS.length; i++) {
+      if (ARCHIPELAGO_ISLANDS[i].biome === 'snow') remainingIndices.push(i);
+    }
+    for (let r = 0; r < remainingIndices.length; r++) {
+      const i = remainingIndices[r];
       if (this.campsById.size >= CONFIG.NPC_TRIBE_MAX_WORLD_BASES) break;
-      if (hasCampOnIsland(i)) continue;
+      if (countOnIsland(i) >= 1) continue;
       if (Math.random() >= chance) continue;
       const pt = this.findRandomValidCampSpot(ctx, i);
       if (pt) spawned.push(this.spawnCampAt(ctx, pickClan(), pt.x, pt.y, i, dayNumber, now));
@@ -137,16 +170,17 @@ export class NpcTribeService {
   private findRandomValidCampSpot(ctx: WorldRoomContext, islandIdx: number): { x: number; y: number } | null {
     const isl = ARCHIPELAGO_ISLANDS[islandIdx];
     if (!isl) return null;
-    const minFrac = isl.isMain ? 0.24 : 0.08;
-    const maxFrac = isl.isMain ? 0.78 : 0.56;
+    const bb = isl.bbox;
+    const bbW = bb.maxX - bb.minX;
+    const bbH = bb.maxY - bb.minY;
 
-    for (let attempt = 0; attempt < 42; attempt++) {
-      const ang = Math.random() * Math.PI * 2;
-      const frac = minFrac + Math.random() * (maxFrac - minFrac);
-      const x = Math.round(isl.cx + Math.cos(ang) * isl.rx * frac);
-      const y = Math.round(isl.cy + Math.sin(ang) * isl.ry * frac);
+    for (let attempt = 0; attempt < 72; attempt++) {
+      const x = Math.round(bb.minX + Math.random() * bbW);
+      const y = Math.round(bb.minY + Math.random() * bbH);
 
-      if (!isStrictLandGrassPoint(x, y, ctx.world.size)) continue;
+      const arch = classifyArchipelagoPoint(x, y, ctx.world.size);
+      if (arch.island?.id !== isl.id) continue;
+      if (!isStrictLandGrassPoint(x, y, ctx.world.size, 0.04)) continue;
       if (Math.hypot(x - CONFIG.SPAWN_CENTER, y - CONFIG.SPAWN_CENTER) < CONFIG.NPC_TRIBE_PLAYER_SPAWN_BUFFER) continue;
       if (ctx.world.overlapsWaterOrMud(x, y, 220)) continue;
       if (ctx.world.isPointInTallgrass(x, y, 220)) continue;

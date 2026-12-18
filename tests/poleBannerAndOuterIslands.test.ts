@@ -238,20 +238,36 @@ describe('Phase 16: Pole Banner Outposts, Dense Island Flora, Unified Bushes & A
         (treeCountByIsl.get(id) || 0) >= 160,
         `Outer island ${id} should be densely populated with trees, got ${treeCountByIsl.get(id)}`
       );
-      assert.equal(
-        treesByIsl.get(id)!.size,
-        5,
-        `Outer island ${id} must contain all 5 tree species`
-      );
+      if (isl.biome === 'snow') {
+        assert.equal(
+          treesByIsl.get(id)!.size,
+          5,
+          `Snow island ${id} must contain all 5 snowy Oak tree species (0..4)`
+        );
+      } else {
+        assert.equal(
+          treesByIsl.get(id)!.size,
+          10,
+          `Oak continent/island ${id} must contain all 10 tree species (Oak 0..4 + Coastal 5..9), got ${treesByIsl.get(id)!.size}`
+        );
+      }
       assert.ok(
         (rockCountByIsl.get(id) || 0) >= 55,
         `Outer island ${id} should be densely populated with rocks, got ${rockCountByIsl.get(id)}`
       );
-      assert.equal(
-        rocksByIsl.get(id)!.size,
-        3,
-        `Outer island ${id} must contain all 3 sculpted rock types`
-      );
+      if (isl.biome === 'snow') {
+        assert.equal(
+          rocksByIsl.get(id)!.size,
+          3,
+          `Snow island ${id} must contain all 3 sculpted snowy rock types (4..6)`
+        );
+      } else {
+        assert.equal(
+          rocksByIsl.get(id)!.size,
+          7,
+          `Oak continent/island ${id} must contain all 7 rock types (Oak 0..3 + Coastal 4..6), got ${rocksByIsl.get(id)!.size}`
+        );
+      }
       const presentAnimals = animalsByIsl.get(id)!;
       if (isl.biome === 'snow') {
         assert.ok(

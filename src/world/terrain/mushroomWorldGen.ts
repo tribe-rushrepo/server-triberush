@@ -121,20 +121,47 @@ export function populateWorldMushrooms(target: MushroomGenTarget): void {
     placedMain++;
   }
 
-  // 3. Red, Brown, and Shiitake Mushrooms across all 9 Outer Archipelago Islands
+  // 3. Red, Brown, and Shiitake Mushrooms across Mainland Outer Rim + ALL Continents & Outer Islands
   if (isArchipelago) {
+    // 3a. Mainland Outer Rim (outside 25,600x25,600 core box)
+    const mbb = mainIsl.bbox;
+    const mbbW = mbb.maxX - mbb.minX;
+    const mbbH = mbb.maxY - mbb.minY;
+    const innerMin = MAINLAND_LEGACY_OFFSET + 280;
+    const innerMax = MAINLAND_LEGACY_OFFSET + 25600 - 280;
+    const targetRim = 900;
+    let placedRim = 0;
+    for (let attempt = 0; attempt < targetRim * 6 && placedRim < targetRim; attempt++) {
+      const x = Math.round(mbb.minX + rng() * mbbW);
+      const y = Math.round(mbb.minY + rng() * mbbH);
+      if (x >= innerMin && x <= innerMax && y >= innerMin && y <= innerMax) continue;
+      if (getNormalizedIslandRadialRatio(mainIsl, x, y) > mainMaxRatio) continue;
+      if (target.overlapsWaterOrMud(x, y, 24)) continue;
+      if (target.isPointInTallgrass(x, y, 24)) continue;
+      if (target.overlapsAnySolid(x, y, 22)) continue;
+      if (tooClose(x, y, 130)) continue;
+      const kind = Math.floor(rng() * 3) as 0 | 1 | 2;
+      const scale = Number((0.88 + rng() * 0.3).toFixed(3));
+      const rot = Number((rng() * Math.PI * 2).toFixed(3));
+      pushNode(kind, x, y, scale, rot);
+      placedRim++;
+    }
+
+    // 3b. All Outer Continents & Islands (uniform polygon bbox sampling)
     for (let islIdx = 1; islIdx < ARCHIPELAGO_ISLANDS.length; islIdx++) {
       const isl = ARCHIPELAGO_ISLANDS[islIdx];
-      const areaScale = (isl.rx * isl.ry) / (9500 * 9500);
-      const targetIsl = Math.max(28, Math.round(95 * areaScale));
+      const areaM = isl.areaPxSq / 1_000_000;
+      const targetIsl = Math.max(40, Math.min(1100, Math.round(areaM * 0.075)));
       const islMaxRatio = isl.greenRatio - 0.02;
+      const bb = isl.bbox;
+      const bbW = bb.maxX - bb.minX;
+      const bbH = bb.maxY - bb.minY;
       let placedIsl = 0;
       for (let attempt = 0; attempt < targetIsl * 6 && placedIsl < targetIsl; attempt++) {
-        const ang = rng() * Math.PI * 2;
-        const radFrac = Math.sqrt(rng()) * islMaxRatio;
-        const x = Math.round(isl.cx + Math.cos(ang) * isl.rx * radFrac * 1.12);
-        const y = Math.round(isl.cy + Math.sin(ang) * isl.ry * radFrac * 1.12);
+        const x = Math.round(bb.minX + rng() * bbW);
+        const y = Math.round(bb.minY + rng() * bbH);
         if (getNormalizedIslandRadialRatio(isl, x, y) > islMaxRatio) continue;
+        if (target.overlapsWaterOrMud(x, y, 24)) continue;
         if (target.isPointInTallgrass(x, y, 24)) continue;
         if (target.overlapsAnySolid(x, y, 22)) continue;
         if (tooClose(x, y, 130)) continue;

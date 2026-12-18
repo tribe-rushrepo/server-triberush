@@ -299,7 +299,7 @@ export function populateMainlandOuterRimTallgrass(target: TallgrassPopulateTarge
   const bb = mainIsl.bbox;
   const bbW = bb.maxX - bb.minX;
   const bbH = bb.maxY - bb.minY;
-  const targetCount = 24;
+  const targetCount = 52;
 
   let nextId = target.tallgrassFields.length > 0
     ? target.tallgrassFields[target.tallgrassFields.length - 1].id + 1
@@ -341,7 +341,8 @@ export function populateOuterIslandTallgrass(
   const bb = isl.bbox;
   const bbW = bb.maxX - bb.minX;
   const bbH = bb.maxY - bb.minY;
-  const targetCount = Math.min(14, Math.max(4, Math.round(6.5 * areaScale)));
+  const areaM = isl.areaPxSq / 1_000_000;
+  const targetCount = Math.min(52, Math.max(4, Math.round(areaM * 0.0036 + areaScale * 0)));
 
   let nextId = target.tallgrassFields.length > 0
     ? target.tallgrassFields[target.tallgrassFields.length - 1].id + 1

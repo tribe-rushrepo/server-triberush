@@ -5,6 +5,7 @@ import {
   MAINLAND_LEGACY_OFFSET,
   classifyArchipelagoPoint,
   getIslandPointAt,
+  getNormalizedIslandRadialRatio,
   isStrictLandGrassPoint
 } from '../terrain/islandArchipelago.js';
 import {
@@ -326,20 +327,27 @@ export function spawnInitialWildlifeEntities(
         }
       }
 
-      // 5. PHASE 16 ALL-ISLAND WILDLIFE: Spawn ALL mainland land animals, birds, predators & coastal ducks on EVERY outer island!
-      if (!isMain) {
+      // 5. ALL-CONTINENT & ISLAND WILDLIFE: Populate land animals, birds & predators across EVERY Oak continent/island (including Mainland outer rim!)
+      {
         const isl = ARCHIPELAGO_ISLANDS[islIdx];
-        const areaScale = Math.max(0.75, (isl.rx * isl.ry) / (9500 * 9500));
+        const areaScale = Math.min(4.2, Math.max(0.75, isl.areaPxSq / (Math.PI * 10500 * 10500)));
+        const bb = isl.bbox;
+        const bbW = bb.maxX - bb.minX;
+        const bbH = bb.maxY - bb.minY;
+        const maxRatio = Math.max(0.25, isl.greenRatio - 0.035);
+        const innerMin = MAINLAND_LEGACY_OFFSET + 280;
+        const innerMax = MAINLAND_LEGACY_OFFSET + 25600 - 280;
 
         const pickIslandGrassSpot = (radius: number): { x: number; y: number } | null => {
-          for (let tries = 0; tries < 24; tries++) {
-            const ang = rng() * Math.PI * 2;
-            const frac = Math.sqrt(rng()) * Math.max(0.25, isl.greenRatio - 0.035);
-            const pt = getIslandPointAt(isl, ang, frac);
-            if (!isStrictLandGrassPoint(pt.x, pt.y, world.size, 0.025)) continue;
-            if (world.overlapsWaterOrMud(pt.x, pt.y, radius + 20)) continue;
-            if (world.overlapsAnySolid(pt.x, pt.y, radius + 12)) continue;
-            return pt;
+          for (let tries = 0; tries < 28; tries++) {
+            const x = Math.round(bb.minX + rng() * bbW);
+            const y = Math.round(bb.minY + rng() * bbH);
+            if (isMain && x >= innerMin && x <= innerMax && y >= innerMin && y <= innerMax) continue;
+            if (getNormalizedIslandRadialRatio(isl, x, y) > maxRatio) continue;
+            if (!isStrictLandGrassPoint(x, y, world.size, 0.025)) continue;
+            if (world.overlapsWaterOrMud(x, y, radius + 20)) continue;
+            if (world.overlapsAnySolid(x, y, radius + 12)) continue;
+            return { x, y };
           }
           return null;
         };
@@ -347,14 +355,14 @@ export function spawnInitialWildlifeEntities(
         const islandLandRoster: ReadonlyArray<
           readonly ['pig' | 'cow' | 'chicken' | 'sheep' | 'wolf' | 'lion' | 'sparrow' | 'crow', number]
         > = [
-          ['pig', Math.max(3, Math.round(4 * areaScale))],
-          ['cow', Math.max(4, Math.round(5 * areaScale))],
-          ['chicken', Math.max(5, Math.round(6 * areaScale))],
+          ['pig', Math.max(3, Math.round(5 * areaScale))],
+          ['cow', Math.max(4, Math.round(6 * areaScale))],
+          ['chicken', Math.max(5, Math.round(7 * areaScale))],
           ['sheep', Math.max(4, Math.round(6 * areaScale))],
-          ['wolf', Math.max(2, Math.round(3 * areaScale))],
-          ['lion', Math.max(2, Math.round(2 * areaScale))],
-          ['sparrow', Math.max(3, Math.round(4 * areaScale))],
-          ['crow', Math.max(2, Math.round(3 * areaScale))]
+          ['wolf', Math.max(2, Math.round(3.5 * areaScale))],
+          ['lion', Math.max(2, Math.round(2.5 * areaScale))],
+          ['sparrow', Math.max(3, Math.round(4.5 * areaScale))],
+          ['crow', Math.max(2, Math.round(3.5 * areaScale))]
         ];
 
         for (const [kind, targetCount] of islandLandRoster) {
@@ -373,19 +381,21 @@ export function spawnInitialWildlifeEntities(
         }
 
         // Shallow-cove Mallard Ducks swimming along each outer Oak island's calm turquoise shoreline (strictly <= 6 per cove!)
-        const duckTarget = Math.min(ANIMAL_MAX_DUCKS, Math.max(3, Math.round(4 * areaScale)));
-        for (let d = 0; d < duckTarget; d++) {
-          for (let tries = 0; tries < 20; tries++) {
-            const ang = rng() * Math.PI * 2;
-            const frac = 1.02 + rng() * 0.04;
-            const pt = getIslandPointAt(isl, ang, frac);
-            const info = classifyArchipelagoPoint(pt.x, pt.y, world.size);
-            if (info.zone !== 'shallow_sea' || info.island?.id !== isl.id) continue;
-            createAnimal('duck', pt.x, pt.y, pt.x, pt.y, 260, rng, {
-              waterKind: 'sea_cove',
-              waterId: isl.id
-            });
-            break;
+        if (!isMain) {
+          const duckTarget = Math.min(ANIMAL_MAX_DUCKS, Math.max(3, Math.round(4 * areaScale)));
+          for (let d = 0; d < duckTarget; d++) {
+            for (let tries = 0; tries < 20; tries++) {
+              const ang = rng() * Math.PI * 2;
+              const frac = 1.02 + rng() * 0.04;
+              const pt = getIslandPointAt(isl, ang, frac);
+              const info = classifyArchipelagoPoint(pt.x, pt.y, world.size);
+              if (info.zone !== 'shallow_sea' || info.island?.id !== isl.id) continue;
+              createAnimal('duck', pt.x, pt.y, pt.x, pt.y, 260, rng, {
+                waterKind: 'sea_cove',
+                waterId: isl.id
+              });
+              break;
+            }
           }
         }
       }

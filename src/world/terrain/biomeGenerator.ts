@@ -435,10 +435,14 @@ export function populateOakBiome(target: BiomeGeneratorTarget): void {
       seed: target.seed,
       size: target.size,
       lakes: target.lakes,
+      ponds: target.ponds,
+      mudPatches: target.mudPatches,
+      fallenLogs: target.fallenLogs,
       tallgrassFields: target.tallgrassFields,
       trees: target.trees,
       rocks: target.rocks,
       bushes: target.bushes,
+      flowers: target.flowers,
       treesById: target.treesById,
       rocksById: target.rocksById,
       bushesById: target.bushesById,
@@ -493,23 +497,19 @@ export function populateOakBiome(target: BiomeGeneratorTarget): void {
   }
 
   const mainGrassMaxRatio = mainIsl.greenRatio - 0.015;
-  const mainUsableArea = Math.PI * (mainIsl.rx * mainGrassMaxRatio) * (mainIsl.ry * mainGrassMaxRatio);
   const targetMainWildGrass = isArchipelago
-    ? Math.round((mainUsableArea / 1_000_000) * 7.8)
+    ? Math.min(12000, Math.round((mainIsl.areaPxSq / 1_000_000) * 1.1))
     : Math.round(420 * scaleFactor);
-  const mainCosR = Math.cos(mainIsl.rotation || 0);
-  const mainSinR = Math.sin(mainIsl.rotation || 0);
-  const mainSpanX = mainIsl.rx * mainGrassMaxRatio * 1.28;
-  const mainSpanY = mainIsl.ry * mainGrassMaxRatio * 1.28;
+  const mbb = mainIsl.bbox;
+  const mbbW = mbb.maxX - mbb.minX;
+  const mbbH = mbb.maxY - mbb.minY;
   let placedMainWildGrass = 0;
-  for (let attempt = 0; attempt < targetMainWildGrass * 6 && placedMainWildGrass < targetMainWildGrass; attempt++) {
+  for (let attempt = 0; attempt < targetMainWildGrass * 5 && placedMainWildGrass < targetMainWildGrass; attempt++) {
     let x: number;
     let y: number;
     if (isArchipelago) {
-      const lx = (grassRng() * 2 - 1) * mainSpanX;
-      const ly = (grassRng() * 2 - 1) * mainSpanY;
-      x = Math.round(mainIsl.cx + lx * mainCosR - ly * mainSinR);
-      y = Math.round(mainIsl.cy + lx * mainSinR + ly * mainCosR);
+      x = Math.round(mbb.minX + grassRng() * mbbW);
+      y = Math.round(mbb.minY + grassRng() * mbbH);
       if (getNormalizedIslandRadialRatio(mainIsl, x, y) > mainGrassMaxRatio) continue;
     } else {
       x = Math.round(mainOrigin + margin + grassRng() * (mainSpan - margin * 2));
@@ -530,19 +530,15 @@ export function populateOakBiome(target: BiomeGeneratorTarget): void {
     for (let islIdx = 1; islIdx < ARCHIPELAGO_ISLANDS.length; islIdx++) {
       const isl = ARCHIPELAGO_ISLANDS[islIdx];
       const islMaxRatio = isl.greenRatio - 0.015;
-      const usableArea = Math.PI * (isl.rx * islMaxRatio) * (isl.ry * islMaxRatio);
-      const targetIslGrass = Math.min(3200, Math.max(900, Math.round((usableArea / 1_000_000) * 5.6)));
+      const targetIslGrass = Math.min(9500, Math.max(950, Math.round((isl.areaPxSq / 1_000_000) * 0.65)));
       const isSnowIsl = isl.biome === 'snow';
-      const cosR = Math.cos(isl.rotation || 0);
-      const sinR = Math.sin(isl.rotation || 0);
-      const spanX = isl.rx * islMaxRatio * 1.42;
-      const spanY = isl.ry * islMaxRatio * 1.42;
+      const bb = isl.bbox;
+      const bbW = bb.maxX - bb.minX;
+      const bbH = bb.maxY - bb.minY;
       let placedIslGrass = 0;
-      for (let attempt = 0; attempt < targetIslGrass * 6 && placedIslGrass < targetIslGrass; attempt++) {
-        const lx = (grassRng() * 2 - 1) * spanX;
-        const ly = (grassRng() * 2 - 1) * spanY;
-        const x = Math.round(isl.cx + lx * cosR - ly * sinR);
-        const y = Math.round(isl.cy + lx * sinR + ly * cosR);
+      for (let attempt = 0; attempt < targetIslGrass * 5 && placedIslGrass < targetIslGrass; attempt++) {
+        const x = Math.round(bb.minX + grassRng() * bbW);
+        const y = Math.round(bb.minY + grassRng() * bbH);
         if (getNormalizedIslandRadialRatio(isl, x, y) > islMaxRatio) continue;
         const radius = Math.round(24 + grassRng() * 8);
         if (target.overlapsWaterOrMud(x, y, radius + 16)) continue;

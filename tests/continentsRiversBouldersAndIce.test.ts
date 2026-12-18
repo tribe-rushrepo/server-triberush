@@ -397,4 +397,68 @@ describe('Unified Continents, Curved Rivers, Ocean Waves, Heavy Boulders & Slipp
     for (let i = 0; i < 8; i++) room.stepSimulation(0.05);
     assert.ok(skater.x - releaseX > 25, `Player must slide forward after releasing keys on ice, slid ${(skater.x - releaseX).toFixed(1)}px`);
   });
+
+  it('densely populates all 5 Oak continents with Oak + island trees, Oak + island rocks, bushes, flowers, ponds, mushrooms, and NPC Tribe camps', () => {
+    const room = new WorldRoom(20263004);
+    const oakContinents = ARCHIPELAGO_ISLANDS.filter((i) => i.biome === 'oak' && i.isContinent);
+    assert.equal(oakContinents.length, 5);
+
+    const treesById = new Map<number, Set<number>>();
+    const treeCounts = new Map<number, number>();
+    const rocksById = new Map<number, Set<number>>();
+    const rockCounts = new Map<number, number>();
+    const bushCounts = new Map<number, number>();
+    const flowerCounts = new Map<number, number>();
+    const pondCounts = new Map<number, number>();
+
+    for (const isl of oakContinents) {
+      treesById.set(isl.id, new Set());
+      rocksById.set(isl.id, new Set());
+    }
+
+    for (const t of room.world.trees) {
+      const id = classifyArchipelagoPoint(t.x, t.y, room.world.size).island?.id;
+      if (id !== undefined && treesById.has(id)) {
+        treesById.get(id)!.add(t.kind);
+        treeCounts.set(id, (treeCounts.get(id) || 0) + 1);
+      }
+    }
+    for (const r of room.world.rocks) {
+      const id = classifyArchipelagoPoint(r.x, r.y, room.world.size).island?.id;
+      if (id !== undefined && rocksById.has(id)) {
+        rocksById.get(id)!.add(r.kind);
+        rockCounts.set(id, (rockCounts.get(id) || 0) + 1);
+      }
+    }
+    for (const b of room.world.bushes) {
+      const id = classifyArchipelagoPoint(b.x, b.y, room.world.size).island?.id;
+      if (id !== undefined && treesById.has(id)) bushCounts.set(id, (bushCounts.get(id) || 0) + 1);
+    }
+    for (const f of room.world.flowers) {
+      const id = classifyArchipelagoPoint(f.x, f.y, room.world.size).island?.id;
+      if (id !== undefined && treesById.has(id)) flowerCounts.set(id, (flowerCounts.get(id) || 0) + 1);
+    }
+    for (const p of room.world.ponds) {
+      const id = classifyArchipelagoPoint(p.x, p.y, room.world.size).island?.id;
+      if (id !== undefined && treesById.has(id)) pondCounts.set(id, (pondCounts.get(id) || 0) + 1);
+    }
+
+    for (const isl of oakContinents) {
+      assert.ok((treeCounts.get(isl.id) || 0) >= 2400, `${isl.name} must be densely forested, got ${treeCounts.get(isl.id)}`);
+      assert.equal(treesById.get(isl.id)!.size, 10, `${isl.name} must have all 10 tree kinds (Oak 0..4 + Coastal 5..9)`);
+      assert.ok((rockCounts.get(isl.id) || 0) >= 900, `${isl.name} must have abundant rocks, got ${rockCounts.get(isl.id)}`);
+      assert.equal(rocksById.get(isl.id)!.size, 7, `${isl.name} must have all 7 rock kinds (Oak 0..3 + Coastal 4..6)`);
+      assert.ok((bushCounts.get(isl.id) || 0) >= 1200, `${isl.name} must have abundant bushes, got ${bushCounts.get(isl.id)}`);
+      assert.ok((flowerCounts.get(isl.id) || 0) >= 1800, `${isl.name} must have abundant wildflowers, got ${flowerCounts.get(isl.id)}`);
+      assert.ok((pondCounts.get(isl.id) || 0) >= 12, `${isl.name} must have forest ponds, got ${pondCounts.get(isl.id)}`);
+    }
+
+    // Daily NPC Tribe spawns must populate active camps across EVERY Oak continent!
+    const spawned = room.npcTribeService.rollDailyNpcTribeSpawns(room.getRoomContext(), 1, Date.now(), CONFIG.NPC_TRIBE_SPAWN_CHANCE);
+    assert.ok(spawned.length >= 5, `Expected NPC Tribe camps across Oak continents, got ${spawned.length}`);
+    for (const isl of oakContinents) {
+      const campsOnCont = spawned.filter((c) => c.islandIndex === isl.id);
+      assert.ok(campsOnCont.length >= 1, `Oak continent ${isl.name} must spawn at least 1 NPC Tribe camp`);
+    }
+  });
 });
