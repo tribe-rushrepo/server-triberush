@@ -485,7 +485,7 @@ export function handleBlueprintMoveEntityCore(
       };
     }
     const nextRot: RotationQuarter =
-      (s.kind === 'watchtower' || s.kind === 'dock_hut' || s.kind === 'hut_box' || s.kind === 'townhall' || s.kind === 'bench_chair' || s.kind === 'windmill' || s.kind === 'wall_gate' || s.kind === 'water_wheel') && typeof rotationQuarter === 'number'
+      (s.kind === 'watchtower' || s.kind === 'dock_hut' || s.kind === 'hut_box' || s.kind === 'townhall' || s.kind === 'bench_chair' || s.kind === 'windmill' || s.kind === 'wall_gate' || s.kind === 'water_wheel' || s.kind === 'well_water' || s.kind === 'haybale') && typeof rotationQuarter === 'number'
         ? ((Math.floor(rotationQuarter) & 3) as RotationQuarter)
         : s.rotationQuarter;
     const baseTilesW = s.kind === 'bench_chair' ? 2 : s.kind === 'townhall' ? 7 : s.tilesW;

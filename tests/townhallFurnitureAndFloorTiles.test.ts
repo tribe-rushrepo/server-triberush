@@ -482,3 +482,98 @@ test('Phase 23: Floor tiles allowed on dry beach sand, strictly blocked on ocean
   assert.equal(mudTileRes.ok, false, 'Floor tile on mud must be blocked');
   assert.match(mudTileRes.error || '', /water, mud, or ocean/i);
 });
+
+test('Moving rotatable structures persists updated rotationQuarter and orientation', () => {
+  const { room, chief, clearX, clearY } = createHarness();
+  chief.inventory[0] = { itemId: 'blueprint', count: 1 };
+  chief.inventory[1] = { itemId: 'wood', count: 64 };
+  chief.inventory[2] = { itemId: 'stone', count: 64 };
+  chief.inventory[3] = { itemId: 'water_bucket', count: 6 };
+  chief.inventory[4] = { itemId: 'wheat', count: 32 };
+  chief.inventory[5] = { itemId: 'stick', count: 16 };
+  chief.inventory[6] = { itemId: 'coal', count: 16 };
+  chief.activeSlot = 0;
+
+  // 1. Well Water rotated during blueprint move
+  chief.x = clearX - 192;
+  chief.y = clearY - 128;
+  const wellRes = room.handleBlueprintPlaceBuild(
+    chief.id,
+    'well_water',
+    snapGridLine(clearX - 192),
+    snapGridLine(clearY - 192),
+    undefined,
+    0
+  );
+  assert.equal(wellRes.ok, true, `Well Water place failed: ${wellRes.error}`);
+  const well = wellRes.structure!;
+  assert.equal(well.rotationQuarter, 0);
+
+  const wellMove = room.handleBlueprintMoveEntity(
+    chief.id,
+    'structure',
+    well.id,
+    snapGridLine(clearX - 128),
+    snapGridLine(clearY - 192),
+    undefined,
+    2
+  );
+  assert.equal(wellMove.ok, true, `Well Water move+rotate failed: ${wellMove.error}`);
+  assert.equal(well.rotationQuarter, 2);
+
+  // 2. Haybale placed from hotbar and rotated during blueprint move
+  chief.inventory[4] = { itemId: 'haybale', count: 2 };
+  chief.activeSlot = 4;
+  chief.x = clearX + 64;
+  chief.y = clearY - 128;
+  const hayPlace = room.handleUseOrPlaceItem(
+    chief.id,
+    snapTileCenter(clearX + 64),
+    snapTileCenter(clearY - 192),
+    undefined,
+    0
+  );
+  assert.equal(hayPlace.ok, true, `Haybale hotbar place failed: ${hayPlace.error}`);
+  const hay = Array.from(room.placedStructures.values()).find((s) => s.kind === 'haybale');
+  assert.ok(hay, 'Expected placed haybale structure');
+  chief.activeSlot = 0;
+  chief.x = clearX + 128;
+  chief.y = clearY - 192;
+  const hayMove = room.handleBlueprintMoveEntity(
+    chief.id,
+    'structure',
+    hay.id,
+    snapTileCenter(clearX + 128),
+    snapTileCenter(clearY - 192),
+    undefined,
+    3
+  );
+  assert.equal(hayMove.ok, true, `Haybale move+rotate failed: ${hayMove.error}`);
+  assert.equal(hay.rotationQuarter, 3);
+
+  // 3. Wooden Wall rotated during blueprint move
+  chief.x = clearX + 192;
+  chief.y = clearY + 64;
+  const wallRes = room.handleBlueprintPlaceBuild(
+    chief.id,
+    'wooden_wall',
+    snapGridLine(clearX + 192),
+    snapGridLine(clearY + 128),
+    'h',
+    0
+  );
+  assert.equal(wallRes.ok, true, `Wall place failed: ${wallRes.error}`);
+  const wall = wallRes.wall!;
+  assert.equal(wall.orientation, 'h');
+  const wallMove = room.handleBlueprintMoveEntity(
+    chief.id,
+    'wall',
+    wall.id,
+    snapGridLine(clearX + 256),
+    snapGridLine(clearY + 128),
+    'v',
+    0
+  );
+  assert.equal(wallMove.ok, true, `Wall move+rotate failed: ${wallMove.error}`);
+  assert.equal(wall.orientation, 'v');
+});
