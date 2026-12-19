@@ -73,7 +73,7 @@ export function isDropOnPlayerLayer(
 }
 
 export class UndergroundService {
-  public readonly worldSeed: number;
+  public worldSeed: number;
   public readonly worldSize: number;
   private readonly caveChunks = new Map<string, CaveChunkRecord>();
   private readonly alteredCaveRocks = new Map<number, WorldRockNode>();
@@ -115,7 +115,10 @@ export class UndergroundService {
     return this.caveChunks.size;
   }
 
-  public resetToDayOne(): void {
+  public resetToDayOne(nextWorldSeed?: number): void {
+    if (typeof nextWorldSeed === 'number' && Number.isFinite(nextWorldSeed) && nextWorldSeed > 0) {
+      this.worldSeed = Math.floor(nextWorldSeed);
+    }
     this.caveChunks.clear();
     this.alteredCaveRocks.clear();
     this.mineshafts.clear();

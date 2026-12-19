@@ -417,7 +417,7 @@ export class WorldRoom {
     const nextSeed = typeof explicitSeed === 'number' ? explicitSeed : this.world.seed;
     this.world.regenerateWithSeed(nextSeed); this.animalService.regenerate();
     this.seashellService.rebuildBeachSlots(); this.projectileService.clear();
-    this.npcTribeService.clear(); this.undergroundService.resetToDayOne();
+    this.npcTribeService.clear(); this.undergroundService.resetToDayOne(nextSeed);
     this.spawnDailySeashells(); this.onMarkWorldDirty?.();
   }
 

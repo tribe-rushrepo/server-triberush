@@ -13,6 +13,7 @@ import { TallgrassSpatialIndex } from './terrain/tallgrassFieldGen.js';
 import { WaterHazardSpatialIndex } from './terrain/waterHazardIndex.js';
 import { getMainlandRiverSpeedMult, isPointInMainlandRiver } from './terrain/mainlandRiver.js';
 import { carveMainlandRiverCorridor } from './terrain/mainlandRiverCarve.js';
+import { carveUndergroundPortalClearingsAndColliders, isPointInUndergroundPortalClearing } from './underground/portalClearingsAndColliders.js';
 import { buildBoxHutWallColliders } from './handlers/building/BoxHutInteriorHelper.js';
 import {
   ARCHIPELAGO_ISLANDS,
@@ -129,22 +130,10 @@ export class SeededWorld {
   private generateOakBiome(): void {
     this.isGeneratingBiome = true;
     populateOakBiome({
-      seed: this.seed,
-      size: this.size,
-      lakes: this.lakes,
-      ponds: this.ponds,
-      mudPatches: this.mudPatches,
-      tallgrassFields: this.tallgrassFields,
-      fallenLogs: this.fallenLogs,
-      trees: this.trees,
-      rocks: this.rocks,
-      bushes: this.bushes,
-      flowers: this.flowers,
-      treesById: this.treesById,
-      rocksById: this.rocksById,
-      bushesById: this.bushesById,
-      addSolidCollider: (col) => this.addSolidCollider(col),
-      addSpeedZone: (zone) => this.addSpeedZone(zone),
+      seed: this.seed, size: this.size, lakes: this.lakes, ponds: this.ponds, mudPatches: this.mudPatches,
+      tallgrassFields: this.tallgrassFields, fallenLogs: this.fallenLogs, trees: this.trees, rocks: this.rocks,
+      bushes: this.bushes, flowers: this.flowers, treesById: this.treesById, rocksById: this.rocksById, bushesById: this.bushesById,
+      addSolidCollider: (col) => this.addSolidCollider(col), addSpeedZone: (zone) => this.addSpeedZone(zone),
       registerTreeBucket: (node) => this.treeIndex.insert(node, this.trees.length - 1),
       registerRockBucket: (node) => this.rockIndex.insert(node, this.rocks.length - 1),
       registerBushBucket: (node) => this.bushIndex.insert(node, this.bushes.length - 1),
@@ -167,14 +156,18 @@ export class SeededWorld {
       overlapsAnySolid: (x, y, gap) => this.overlapsAnySolid(x, y, gap)
     });
     carveMainlandRiverCorridor({
-      size: this.size, lakes: this.lakes, ponds: this.ponds, mudPatches: this.mudPatches,
-      fallenLogs: this.fallenLogs, trees: this.trees, rocks: this.rocks, bushes: this.bushes,
-      flowers: this.flowers, mushrooms: this.mushrooms, tallgrassFields: this.tallgrassFields,
-      lakesById: this.lakesById, pondsById: this.pondsById, treesById: this.treesById,
-      rocksById: this.rocksById, bushesById: this.bushesById, mushroomsById: this.mushroomsById,
-      speedZoneBuckets: this.speedZoneBuckets,
-      removeSolidCollider: (k, id, x, y, r) => this.removeSolidCollider(k, id, x, y, r),
+      size: this.size, lakes: this.lakes, ponds: this.ponds, mudPatches: this.mudPatches, fallenLogs: this.fallenLogs,
+      trees: this.trees, rocks: this.rocks, bushes: this.bushes, flowers: this.flowers, mushrooms: this.mushrooms,
+      tallgrassFields: this.tallgrassFields, lakesById: this.lakesById, pondsById: this.pondsById,
+      treesById: this.treesById, rocksById: this.rocksById, bushesById: this.bushesById, mushroomsById: this.mushroomsById,
+      speedZoneBuckets: this.speedZoneBuckets, removeSolidCollider: (k, id, x, y, r) => this.removeSolidCollider(k, id, x, y, r),
       rebuildNodeSpatialIndexes: () => this.rebuildNodeSpatialIndexes()
+    });
+    carveUndergroundPortalClearingsAndColliders({
+      seed: this.seed, size: this.size, trees: this.trees, rocks: this.rocks, bushes: this.bushes, flowers: this.flowers,
+      mushrooms: this.mushrooms, fallenLogs: this.fallenLogs, treesById: this.treesById, rocksById: this.rocksById,
+      bushesById: this.bushesById, mushroomsById: this.mushroomsById, addBoxCollider: (b) => this.addBoxCollider(b),
+      removeSolidCollider: (k, id, x, y, r) => this.removeSolidCollider(k, id, x, y, r), rebuildNodeSpatialIndexes: () => this.rebuildNodeSpatialIndexes()
     });
     this.isGeneratingBiome = false;
   }
@@ -219,10 +212,8 @@ export class SeededWorld {
         cx = Math.round(margin + Math.random() * span);
         cy = Math.round(margin + Math.random() * span);
       }
-      if (isBlockedByTerritory(cx, cy)) continue;
-      if (this.overlapsWaterOrMud(cx, cy, clearanceRadius + 16)) continue;
-      if (this.tallgrassIndex.isPointInTallgrass(cx, cy, clearanceRadius + 20)) continue;
-      if (this.overlapsAnySolid(cx, cy, clearanceRadius + 24)) continue;
+      if (isBlockedByTerritory(cx, cy) || isPointInUndergroundPortalClearing(cx, cy, this.seed, this.size, clearanceRadius, true)) continue;
+      if (this.overlapsWaterOrMud(cx, cy, clearanceRadius + 16) || this.tallgrassIndex.isPointInTallgrass(cx, cy, clearanceRadius + 20) || this.overlapsAnySolid(cx, cy, clearanceRadius + 24)) continue;
       return { x: cx, y: cy };
     }
     return null;
@@ -531,12 +522,7 @@ export class SeededWorld {
     return this.waterHazardIndex.overlaps(x, y, padding);
   }
 
-  public overlapsAnySolid(x: number, y: number, minGapRadius: number): boolean {
-    return this.colliderIndex.overlapsAny(x, y, minGapRadius);
-  }
-
-  public overlapsAnyNonResourceSolid(x: number, y: number, minGapRadius: number): boolean {
-    if (this.colliderIndex.overlapsAnyNonResource(x, y, minGapRadius)) return true;
+  private overlapsAnyBoxCollider(x: number, y: number, minGapRadius: number, portalOnly: boolean): boolean {
     if (this.boxColliderBuckets.size === 0) return false;
     const pad = minGapRadius + 164;
     const minCx = Math.max(0, Math.floor((x - pad) / COLLISION_CELL_SIZE));
@@ -549,6 +535,7 @@ export class SeededWorld {
         if (!boxes) continue;
         for (let i = 0; i < boxes.length; i++) {
           const b = boxes[i];
+          if (portalOnly && b.id >= 0) continue;
           const dx = x - Math.max(b.x - b.halfW, Math.min(x, b.x + b.halfW));
           const dy = y - Math.max(b.y - b.halfH, Math.min(y, b.y + b.halfH));
           if (dx * dx + dy * dy < minGapRadius * minGapRadius) return true;
@@ -556,6 +543,14 @@ export class SeededWorld {
       }
     }
     return false;
+  }
+
+  public overlapsAnySolid(x: number, y: number, minGapRadius: number): boolean {
+    return this.colliderIndex.overlapsAny(x, y, minGapRadius) || this.overlapsAnyBoxCollider(x, y, minGapRadius, true);
+  }
+
+  public overlapsAnyNonResourceSolid(x: number, y: number, minGapRadius: number): boolean {
+    return this.colliderIndex.overlapsAnyNonResource(x, y, minGapRadius) || this.overlapsAnyBoxCollider(x, y, minGapRadius, false);
   }
 
   public resetAllNodes(): void {

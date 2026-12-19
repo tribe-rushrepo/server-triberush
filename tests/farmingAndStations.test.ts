@@ -33,13 +33,13 @@ function createFarmingHarness() {
   const ctx = room.getRoomContext();
   let clearX = snapTileCenter(CONFIG.SPAWN_CENTER);
   let clearY = snapTileCenter(CONFIG.SPAWN_CENTER);
-  outer: for (let dy = -1600; dy <= 1600; dy += 128) {
-    for (let dx = -1600; dx <= 1600; dx += 128) {
+  outer: for (let dy = -2400; dy <= 2400; dy += 128) {
+    for (let dx = -2400; dx <= 2400; dx += 128) {
       const cx = snapTileCenter(CONFIG.SPAWN_CENTER + dx);
       const cy = snapTileCenter(CONFIG.SPAWN_CENTER + dy);
       if (
-        !ctx.world.overlapsWaterOrMud(cx, cy, 320) &&
-        !ctx.world.overlapsAnySolid(cx, cy, 320)
+        !ctx.world.overlapsWaterOrMud(cx, cy, 420) &&
+        !ctx.world.overlapsAnySolid(cx, cy, 420)
       ) {
         clearX = cx;
         clearY = cy;

@@ -384,4 +384,69 @@ describe('Iron Ore Rocks, Ruined Mineshafts & Massive 520k World Cave System', (
     assert.equal(framesByPid.get(pShaft.id)?.get(2)?.readUInt8(1), 0);
     assert.equal(framesByPid.get(pShaft.id)?.get(4)?.readUInt8(1), 0);
   });
+
+  it('syncs undergroundService.worldSeed on hydrated seed reset, blocks walking through portals, and keeps trees clear of caves and mineshafts', () => {
+    const room = new WorldRoom(20264106);
+    const hydratedSeed = 20269977;
+    room.resetWorldToDayOne(hydratedSeed);
+
+    assert.equal(room.world.seed, hydratedSeed);
+    assert.equal(room.undergroundService.worldSeed, hydratedSeed);
+
+    const caves = getSurfaceCaveEntrances(hydratedSeed, room.world.size);
+    const shafts = getSurfaceMineshaftPortals(hydratedSeed, room.world.size);
+    const player = room.joinPlayer(makeAcct('portal-sync', 'PortalSync')).player!;
+
+    // 1. Player standing at hydrated-seed Ruined Mineshaft MUST enter without "Walk closer" drift error
+    const s0 = shafts[0];
+    player.x = s0.x;
+    player.y = s0.y + 40;
+    const enterShaft = room.handleUndergroundPortal(player.id, 'enter_mineshaft', s0.id);
+    assert.equal(enterShaft.ok, true, enterShaft.error);
+    assert.equal(player.worldLayer, 'mineshaft');
+
+    // Return to surface for collision check
+    player.worldLayer = 'surface';
+    player.worldLayerInstanceId = 0;
+
+    // 2. Solid U-shaped mountain colliders block walking through mineshaft back wall & side bays while leaving south track open
+    const out = { x: 0, y: 0 };
+    room.world.resolvePositionInto(s0.x, s0.y - 60, CONFIG.PLAYER_RADIUS, out);
+    assert.ok(out.y >= s0.y + 9 || out.y <= s0.y - 170, `Player must not clip inside mineshaft mountain wall, got dy=${out.y - s0.y}`);
+    room.world.resolvePositionInto(s0.x - 114, s0.y + 8, CONFIG.PLAYER_RADIUS, out);
+    assert.ok(Math.abs(out.x - (s0.x - 114)) >= 40 || Math.abs(out.y - (s0.y + 8)) >= 40, 'Player must not clip inside mineshaft left supply bay');
+    room.world.resolvePositionInto(s0.x, s0.y + 135, CONFIG.PLAYER_RADIUS, out);
+    assert.ok(Math.hypot(out.x - s0.x, out.y - (s0.y + 135)) < 1, 'Mineshaft south rail approach must stay open');
+
+    // Same U-shaped collider check on a Surface Cave Entrance
+    const c0 = caves[0];
+    room.world.resolvePositionInto(c0.x, c0.y - 50, CONFIG.PLAYER_RADIUS, out);
+    assert.ok(out.y >= c0.y + 9 || out.y <= c0.y - 140, `Player must not clip inside cave arch wall, got dy=${out.y - c0.y}`);
+    room.world.resolvePositionInto(c0.x, c0.y + 135, CONFIG.PLAYER_RADIUS, out);
+    assert.ok(Math.hypot(out.x - c0.x, out.y - (c0.y + 135)) < 1, 'Cave south approach must stay open');
+
+    // 3. Zero trees, rocks, bushes, or mushrooms inside ANY mineshaft or cave clearing across the 520k world
+    for (const s of shafts) {
+      const nearbyTrees = room.world.queryNearbyTrees(s.x, s.y);
+      for (const t of nearbyTrees) {
+        const inside =
+          t.x >= s.x - 340 - t.trunkRadius &&
+          t.x <= s.x + 340 + t.trunkRadius &&
+          t.y >= s.y - 280 - t.trunkRadius &&
+          t.y <= s.y + 360 + t.trunkRadius;
+        assert.equal(inside, false, `Tree ${t.id} spawned inside mineshaft ${s.regionName} clearing`);
+      }
+    }
+    for (const c of caves) {
+      const nearbyTrees = room.world.queryNearbyTrees(c.x, c.y);
+      for (const t of nearbyTrees) {
+        const inside =
+          t.x >= c.x - 320 - t.trunkRadius &&
+          t.x <= c.x + 320 + t.trunkRadius &&
+          t.y >= c.y - 270 - t.trunkRadius &&
+          t.y <= c.y + 330 + t.trunkRadius;
+        assert.equal(inside, false, `Tree ${t.id} spawned inside cave ${c.regionName} clearing`);
+      }
+    }
+  });
 });
