@@ -532,6 +532,7 @@ export class WorldPersistenceService {
   private periodicTimer: ReturnType<typeof setInterval> | null = null;
   private tableMissingLogged = false;
   private hydratedOk = false;
+  private hydrationPromise: Promise<boolean> | null = null;
   private lastHydratedAt = 0;
   private lastSavedAt = 0;
   private lastWorldError: string | null = null;
@@ -542,9 +543,11 @@ export class WorldPersistenceService {
 
   public isSupabaseConfigured(): boolean { return this.supabase !== null; }
   public isHydrated(): boolean { return !this.supabase || this.hydratedOk; }
+  public isHydrating(): boolean { return this.hydrationPromise !== null; }
   public getHealthStatus() {
     return {
       worldHydrated: this.isHydrated(),
+      worldHydrating: this.isHydrating(),
       lastWorldHydratedAt: this.lastHydratedAt,
       lastWorldSavedAt: this.lastSavedAt,
       worldError: this.lastWorldError
@@ -625,7 +628,16 @@ export class WorldPersistenceService {
   public async flushPendingWrites(timeoutMs = 4500): Promise<void> {
     await Promise.race([this.writeChain.catch(() => {}), new Promise<void>((resolve) => setTimeout(resolve, timeoutMs))]);
   }
-  public async hydrateWorldRoom(room: WorldRoom, regionId: string = CONFIG.REGION_ID, maxAttempts = 4, retryDelayMs = 900): Promise<boolean> {
+  public hydrateWorldRoom(room: WorldRoom, regionId: string = CONFIG.REGION_ID, maxAttempts = 4, retryDelayMs = 900): Promise<boolean> {
+    if (this.hydrationPromise) return this.hydrationPromise;
+    const task = this.runHydrateWorldRoom(room, regionId, maxAttempts, retryDelayMs).finally(() => {
+      if (this.hydrationPromise === task) this.hydrationPromise = null;
+    });
+    this.hydrationPromise = task;
+    return task;
+  }
+
+  private async runHydrateWorldRoom(room: WorldRoom, regionId: string, maxAttempts: number, retryDelayMs: number): Promise<boolean> {
     const bootNow = Date.now();
     if (this.supabase) {
       for (let attempt = 1; attempt <= Math.max(1, maxAttempts); attempt++) {

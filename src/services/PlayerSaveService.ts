@@ -1,5 +1,6 @@
-import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import type { SupabaseClient } from '@supabase/supabase-js';
 import { CONFIG } from '../config/index.js';
+import { createTimedSupabaseClient } from './supabaseClientFactory.js';
 import { getItemDef } from '../data/items/index.js';
 import type {
   BlueprintStoredBuilds,
@@ -277,9 +278,7 @@ export class PlayerSaveService {
     const hasServiceRole = Boolean(CONFIG.SUPABASE_SERVICE_ROLE_KEY);
     const key = CONFIG.SUPABASE_SERVICE_ROLE_KEY || CONFIG.SUPABASE_ANON_KEY;
     if (enableSupabase && CONFIG.SUPABASE_URL && key) {
-      this.supabase = createClient(CONFIG.SUPABASE_URL, key, {
-        auth: { persistSession: false, autoRefreshToken: false }
-      });
+      this.supabase = createTimedSupabaseClient(CONFIG.SUPABASE_URL, key, 10_000);
       this.persistenceMode = hasServiceRole ? 'supabase_service_role' : 'supabase_anon_warning';
       if (hasServiceRole) {
         console.log('[TRIBERUSH-SAVE] Supabase persistence active (key=service_role).');

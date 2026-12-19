@@ -1,7 +1,8 @@
 import crypto from 'crypto';
-import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import type { SupabaseClient } from '@supabase/supabase-js';
 import { CONFIG } from '../config/index.js';
 import type { PlayerProfileData } from '../models/types.js';
+import { createTimedSupabaseClient } from './supabaseClientFactory.js';
 
 /**
  * Federated Auth & Single-Database Profile Service for Marble Tribe Rush.
@@ -22,12 +23,7 @@ export class TribeRushAuthService {
   constructor() {
     const key = CONFIG.SUPABASE_SERVICE_ROLE_KEY || CONFIG.SUPABASE_ANON_KEY;
     if (CONFIG.SUPABASE_URL && key) {
-      this.supabase = createClient(CONFIG.SUPABASE_URL, key, {
-        auth: {
-          persistSession: false,
-          autoRefreshToken: false
-        }
-      });
+      this.supabase = createTimedSupabaseClient(CONFIG.SUPABASE_URL, key, 8_000);
       console.log(`[TRIBERUSH-AUTH] Connected to Shared Supabase (${CONFIG.REGION_NAME})`);
     } else {
       console.log(
@@ -274,11 +270,12 @@ export class TribeRushAuthService {
 
     if (this.supabase && !isLocalDevAccount) {
       try {
-        const { data: existing } = await this.supabase
+        const { data: existing, error: fetchErr } = await this.supabase
           .from('triberush_profiles')
           .select('*')
           .eq('id', identity.id)
           .maybeSingle();
+        if (fetchErr) throw fetchErr;
 
         if (existing) {
           const updatedTitle =

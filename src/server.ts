@@ -6,6 +6,7 @@ import { CONFIG } from './config/index.js';
 import { getClientCatalogPayload } from './data/items/index.js';
 import { tribeRushAuthService } from './services/AuthService.js';
 import { worldPersistenceService } from './services/WorldPersistenceService.js';
+import { playerSaveService } from './services/PlayerSaveService.js';
 import { webSocketManager } from './websocket/WebSocketManager.js';
 import { SsoExchangeSchema } from './websocket/schemas.js';
 
@@ -69,6 +70,8 @@ async function main() {
     const onlinePlayers = webSocketManager.getOnlinePlayerCount();
     const mem = process.memoryUsage();
     const tickPerf = webSocketManager.worldRoom.getPerfTelemetry();
+    const worldHealth = worldPersistenceService.getHealthStatus();
+    const saveHealth = playerSaveService.getHealthStatus();
     return {
       status: 'ok',
       regionId: CONFIG.REGION_ID,
@@ -77,6 +80,10 @@ async function main() {
       activePlayers: onlinePlayers,
       activeLobbies: 1,
       maxPlayers: CONFIG.MAX_PLAYERS,
+      hydrated: worldHealth.worldHydrated,
+      hydrating: worldHealth.worldHydrating,
+      persistenceMode: saveHealth.persistenceMode,
+      uptimeSec: Math.floor(process.uptime()),
       tickAvgMs: tickPerf.tickAvgMs,
       tickMaxMs: tickPerf.tickMaxMs,
       eventLoopLagMs: lastEventLoopLagMs,
@@ -86,8 +93,8 @@ async function main() {
     };
   };
 
-  fastify.get('/api/health', handleStatusProbe);
-  fastify.get('/api/status', handleStatusProbe);
+  fastify.get('/api/health', { config: { rateLimit: false } }, handleStatusProbe);
+  fastify.get('/api/status', { config: { rateLimit: false } }, handleStatusProbe);
 
   // Authoritative Data-Driven Item & Recipe Catalog Endpoint (100+ items ready)
   fastify.get('/api/catalog', async () => {
@@ -183,17 +190,24 @@ async function main() {
     webSocketManager.handleConnection(socket as any, token, guestName);
   });
 
-  await worldPersistenceService.hydrateWorldRoom(
-    webSocketManager.worldRoom,
-    CONFIG.REGION_ID
-  );
+  // Tune HTTP keep-alive above typical reverse-proxy idle windows (Render/Cloudflare 60s)
+  // to eliminate intermittent 502 connection-reset errors on returning clients.
+  fastify.server.keepAliveTimeout = 65_000;
+  fastify.server.headersTimeout = 66_000;
+  fastify.server.requestTimeout = 30_000;
 
+  // Bind the HTTP/WS port FIRST so /api/health responds immediately on cold boots/restarts
+  // while world hydration completes safely in the background (JOIN_WORLD awaits the same lock).
   await fastify.listen({ port: CONFIG.PORT, host: CONFIG.HOST });
   lastLoopSampleAt = Date.now();
   lastEventLoopLagMs = 0;
   maxEventLoopLagMs = 0;
   console.log(
     `[TRIBERUSH] Authoritative ${CONFIG.REGION_NAME} server (cap ${CONFIG.MAX_PLAYERS}) listening on ${CONFIG.HOST}:${CONFIG.PORT}`
+  );
+  void worldPersistenceService.hydrateWorldRoom(
+    webSocketManager.worldRoom,
+    CONFIG.REGION_ID
   );
 
   let shuttingDown = false;
