@@ -155,6 +155,34 @@ export class FarmingService {
     return changed;
   }
 
+  public purgeInTotem(
+    matchesOwner: (ownerId: string, tribeId: string | null | undefined) => boolean,
+    isInside: (gx: number, gy: number) => boolean
+  ): boolean {
+    let changed = false;
+    for (const [k, t] of Array.from(this.tiles.entries())) {
+      if (matchesOwner(t.ownerId, t.tribeId) && isInside(t.gx, t.gy)) {
+        this.tiles.delete(k);
+        changed = true;
+      }
+    }
+    return changed;
+  }
+
+  public purgeOrphanedByTribe(
+    tribeId: string,
+    isCoveredByActiveBanner: (gx: number, gy: number) => boolean
+  ): boolean {
+    let changed = false;
+    for (const [k, t] of Array.from(this.tiles.entries())) {
+      if (t.tribeId === tribeId && !isCoveredByActiveBanner(t.gx, t.gy)) {
+        this.tiles.delete(k);
+        changed = true;
+      }
+    }
+    return changed;
+  }
+
   /**
    * Reverse protection: blocks placing or moving any structure/chest/wall/totem over existing Farmland Soil.
    */

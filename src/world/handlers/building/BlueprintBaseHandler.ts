@@ -340,8 +340,15 @@ export function handleLoadBlueprintBuildCore(
     deployedTorches.push(torch);
   }
 
-  if (Array.isArray(consumed.farmland) && consumed.farmland.length > 0) {
-    for (const f of consumed.farmland) {
+  const activeBanners = Array.from(ctx.placedTotems.values()).filter(
+    (tm) => tm.kind === 'banner' && tm.tribeId === tribe.id
+  );
+  const purgedOrphanedFarm = ctx.farmingService.purgeOrphanedByTribe(tribe.id, (gx, gy) =>
+    activeBanners.some((b) => ctx.totemService.isPointInsideTotem(b, gx, gy, -4))
+  );
+  const hasSavedFarmland = Array.isArray(consumed.farmland) && consumed.farmland.length > 0;
+  if (hasSavedFarmland) {
+    for (const f of consumed.farmland!) {
       const gx = snapTileCenter(cx + f.dx);
       const gy = snapTileCenter(cy + f.dy);
       clearCollidingResourcesInBox(ctx, gx, gy, CONFIG.BUILD_GRID_SIZE / 2, CONFIG.BUILD_GRID_SIZE / 2, now);
@@ -364,6 +371,8 @@ export function handleLoadBlueprintBuildCore(
         createdAt: now
       });
     }
+  }
+  if (purgedOrphanedFarm || hasSavedFarmland) {
     ctx.emitRosterEvent({ type: 'FARMLAND_SYNC', farmland: ctx.farmingService.serializeAll() });
   }
   if (Array.isArray(consumed.floorTiles) && consumed.floorTiles.length > 0) {

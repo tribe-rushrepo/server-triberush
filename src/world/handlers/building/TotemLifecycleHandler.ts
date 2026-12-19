@@ -409,6 +409,14 @@ export function packAndVanishTribeBaseCore(
     }
   }
   packFloorTilesInTotemCore(ctx, totem, tribeId);
+  if (
+    ctx.farmingService.purgeInTotem(
+      (_ownerId, entTribeId) => entTribeId === tribeId,
+      (gx, gy) => ctx.totemService.isPointInsideTotem(totem, gx, gy, -4)
+    )
+  ) {
+    ctx.emitRosterEvent({ type: 'FARMLAND_SYNC', farmland: ctx.farmingService.serializeAll() });
+  }
 
   ctx.emitRosterEvent({
     type: 'BLUEPRINT_BASE_PACKED',
@@ -508,6 +516,14 @@ export function stepDormantTotemsAndCollapseZonesCore(
         syncStandingBaseAutosaveCore(ctx, ownerId, now);
         ctx.placedTotems.delete(totem.id);
         ctx.world.removeSolidCollider('totem', totem.id, totem.x, totem.y, totem.radius);
+        if (
+          ctx.farmingService.purgeInTotem(
+            (entOwnerId, entTribeId) => !entTribeId && entOwnerId === ownerId,
+            (gx, gy) => ctx.totemService.isPointInsideTotem(totem, gx, gy, -4)
+          )
+        ) {
+          ctx.emitRosterEvent({ type: 'FARMLAND_SYNC', farmland: ctx.farmingService.serializeAll() });
+        }
         ctx.emitRosterEvent({
           type: 'BLUEPRINT_BASE_PACKED',
           totemId: totem.id,
@@ -579,6 +595,9 @@ export function stepDormantTotemsAndCollapseZonesCore(
     }
     if (removedAnyFloor) {
       ctx.emitRosterEvent({ type: 'FLOOR_TILES_SYNC', floorTiles: Array.from(ctx.placedFloorTiles.values()) });
+    }
+    if (ctx.farmingService.purgeInTotem((oid, tid) => belongs(oid, tid), (gx, gy) => inZone(gx, gy))) {
+      ctx.emitRosterEvent({ type: 'FARMLAND_SYNC', farmland: ctx.farmingService.serializeAll() });
     }
 
     ctx.blueprintService.clearSlot(zone.tribeId || zone.ownerId);
