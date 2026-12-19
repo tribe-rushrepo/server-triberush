@@ -37,7 +37,7 @@ export function spawnInitialWildlifeEntities(
   // 1. MUDLAND PIGS: Spawn rate per Muddy Bog Patch (scaled cleanly for dense continent mud networks)
   const effectivePigRate =
     world.mudPatches.length > 180
-      ? Math.max(0.14, (PIG_SPAWN_RATE * 140) / world.mudPatches.length)
+      ? Math.max(0.26, (PIG_SPAWN_RATE * 190) / world.mudPatches.length)
       : PIG_SPAWN_RATE;
   for (let i = 0; i < world.mudPatches.length; i++) {
     const mud = world.mudPatches[i];
@@ -178,25 +178,25 @@ export function spawnInitialWildlifeEntities(
     for (let gx = 0; gx < sectorsPerAxis; gx++) {
       const minX = mainOrigin + pad + gx * sectorSpan;
       const minY = mainOrigin + pad + gy * sectorSpan;
-      if (rng() < 0.4) {
+      if (rng() < 0.58) {
         trySpawnMeadowAnimal('cow', minX, minY, sectorSpan, sectorSpan);
       }
-      if (rng() < 0.45) {
+      if (rng() < 0.62) {
         trySpawnMeadowAnimal('chicken', minX, minY, sectorSpan, sectorSpan);
       }
-      if (rng() < 0.4) {
+      if (rng() < 0.58) {
         trySpawnMeadowAnimal('sheep', minX, minY, sectorSpan, sectorSpan);
       }
-      if (rng() < 0.24) {
+      if (rng() < 0.48) {
         trySpawnMeadowAnimal('wolf', minX, minY, sectorSpan, sectorSpan);
       }
-      if (rng() < 0.18) {
+      if (rng() < 0.42) {
         trySpawnMeadowAnimal('lion', minX, minY, sectorSpan, sectorSpan);
       }
-      if (rng() < 0.36) {
+      if (rng() < 0.50) {
         trySpawnMeadowAnimal('sparrow', minX, minY, sectorSpan, sectorSpan);
       }
-      if (rng() < 0.28) {
+      if (rng() < 0.42) {
         trySpawnMeadowAnimal('crow', minX, minY, sectorSpan, sectorSpan);
       }
     }
@@ -236,7 +236,7 @@ export function spawnInitialWildlifeEntities(
     }
   }
 
-  const starterPredators: Array<'wolf' | 'lion'> = ['wolf', 'wolf', 'lion', 'lion'];
+  const starterPredators: Array<'wolf' | 'lion'> = ['wolf', 'wolf', 'wolf', 'lion', 'lion', 'lion'];
   for (let i = 0; i < starterPredators.length; i++) {
     const kind = starterPredators[i];
     const spec = ANIMAL_SPECIES[kind];
@@ -338,7 +338,7 @@ export function spawnInitialWildlifeEntities(
       // 5. ALL-CONTINENT & ISLAND WILDLIFE: Populate land animals, birds & predators across EVERY Oak continent/island (including Mainland outer rim!)
       {
         const isl = ARCHIPELAGO_ISLANDS[islIdx];
-        const areaScale = Math.min(4.2, Math.max(0.75, isl.areaPxSq / (Math.PI * 10500 * 10500)));
+        const areaScale = Math.min(14, Math.max(0.95, isl.areaPxSq / 950_000_000));
         const bb = isl.bbox;
         const bbW = bb.maxX - bb.minX;
         const bbH = bb.maxY - bb.minY;
@@ -363,14 +363,14 @@ export function spawnInitialWildlifeEntities(
         const islandLandRoster: ReadonlyArray<
           readonly ['pig' | 'cow' | 'chicken' | 'sheep' | 'wolf' | 'lion' | 'sparrow' | 'crow', number]
         > = [
-          ['pig', Math.max(3, Math.round(5 * areaScale))],
-          ['cow', Math.max(4, Math.round(6 * areaScale))],
-          ['chicken', Math.max(5, Math.round(7 * areaScale))],
-          ['sheep', Math.max(4, Math.round(6 * areaScale))],
-          ['wolf', Math.max(2, Math.round(3.5 * areaScale))],
-          ['lion', Math.max(2, Math.round(2.5 * areaScale))],
-          ['sparrow', Math.max(3, Math.round(4.5 * areaScale))],
-          ['crow', Math.max(2, Math.round(3.5 * areaScale))]
+          ['pig', Math.max(5, Math.round(6.5 * areaScale))],
+          ['cow', Math.max(6, Math.round(7.5 * areaScale))],
+          ['chicken', Math.max(7, Math.round(8.5 * areaScale))],
+          ['sheep', Math.max(6, Math.round(7.0 * areaScale))],
+          ['wolf', Math.max(4, Math.round(6.0 * areaScale))],
+          ['lion', Math.max(4, Math.round(5.0 * areaScale))],
+          ['sparrow', Math.max(4, Math.round(5.5 * areaScale))],
+          ['crow', Math.max(3, Math.round(4.5 * areaScale))]
         ];
 
         for (const [kind, targetCount] of islandLandRoster) {

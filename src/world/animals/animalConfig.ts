@@ -20,11 +20,11 @@ export const ANIMAL_HEADER_BYTES = 4;
 export const ANIMAL_RECORD_STRIDE = 16;
 
 export const ANIMAL_FLEE_DURATION_MS = 4000;
-export const ANIMAL_RESPAWN_MS = 75_000;
+export const ANIMAL_RESPAWN_MS = 50_000;
 export const ANIMAL_AOI_RADIUS = 1650;
 export const ANIMAL_WAKE_RADIUS = 2200;
 export const ANIMAL_MAX_DUCKS = 6;
-export const PIG_SPAWN_RATE = 0.5;
+export const PIG_SPAWN_RATE = 0.65;
 export const DUCK_SPAWN_RATE = 0.5;
 export const COW_LEATHER_DROP_CHANCE = 0.6;
 

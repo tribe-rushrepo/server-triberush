@@ -83,7 +83,7 @@ export function spawnBiomeWildlifeEntities(
   for (let i = 0; i < world.lakes.length; i++) {
     const lake = world.lakes[i];
     if (lake.lakeType === 'crocodile') {
-      const crocCount = denseCrocMode ? (rng() < 0.5 ? 2 : 1) : (rng() < 0.45 ? 3 : 2);
+      const crocCount = denseCrocMode ? (rng() < 0.5 ? 2 : 3) : (rng() < 0.45 ? 3 : 4);
       for (let c = 0; c < crocCount; c++) {
         const a = (c / crocCount) * Math.PI * 2 + rng() * 0.8;
         const d = lake.outerRadius * (0.28 + rng() * 0.32);
@@ -128,7 +128,7 @@ export function spawnBiomeWildlifeEntities(
           break;
         }
       }
-    } else if (i % 6 === 0) {
+    } else if (i % 2 === 0) {
       for (let idx = 0; idx < ARCHIPELAGO_ISLANDS.length; idx++) {
         const isl = ARCHIPELAGO_ISLANDS[idx];
         if (isl.biome !== 'oak') continue;
@@ -207,10 +207,12 @@ export function spawnBiomeWildlifeEntities(
         }
       }
     } else {
-      // ---- ALL OAK BIOME NEW SPECIES ----
+      // ---- ALL OAK BIOME SPECIES (True continent-scale density across Hearthland, outer continents & islands!) ----
       const isMain = isl.id === 0;
+      const oakScale = isArch ? Math.min(16, Math.max(1.0, isl.areaPxSq / 900_000_000)) : 0.65;
+
       // Ant Colonies (mound + 2 ambient roaming foraging ants per mound)
-      const mounds = spawnOnTurf(isl, 'ant_mound', isMain ? 9 : Math.max(2, Math.round(3 * scale)), 40);
+      const mounds = spawnOnTurf(isl, 'ant_mound', Math.max(4, Math.round(4.5 * oakScale)), 40);
       for (let m = 0; m < mounds.length; m++) {
         const mound = mounds[m];
         for (let w = 0; w < 2; w++) {
@@ -231,7 +233,7 @@ export function spawnBiomeWildlifeEntities(
 
       // Venomous Cobra Snakes (55% hiding directly under trees, 45% roaming everywhere)
       const oakTrees = oakTreesByIsland.get(isl.id) || [];
-      const cobraTarget = isMain ? 10 : Math.max(3, Math.round(4 * scale));
+      const cobraTarget = Math.max(6, Math.round(8.5 * oakScale));
       const treeCobras = Math.min(oakTrees.length, Math.ceil(cobraTarget * 0.55));
       for (let c = 0; c < treeCobras; c++) {
         const tree = oakTrees[Math.floor(rng() * oakTrees.length)];
@@ -241,16 +243,59 @@ export function spawnBiomeWildlifeEntities(
         cobra.islandId = isl.id;
         cobra.perchTreeId = tree.id;
       }
-      spawnOnTurf(isl, 'cobra', Math.max(1, cobraTarget - treeCobras), 1000);
+      spawnOnTurf(isl, 'cobra', Math.max(2, cobraTarget - treeCobras), 1000);
 
       // Rabbit, Horse, Peacock, Tiger, Deer, Night Panther, Grizzly Bear
-      spawnOnTurf(isl, 'rabbit', isMain ? 12 : Math.max(4, Math.round(5 * scale)), 950);
-      spawnOnTurf(isl, 'horse', isMain ? 8 : Math.max(3, Math.round(4 * scale)), 1500);
-      spawnOnTurf(isl, 'peacock', isMain ? 7 : Math.max(2, Math.round(3.5 * scale)), 1100);
-      spawnOnTurf(isl, 'tiger', isMain ? 5 : Math.max(2, Math.round(3 * scale)), 1550);
-      spawnOnTurf(isl, 'deer', isMain ? 10 : Math.max(3, Math.round(4.5 * scale)), 1450);
-      spawnOnTurf(isl, 'panther', isMain ? 5 : Math.max(2, Math.round(3 * scale)), 1550);
-      spawnOnTurf(isl, 'bear', isMain ? 6 : Math.max(2, Math.round(3 * scale)), 1100);
+      spawnOnTurf(isl, 'rabbit', Math.max(6, Math.round(7.0 * oakScale)), 950);
+      spawnOnTurf(isl, 'horse', Math.max(4, Math.round(5.0 * oakScale)), 1500);
+      spawnOnTurf(isl, 'peacock', Math.max(4, Math.round(4.5 * oakScale)), 1100);
+      spawnOnTurf(isl, 'tiger', Math.max(4, Math.round(5.0 * oakScale)), 1550);
+      spawnOnTurf(isl, 'deer', Math.max(5, Math.round(6.5 * oakScale)), 1450);
+      spawnOnTurf(isl, 'panther', Math.max(4, Math.round(5.0 * oakScale)), 1550);
+      spawnOnTurf(isl, 'bear', Math.max(4, Math.round(6.5 * oakScale)), 1100);
+
+      // Guarantee lively Oak wildlife & predators in outer rings around Spawn on Colossal Hearthland
+      if (isMain) {
+        const spawnX = isArch ? 260000 : world.size * 0.5;
+        const spawnY = isArch ? 260000 : world.size * 0.5;
+        const starterOakRoster: ReadonlyArray<readonly [AnimalKind, number, number, number]> = [
+          ['rabbit', 3, 720, 1400],
+          ['deer', 3, 820, 1650],
+          ['horse', 2, 860, 1800],
+          ['peacock', 2, 860, 1700],
+          ['ant_mound', 2, 920, 1800],
+          ['cobra', 3, 980, 2100],
+          ['bear', 2, 1180, 2350],
+          ['tiger', 2, 1280, 2450],
+          ['panther', 2, 1250, 2450]
+        ];
+        for (const [kind, cnt, minR, maxR] of starterOakRoster) {
+          for (let n = 0; n < cnt; n++) {
+            for (let tries = 0; tries < 18; tries++) {
+              const ang = rng() * Math.PI * 2;
+              const dist = minR + rng() * (maxR - minR);
+              const px = Math.round(spawnX + Math.cos(ang) * dist);
+              const py = Math.round(spawnY + Math.sin(ang) * dist);
+              if (world.overlapsWaterOrMud(px, py, 42) || world.overlapsAnySolid(px, py, 36)) continue;
+              const ent = createAnimal(kind, px, py, px, py, kind === 'ant_mound' ? 40 : 1250, rng);
+              ent.islandId = isl.id;
+              if (kind === 'panther') ent.isHiddenByCycle = true;
+              if (kind === 'tiger' || kind === 'panther') ent.lionSneakReady = true;
+              if (kind === 'bear') ent.bearInsidePlayerIds = new Set();
+              if (kind === 'ant_mound') {
+                ent.storedFoodItems = [];
+                for (let w = 0; w < 2; w++) {
+                  const wa = rng() * Math.PI * 2;
+                  const worker = createAnimal('ant_swarm', px + Math.round(Math.cos(wa) * 44), py + Math.round(Math.sin(wa) * 44), px, py, 340, rng);
+                  worker.islandId = isl.id;
+                  worker.antColonyId = ent.id;
+                }
+              }
+              break;
+            }
+          }
+        }
+      }
     }
   }
 }
