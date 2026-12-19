@@ -182,4 +182,65 @@ describe('Stored Structure & Blueprint HP Anti-Heal Persistence', () => {
     assert.equal(loadedWall.hp, 63, 'Loaded Wall must preserve damaged HP');
     assert.equal(loadedCamp.hp, 29, 'Loaded Campfire must preserve damaged HP');
   });
+
+  it('supports explicit Craft vs Use placementMode without consuming stored builds or charging materials on empty vault', () => {
+    const room = new WorldRoom(20267103);
+    const chief = room.joinPlayer(makeAcct('mode-chief', 'ModeChief')).player!;
+    chief.spawnProtectedUntil = 0;
+    const tribeRes = room.handleCreateTribe(chief.id, 'ForgeKeep', 'FORG', 'public');
+    assert.equal(tribeRes.ok, true, tribeRes.error);
+
+    const clear = findClearMeadow(room);
+    const totX = snapGridLine(clear.x - 192);
+    const totY = snapGridLine(clear.y);
+    chief.x = clear.x;
+    chief.y = clear.y;
+    chief.inventory[0] = { itemId: 'tribe_totem', count: 1 };
+    chief.inventory[1] = { itemId: 'blueprint', count: 1 };
+    chief.activeSlot = 0;
+    assert.equal(room.handleUseOrPlaceItem(chief.id, totX, totY).ok, true);
+
+    // Place and damage a hut_box to 37 HP, then store it in the Blueprint Vault
+    const hutX = snapTileCenter(clear.x + 128);
+    const hutY = snapTileCenter(clear.y);
+    chief.inventory[2] = { itemId: 'hut_box', count: 1 };
+    chief.activeSlot = 2;
+    const initialHut = room.handleUseOrPlaceItem(chief.id, hutX, hutY);
+    assert.equal(initialHut.ok, true, initialHut.error);
+    initialHut.structure!.hp = 37;
+    assert.equal(room.handleBlueprintRemoveEntity(chief.id, 'structure', initialHut.structure!.id).ok, true);
+    assert.equal(room.blueprintService.getStoredBuildCount(chief.tribeId!, 'hut_box'), 1);
+
+    // Give materials and explicitly select 'craft' while 1 stored copy exists
+    chief.inventory[3] = { itemId: 'wood', count: 60 };
+    chief.inventory[4] = { itemId: 'stone', count: 30 };
+    const crafted = room.handleBlueprintPlaceBuild(chief.id, 'hut_box', hutX, hutY, undefined, 0, 'craft');
+    assert.equal(crafted.ok, true, crafted.error);
+    assert.equal(crafted.usedStored, false, 'Craft mode must spend recipe materials instead of stored vault copy');
+    assert.equal(crafted.structure!.hp, crafted.structure!.maxHp, 'Crafted structure must deploy at full HP');
+    assert.equal(room.blueprintService.getStoredBuildCount(chief.tribeId!, 'hut_box'), 1, 'Stored copy must remain untouched');
+    assert.equal(chief.inventory[3]?.count, 15, 'Wood cost must be deducted');
+    assert.equal(chief.inventory[4]?.count, 12, 'Stone cost must be deducted');
+
+    // Explicitly select 'stored' ('Use') -> deploys the 37 HP stored copy without charging materials
+    const hut2Y = snapTileCenter(clear.y + 256);
+    chief.y = hut2Y - 64;
+    const used = room.handleBlueprintPlaceBuild(chief.id, 'hut_box', hutX, hut2Y, undefined, 0, 'stored');
+    assert.equal(used.ok, true, used.error);
+    assert.equal(used.usedStored, true);
+    assert.equal(used.structure!.hp, 37, 'Use mode must consume the stored copy with its saved HP');
+    assert.equal(room.blueprintService.getStoredBuildCount(chief.tribeId!, 'hut_box'), 0);
+    assert.equal(chief.inventory[3]?.count, 15);
+    assert.equal(chief.inventory[4]?.count, 12);
+
+    // Selecting 'stored' when vault is empty must fail cleanly without charging materials
+    chief.inventory[3] = { itemId: 'wood', count: 60 };
+    chief.inventory[4] = { itemId: 'stone', count: 30 };
+    const hut3Y = snapTileCenter(clear.y - 256);
+    chief.y = hut3Y + 64;
+    const emptyUse = room.handleBlueprintPlaceBuild(chief.id, 'hut_box', hutX, hut3Y, undefined, 0, 'stored');
+    assert.equal(emptyUse.ok, false, 'Use mode must fail when no stored copy remains');
+    assert.equal(chief.inventory[3]?.count, 60, 'Failed Use mode must never deduct wood');
+    assert.equal(chief.inventory[4]?.count, 30, 'Failed Use mode must never deduct stone');
+  });
 });

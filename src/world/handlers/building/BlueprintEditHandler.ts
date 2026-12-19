@@ -1,6 +1,7 @@
 import { CONFIG } from '../../../config/index.js';
 import { getItemDef, isBlueprintOnlyPlaceable } from '../../../data/items/index.js';
 import type {
+  BlueprintPlacementMode,
   BlueprintTargetKind,
   ItemId,
   RotationQuarter,
@@ -36,7 +37,8 @@ export function handleBlueprintPlaceBuildCore(
   targetX: number,
   targetY: number,
   orientation?: WallOrientation,
-  rotationQuarter?: RotationQuarter
+  rotationQuarter?: RotationQuarter,
+  placementMode?: BlueprintPlacementMode
 ): {
   ok: boolean;
   usedStored?: boolean;
@@ -76,7 +78,10 @@ export function handleBlueprintPlaceBuildCore(
 
   const vaultKey = player.tribeId || player.id;
   const storedCount = ctx.blueprintService.getStoredBuildCount(vaultKey, itemDef.id);
-  const useStored = storedCount > 0;
+  if (placementMode === 'stored' && storedCount <= 0) {
+    return { ok: false, error: 'No stored copies left in Blueprint Vault.' };
+  }
+  const useStored = placementMode === 'craft' ? false : storedCount > 0;
 
   if (itemDef.id === 'pirate_boat') {
     const boatStat = getVaultBoatStatus(ctx, player);

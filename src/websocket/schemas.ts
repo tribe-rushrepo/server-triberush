@@ -147,7 +147,8 @@ export const BlueprintPlaceBuildSchema = z.object({
   targetX: z.number(),
   targetY: z.number(),
   orientation: z.enum(['h', 'v']).optional(),
-  rotationQuarter: z.number().int().min(0).max(3).optional()
+  rotationQuarter: z.number().int().min(0).max(3).optional(),
+  placementMode: z.enum(['stored', 'craft']).optional()
 });
 
 export const InteractBoatSchema = z.object({

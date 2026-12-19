@@ -445,6 +445,7 @@ export interface SavedBlueprintFloorTileItem {
 }
 
 export type BlueprintStoredBuilds = Record<string, number>;
+export type BlueprintPlacementMode = 'stored' | 'craft';
 export type BlueprintTargetKind = 'wall' | 'structure' | 'chest' | 'torch' | 'totem' | 'boat' | 'floor_tile';
 
 export interface SavedBlueprintFarmlandItem {

@@ -1,6 +1,6 @@
 import { CONFIG } from '../config/index.js';
 import type {
-  ActiveWorldPlayer, BlueprintTargetKind, BrokenTotemCollapseZone, DayCycleSnapshot, DayPhaseName, InventorySlotItem,
+  ActiveWorldPlayer, BlueprintPlacementMode, BlueprintTargetKind, BrokenTotemCollapseZone, DayCycleSnapshot, DayPhaseName, InventorySlotItem,
   ItemId, LeaderboardEntry, PlayerProfileData, RotationQuarter, TribeRole, TribeSummary, WallOrientation,
   WorldBushNode, WorldFloorTile, WorldGroundDrop, WorldMushroomNode, WorldPirateBoat, WorldPlacedChest, WorldPlacedStructure, WorldPlacedTorch,
   WorldPlacedTotem, WorldPlacedWall, WorldRockNode, WorldTreeNode
@@ -502,8 +502,8 @@ export class WorldRoom {
   public handleSetHutHome(playerId: string, structureId: number) { return handleSetHutHomeCore(this.ctx, playerId, structureId); }
   public handleSaveBlueprintBuild(playerId: string) { return this.dirtyIfOk(handleSaveBlueprintBuildCore(this.ctx, playerId)); }
   public handleLoadBlueprintBuild(playerId: string, targetX: number, targetY: number) { return this.dirtyIfOk(handleLoadBlueprintBuildCore(this.ctx, playerId, targetX, targetY)); }
-  public handleBlueprintPlaceBuild(playerId: string, itemId: ItemId, targetX: number, targetY: number, orientation?: WallOrientation, rotationQuarter?: RotationQuarter) {
-    return this.dirtyIfOk(handleBlueprintPlaceBuildCore(this.ctx, playerId, itemId, targetX, targetY, orientation, rotationQuarter));
+  public handleBlueprintPlaceBuild(playerId: string, itemId: ItemId, targetX: number, targetY: number, orientation?: WallOrientation, rotationQuarter?: RotationQuarter, placementMode?: BlueprintPlacementMode) {
+    return this.dirtyIfOk(handleBlueprintPlaceBuildCore(this.ctx, playerId, itemId, targetX, targetY, orientation, rotationQuarter, placementMode));
   }
   public handleBlueprintRemoveEntity(playerId: string, targetKind: BlueprintTargetKind, targetId: number) {
     return this.dirtyIfOk(handleBlueprintRemoveEntityCore(this.ctx, playerId, targetKind, targetId));

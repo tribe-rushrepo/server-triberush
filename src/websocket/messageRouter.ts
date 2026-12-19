@@ -367,7 +367,8 @@ export async function dispatchClientMessage(
           msg.targetX,
           msg.targetY,
           msg.orientation,
-          msg.rotationQuarter as 0 | 1 | 2 | 3 | undefined
+          msg.rotationQuarter as 0 | 1 | 2 | 3 | undefined,
+          msg.placementMode
         )
       );
       return;
