@@ -506,14 +506,6 @@ export class FarmingService {
     ctx.syncStandingBaseAutosave(tile.tribeId || player.id, now);
     ctx.markWorldStateDirty();
     ctx.emitRosterEvent({ type: 'FARMLAND_UPDATED', tile });
-    ctx.emitPlayerEvent(player.id, {
-      type: 'ACTION_NOTICE',
-      message: remaining > 0
-        ? `Hydrated Soil (${remaining}/${CONFIG.WATER_BUCKET_MAX_CHARGES} pours left)`
-        : 'Hydrated Soil! Bucket is now empty.',
-      x: gx,
-      y: gy
-    });
     return { ok: true, action: 'soil_watered', charges: remaining };
   }
 
