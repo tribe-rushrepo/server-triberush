@@ -402,7 +402,7 @@ export class WorldRoom {
         if (!vaultKey) continue;
         const stored = this.blueprintService.getStoredBuildCount(vaultKey, 'pirate_boat');
         if (stored < CONFIG.MAX_PIRATE_BOATS_PER_TRIBE) {
-          this.blueprintService.addStoredBuild(vaultKey, 'pirate_boat', 1);
+          this.blueprintService.addStoredBuild(vaultKey, 'pirate_boat', 1, { hp: boat.hp, maxHp: boat.maxHp });
         }
       }
     }

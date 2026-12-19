@@ -42,6 +42,7 @@ export interface PersistedWorldStateJson {
   boats?: WorldPirateBoat[];
   farmland?: WorldFarmlandTile[];
   floorTiles?: WorldFloorTile[];
+  storedBuildHps?: Record<string, Record<string, number[]>>;
 }
 
 export interface PersistedWorldRow {
@@ -198,6 +199,7 @@ export function serializeWorldRoom(
       drops,
       farmland: room.farmingService.serializeAll(),
       floorTiles: Array.from(room.placedFloorTiles.values()).filter((ft) => !isNpcTag(ft.tribeId)).map((ft) => ({ ...ft })),
+      storedBuildHps: room.blueprintService.exportAllStoredBuildHps(),
       boats: Array.from(room.placedBoats.values()).map((b) => ({
         ...b,
         helmPlayerId: null,
@@ -228,6 +230,7 @@ export function hydrateWorldRoomFromRow(
       room.blueprintService.hydrateOwnerState(tribeId, slot, lastDeployAt, storedBuilds);
     }
   );
+  room.blueprintService.hydrateAllStoredBuildHps(state.storedBuildHps);
 
   let maxTotemId = 0;
   if (Array.isArray(state.totems)) {

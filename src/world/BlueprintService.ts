@@ -15,6 +15,7 @@ import type {
   WorldPlacedWall
 } from '../models/types.js';
 import type { TotemService } from './TotemService.js';
+import { StoredBuildHpVault, type StoredBuildHpMap } from './StoredBuildHpVault.js';
 
 export interface BlueprintSlotSummary {
   hasSavedBuild: boolean;
@@ -44,6 +45,7 @@ interface PersistedBlueprintPayload {
   lastDeployAt: Record<string, number>;
   lastBoatRetrieveAt?: Record<string, number>;
   storedBuilds?: Record<string, BlueprintStoredBuilds>;
+  storedBuildHps?: Record<string, StoredBuildHpMap>;
 }
 
 const ALLOWED_STORED_BUILD_IDS = new Set<string>([
@@ -70,6 +72,7 @@ export class BlueprintService {
   private readonly lastDeployAtByOwnerId = new Map<string, number>();
   private readonly lastBoatRetrieveAtByOwnerId = new Map<string, number>();
   private readonly storedBuildsByOwnerId = new Map<string, BlueprintStoredBuilds>();
+  private readonly storedHpVault = new StoredBuildHpVault();
   private readonly storageFilePath: string | null;
   private diskWriteTimer: ReturnType<typeof setTimeout> | null = null;
   private diskDirty = false;
@@ -126,6 +129,7 @@ export class BlueprintService {
       if (Object.keys(target).length > 0) {
         this.storedBuildsByOwnerId.set(tribeId, target);
       }
+      this.storedHpVault.migrateOwner(ownerId, tribeId, target);
     }
 
     this.slotsByOwnerId.delete(ownerId);
@@ -170,6 +174,7 @@ export class BlueprintService {
       const clean = sanitizeStoredBuilds(storedBuilds);
       if (Object.keys(clean).length > 0) {
         this.storedBuildsByOwnerId.set(ownerId, clean);
+        this.storedHpVault.trimToCounts(ownerId, clean);
       }
     }
   }
@@ -182,34 +187,46 @@ export class BlueprintService {
     const map = this.storedBuildsByOwnerId.get(ownerId);
     return map ? { ...map } : {};
   }
-
   public getStoredBuildCount(ownerId: string, itemId: string): number {
     return this.storedBuildsByOwnerId.get(ownerId)?.[itemId] || 0;
   }
+  public exportAllStoredBuildHps(): Record<string, StoredBuildHpMap> {
+    return this.storedHpVault.serializeAll();
+  }
+  public hydrateAllStoredBuildHps(raw: Record<string, StoredBuildHpMap> | undefined): void {
+    if (!raw || typeof raw !== 'object') return;
+    for (const [ownerId, hps] of Object.entries(raw)) {
+      const counts = this.storedBuildsByOwnerId.get(ownerId);
+      if (counts) this.storedHpVault.hydrateOwner(ownerId, hps, ALLOWED_STORED_BUILD_IDS, counts);
+    }
+  }
 
-  public addStoredBuild(ownerId: string, itemId: string, delta = 1): number {
+  public addStoredBuild(ownerId: string, itemId: string, delta = 1, damagedHp?: { hp: number; maxHp: number }): number {
     if (!ALLOWED_STORED_BUILD_IDS.has(itemId) || delta <= 0) return 0;
     const current = this.storedBuildsByOwnerId.get(ownerId) || {};
     const cap = itemId === 'pirate_boat' ? CONFIG.MAX_PIRATE_BOATS_PER_TRIBE : 999999;
     const nextCount = Math.min(cap, (current[itemId] || 0) + Math.floor(delta));
     current[itemId] = nextCount;
     this.storedBuildsByOwnerId.set(ownerId, current);
+    if (damagedHp) this.storedHpVault.recordDamaged(ownerId, itemId, damagedHp.hp, damagedHp.maxHp, nextCount);
     this.notifyVaultChanged(ownerId);
     return nextCount;
   }
 
-  public consumeStoredBuild(ownerId: string, itemId: string): boolean {
+  public consumeStoredBuildWithHp(ownerId: string, itemId: string): { ok: boolean; initialHp?: number } {
     const current = this.storedBuildsByOwnerId.get(ownerId);
-    if (!current || !current[itemId] || current[itemId] <= 0) return false;
+    if (!current || !current[itemId] || current[itemId] <= 0) return { ok: false };
     current[itemId] -= 1;
-    if (current[itemId] <= 0) {
-      delete current[itemId];
-    }
-    if (Object.keys(current).length === 0) {
-      this.storedBuildsByOwnerId.delete(ownerId);
-    }
+    const remaining = current[itemId];
+    if (remaining <= 0) delete current[itemId];
+    if (Object.keys(current).length === 0) this.storedBuildsByOwnerId.delete(ownerId);
+    const initialHp = this.storedHpVault.popDamaged(ownerId, itemId, remaining);
     this.notifyVaultChanged(ownerId);
-    return true;
+    return { ok: true, initialHp };
+  }
+
+  public consumeStoredBuild(ownerId: string, itemId: string): boolean {
+    return this.consumeStoredBuildWithHp(ownerId, itemId).ok;
   }
 
   private loadFromDisk(): void {
@@ -248,6 +265,8 @@ export class BlueprintService {
           const clean = sanitizeStoredBuilds(builds);
           if (Object.keys(clean).length > 0) {
             this.storedBuildsByOwnerId.set(ownerId, clean);
+            const rawHps = parsed.storedBuildHps?.[ownerId];
+            if (rawHps) this.storedHpVault.hydrateOwner(ownerId, rawHps, ALLOWED_STORED_BUILD_IDS, clean);
           }
         }
       }
@@ -261,7 +280,8 @@ export class BlueprintService {
       slots: Object.fromEntries(this.slotsByOwnerId.entries()),
       lastDeployAt: Object.fromEntries(this.lastDeployAtByOwnerId.entries()),
       lastBoatRetrieveAt: Object.fromEntries(this.lastBoatRetrieveAtByOwnerId.entries()),
-      storedBuilds: Object.fromEntries(this.storedBuildsByOwnerId.entries())
+      storedBuilds: Object.fromEntries(this.storedBuildsByOwnerId.entries()),
+      storedBuildHps: this.storedHpVault.serializeAll()
     };
     return JSON.stringify(payload);
   }
@@ -363,6 +383,7 @@ export class BlueprintService {
     this.lastDeployAtByOwnerId.clear();
     this.lastBoatRetrieveAtByOwnerId.clear();
     this.storedBuildsByOwnerId.clear();
+    this.storedHpVault.clear();
     this.persistToDisk();
   }
 
@@ -604,18 +625,21 @@ export class BlueprintService {
       sizeTiles: CONFIG.TOTEM_SIZE_TILES,
       totemDx: totem.x - anchorX,
       totemDy: totem.y - anchorY,
+      ...(totem.hp < totem.maxHp ? { totemHp: Math.max(1, Math.round(totem.hp)) } : {}),
       huntCounts: { ...totem.huntCounts },
       walls: walls.map((w) => ({
         dx: w.x - anchorX,
         dy: w.y - anchorY,
         orientation: w.orientation,
-        ...(w.length !== CONFIG.WALL_LENGTH ? { length: w.length } : {})
+        ...(w.length !== CONFIG.WALL_LENGTH ? { length: w.length } : {}),
+        ...(w.hp < w.maxHp ? { hp: Math.max(1, Math.round(w.hp)) } : {})
       })),
       structures: structures.map((s) => ({
         kind: s.kind,
         dx: s.x - anchorX,
         dy: s.y - anchorY,
-        rotationQuarter: s.rotationQuarter
+        rotationQuarter: s.rotationQuarter,
+        ...(s.hp < s.maxHp ? { hp: Math.max(1, Math.round(s.hp)) } : {})
       })),
       chests: chests.map((c) => {
         const sparseItems: Array<[number, ItemId, number]> = [];

@@ -148,7 +148,10 @@ export function handleBlueprintRetrieveBoatCore(
   const curStored = ctx.blueprintService.getStoredBuildCount(vaultKey, 'pirate_boat');
   let nextCount = curStored;
   if (remainingLoaded + curStored < CONFIG.MAX_PIRATE_BOATS_PER_TRIBE) {
-    nextCount = ctx.blueprintService.addStoredBuild(vaultKey, 'pirate_boat', 1);
+    nextCount = ctx.blueprintService.addStoredBuild(vaultKey, 'pirate_boat', 1, {
+      hp: targetBoat.hp,
+      maxHp: targetBoat.maxHp
+    });
   }
   ctx.blueprintService.recordBoatRetrieveTimestamp(vaultKey, now);
   syncBoatBlueprintForOwner(ctx, player.tribeId, player.id);

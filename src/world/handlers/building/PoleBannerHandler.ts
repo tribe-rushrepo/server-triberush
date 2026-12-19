@@ -10,7 +10,7 @@ export function placePoleBannerCore(
   rawX: number,
   rawY: number,
   maxDistance: number,
-  onConsumeCost: () => void
+  onConsumeCost: () => number | void
 ): PlaceBuildableResult {
   if (!player.tribeId) {
     return { ok: false, error: 'Create or join a Tribe before placing a Pole Banner.' };
@@ -83,7 +83,7 @@ export function placePoleBannerCore(
     };
   }
 
-  onConsumeCost();
+  const overrideBannerHp = onConsumeCost();
 
   const now = Date.now();
   const banner: WorldPlacedTotem = {
@@ -100,7 +100,7 @@ export function placePoleBannerCore(
     radius: CONFIG.POLE_BANNER_RADIUS,
     level: 1,
     sizeTiles,
-    hp: CONFIG.POLE_BANNER_MAX_HP,
+    hp: typeof overrideBannerHp === 'number' && overrideBannerHp > 0 ? Math.min(CONFIG.POLE_BANNER_MAX_HP, Math.round(overrideBannerHp)) : CONFIG.POLE_BANNER_MAX_HP,
     maxHp: CONFIG.POLE_BANNER_MAX_HP,
     huntCounts: ctx.totemService.createEmptyHuntCounts(),
     createdAt: now,
@@ -170,7 +170,7 @@ export function removePoleBannerCore(
   ctx: WorldRoomContext,
   player: ActiveWorldPlayer,
   targetId: number
-): { ok: boolean; x?: number; y?: number; error?: string } {
+): { ok: boolean; x?: number; y?: number; hp?: number; maxHp?: number; error?: string } {
   const totem = ctx.placedTotems.get(targetId);
   if (!totem) return { ok: false, error: 'Totem or Pole Banner not found.' };
   if (totem.kind !== 'banner') {
@@ -190,5 +190,5 @@ export function removePoleBannerCore(
   }
   ctx.removeTotemFromWorld(totem);
   ctx.markWorldStateDirty();
-  return { ok: true, x: totem.x, y: totem.y };
+  return { ok: true, x: totem.x, y: totem.y, hp: totem.hp, maxHp: totem.maxHp };
 }

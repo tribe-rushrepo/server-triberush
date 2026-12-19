@@ -123,7 +123,7 @@ export function placeBuildableEntityCore(
   targetY: number | undefined,
   orientation: WallOrientation | undefined,
   rotationQuarter: RotationQuarter | undefined,
-  onConsumeCost: () => void
+  onConsumeCost: () => number | void
 ): PlaceBuildableResult {
   if (!itemDef.placeable) return { ok: false };
   if (itemDef.inDevelopment) return { ok: false, error: `${itemDef.name} is currently In Development.` };
@@ -164,7 +164,9 @@ export function placeBuildableEntityCore(
     );
     if (!check.ok) return { ok: false, error: check.error };
 
-    onConsumeCost();
+    const overrideBoatHp = onConsumeCost();
+    const boatMaxHp = placeCfg.maxHp ?? CONFIG.PIRATE_BOAT_MAX_HP;
+    const boatHp = typeof overrideBoatHp === 'number' && overrideBoatHp > 0 ? Math.min(boatMaxHp, Math.round(overrideBoatHp)) : boatMaxHp;
 
     const boat: WorldPirateBoat = {
       id: ctx.nextBoatId(),
@@ -174,8 +176,8 @@ export function placeBuildableEntityCore(
       wheelAngle: 0,
       speed: 0,
       angularVel: 0,
-      hp: placeCfg.maxHp ?? CONFIG.PIRATE_BOAT_MAX_HP,
-      maxHp: placeCfg.maxHp ?? CONFIG.PIRATE_BOAT_MAX_HP,
+      hp: boatHp,
+      maxHp: boatMaxHp,
       ownerId: player.id,
       tribeId: player.tribeId,
       helmPlayerId: null,
@@ -314,7 +316,7 @@ export function placeBuildableEntityCore(
       return { ok: false, error: 'Land overlaps another Tribe Totem territory.' };
     }
 
-    onConsumeCost();
+    const overrideTotemHp = onConsumeCost();
     clearCollidingResourcesAtCircle(ctx, placeX, placeY, CONFIG.TOTEM_RADIUS + 10, now);
 
     const totem: WorldPlacedTotem = {
@@ -330,7 +332,7 @@ export function placeBuildableEntityCore(
       radius: CONFIG.TOTEM_RADIUS,
       level: totemLevel,
       sizeTiles,
-      hp: CONFIG.TOTEM_MAX_HP,
+      hp: typeof overrideTotemHp === 'number' && overrideTotemHp > 0 ? Math.min(CONFIG.TOTEM_MAX_HP, Math.round(overrideTotemHp)) : CONFIG.TOTEM_MAX_HP,
       maxHp: CONFIG.TOTEM_MAX_HP,
       huntCounts: relocatedState
         ? { ...relocatedState.huntCounts }
@@ -555,7 +557,8 @@ export function placeBuildableEntityCore(
       return { ok: false, error: 'Cannot build walls inside a structure.' };
     }
 
-    onConsumeCost();
+    const overrideWallHp = onConsumeCost();
+    const wallMaxHp = placeCfg.maxHp ?? CONFIG.WALL_MAX_HP;
 
     const wall: WorldPlacedWall = {
       id: ctx.nextWallId(),
@@ -564,8 +567,8 @@ export function placeBuildableEntityCore(
       orientation: wallOri,
       length,
       thickness,
-      hp: placeCfg.maxHp ?? CONFIG.WALL_MAX_HP,
-      maxHp: placeCfg.maxHp ?? CONFIG.WALL_MAX_HP,
+      hp: typeof overrideWallHp === 'number' && overrideWallHp > 0 ? Math.min(wallMaxHp, Math.round(overrideWallHp)) : wallMaxHp,
+      maxHp: wallMaxHp,
       ownerId: player.id,
       tribeId: player.tribeId,
       createdAt: now,
@@ -659,8 +662,7 @@ export function placeBuildableEntityCore(
       }
     }
 
-    onConsumeCost();
-
+    const overrideStructHp = onConsumeCost();
     const maxHp = placeCfg.maxHp ?? spec.maxHp;
     const structure: WorldPlacedStructure = {
       id: ctx.nextStructureId(),
@@ -670,7 +672,7 @@ export function placeBuildableEntityCore(
       tilesW,
       tilesH,
       rotationQuarter: resolvedRot,
-      hp: maxHp,
+      hp: typeof overrideStructHp === 'number' && overrideStructHp > 0 ? Math.min(maxHp, Math.round(overrideStructHp)) : maxHp,
       maxHp,
       ownerId: player.id,
       tribeId: player.tribeId,

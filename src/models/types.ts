@@ -413,6 +413,7 @@ export interface SavedBlueprintWallItem {
   dy: number;
   orientation: WallOrientation;
   length?: number;
+  hp?: number;
 }
 
 export interface SavedBlueprintStructureItem {
@@ -420,6 +421,7 @@ export interface SavedBlueprintStructureItem {
   dx: number;
   dy: number;
   rotationQuarter: RotationQuarter;
+  hp?: number;
 }
 
 export interface SavedBlueprintPointItem {
@@ -462,6 +464,7 @@ export interface SavedBaseBlueprintSlot {
   sizeTiles: number;
   totemDx?: number;
   totemDy?: number;
+  totemHp?: number;
   huntCounts: Record<AnimalKind, number>;
   walls: SavedBlueprintWallItem[];
   structures: SavedBlueprintStructureItem[];

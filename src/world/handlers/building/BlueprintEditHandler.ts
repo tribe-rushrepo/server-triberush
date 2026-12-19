@@ -128,12 +128,13 @@ export function handleBlueprintPlaceBuildCore(
     rotationQuarter,
     () => {
       if (useStored) {
-        ctx.blueprintService.consumeStoredBuild(vaultKey, itemDef.id);
+        return ctx.blueprintService.consumeStoredBuildWithHp(vaultKey, itemDef.id).initialHp;
       } else if (itemDef.recipe) {
         for (const cost of itemDef.recipe.costs) {
           ctx.deductPlayerItem(player, cost.itemId, cost.count);
         }
       }
+      return undefined;
     }
   );
 
@@ -170,6 +171,7 @@ export function handleBlueprintRemoveEntityCore(
   }
 
   let mappedItemId: ItemId | null = null;
+  let storedDamagedHp: { hp: number; maxHp: number } | undefined;
   let entityX = player.x;
   let entityY = player.y;
   let label = 'Build';
@@ -195,6 +197,7 @@ export function handleBlueprintRemoveEntityCore(
       destroyed: true
     });
     mappedItemId = wall.length <= CONFIG.WALL_1X1_LENGTH + 4 ? 'wooden_wall_1x1' : 'wooden_wall';
+    storedDamagedHp = { hp: wall.hp, maxHp: wall.maxHp };
     entityX = wall.x;
     entityY = wall.y;
     label = wall.length <= CONFIG.WALL_1X1_LENGTH + 4 ? 'Wooden Wall (1x1)' : 'Wooden Wall';
@@ -207,6 +210,9 @@ export function handleBlueprintRemoveEntityCore(
         error: 'Only the Tribe Host or members with Build Permission can remove this structure.'
       };
     }
+    if (s.kind === 'haybale' && s.hp < s.maxHp) {
+      return { ok: false, error: 'Cannot pick up a damaged Haybale.' };
+    }
     ctx.removeStructureEntity(s);
     ctx.emitRosterEvent({
       type: 'STRUCTURE_HIT',
@@ -216,6 +222,7 @@ export function handleBlueprintRemoveEntityCore(
       destroyed: true
     });
     mappedItemId = s.kind;
+    storedDamagedHp = { hp: s.hp, maxHp: s.maxHp };
     entityX = s.x;
     entityY = s.y;
     label =
@@ -324,6 +331,7 @@ export function handleBlueprintRemoveEntityCore(
     ctx.emitRosterEvent({ type: 'BOAT_REMOVED', id: boat.id });
     ctx.blueprintService.recordBoatRetrieveTimestamp(vKeyBoat, nowBoat);
     mappedItemId = 'pirate_boat';
+    storedDamagedHp = { hp: boat.hp, maxHp: boat.maxHp };
     entityX = boat.x;
     entityY = boat.y;
     label = 'Boat';
@@ -331,6 +339,9 @@ export function handleBlueprintRemoveEntityCore(
     const rmBanner = removePoleBannerCore(ctx, player, targetId);
     if (!rmBanner.ok) return { ok: false, error: rmBanner.error };
     mappedItemId = 'pole_banner';
+    if (typeof rmBanner.hp === 'number' && typeof rmBanner.maxHp === 'number') {
+      storedDamagedHp = { hp: rmBanner.hp, maxHp: rmBanner.maxHp };
+    }
     entityX = rmBanner.x ?? player.x;
     entityY = rmBanner.y ?? player.y;
     label = 'Pole Banner';
@@ -352,7 +363,7 @@ export function handleBlueprintRemoveEntityCore(
     });
     return { ok: true, storedItemId: mappedItemId, storedCount: 1 };
   }
-  const nextCount = ctx.blueprintService.addStoredBuild(vaultKey, mappedItemId, 1);
+  const nextCount = ctx.blueprintService.addStoredBuild(vaultKey, mappedItemId, 1, storedDamagedHp);
   ctx.syncStandingBaseAutosave(vaultKey);
   if (player.tribeId) {
     syncTribeBlueprintToOnlineMembers(ctx, player.tribeId);
