@@ -6,7 +6,6 @@ import { CONFIG } from './config/index.js';
 import { getClientCatalogPayload } from './data/items/index.js';
 import { tribeRushAuthService } from './services/AuthService.js';
 import { worldPersistenceService } from './services/WorldPersistenceService.js';
-import { playerSaveService } from './services/PlayerSaveService.js';
 import { webSocketManager } from './websocket/WebSocketManager.js';
 import { SsoExchangeSchema } from './websocket/schemas.js';
 
@@ -52,46 +51,12 @@ async function main() {
     }
   });
 
-  // Lightweight 1s event-loop lag tracker for live production latency diagnostics
-  let lastLoopSampleAt = Date.now();
-  let lastEventLoopLagMs = 0;
-  let maxEventLoopLagMs = 0;
-  const lagTimer = setInterval(() => {
-    const now = Date.now();
-    const lag = Math.max(0, now - lastLoopSampleAt - 1000);
-    lastLoopSampleAt = now;
-    lastEventLoopLagMs = lag;
-    if (lag > maxEventLoopLagMs) maxEventLoopLagMs = lag;
-  }, 1000);
-  lagTimer.unref?.();
-
-  // Regional Server Health & Live Telemetry (Probed by Marble Games Hub & Tribe Rush Region Selector)
-  const handleStatusProbe = async () => {
-    const onlinePlayers = webSocketManager.getOnlinePlayerCount();
-    const mem = process.memoryUsage();
-    const tickPerf = webSocketManager.worldRoom.getPerfTelemetry();
-    const worldHealth = worldPersistenceService.getHealthStatus();
-    const saveHealth = playerSaveService.getHealthStatus();
-    return {
-      status: 'ok',
-      regionId: CONFIG.REGION_ID,
-      regionName: CONFIG.REGION_NAME,
-      onlinePlayers,
-      activePlayers: onlinePlayers,
-      activeLobbies: 1,
-      maxPlayers: CONFIG.MAX_PLAYERS,
-      hydrated: worldHealth.worldHydrated,
-      hydrating: worldHealth.worldHydrating,
-      persistenceMode: saveHealth.persistenceMode,
-      uptimeSec: Math.floor(process.uptime()),
-      tickAvgMs: tickPerf.tickAvgMs,
-      tickMaxMs: tickPerf.tickMaxMs,
-      eventLoopLagMs: lastEventLoopLagMs,
-      eventLoopMaxLagMs: maxEventLoopLagMs,
-      heapUsedMB: Math.round((mem.heapUsed / 1048576) * 10) / 10,
-      rssMB: Math.round((mem.rss / 1048576) * 10) / 10
-    };
-  };
+  // Minimal public health probe (used by UptimeRobot, Tribe Rush region selector, and Hub card)
+  const handleStatusProbe = async () => ({
+    status: 'ok',
+    onlinePlayers: webSocketManager.getOnlinePlayerCount(),
+    maxPlayers: CONFIG.MAX_PLAYERS
+  });
 
   fastify.get('/api/health', { config: { rateLimit: false } }, handleStatusProbe);
   fastify.get('/api/status', { config: { rateLimit: false } }, handleStatusProbe);
@@ -199,9 +164,6 @@ async function main() {
   // Bind the HTTP/WS port FIRST so /api/health responds immediately on cold boots/restarts
   // while world hydration completes safely in the background (JOIN_WORLD awaits the same lock).
   await fastify.listen({ port: CONFIG.PORT, host: CONFIG.HOST });
-  lastLoopSampleAt = Date.now();
-  lastEventLoopLagMs = 0;
-  maxEventLoopLagMs = 0;
   console.log(
     `[TRIBERUSH] Authoritative ${CONFIG.REGION_NAME} server (cap ${CONFIG.MAX_PLAYERS}) listening on ${CONFIG.HOST}:${CONFIG.PORT}`
   );

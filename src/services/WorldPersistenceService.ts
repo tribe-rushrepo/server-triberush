@@ -7,8 +7,21 @@ import type {
   WorldPlacedTorch, WorldPlacedTotem, WorldPlacedWall
 } from '../models/types.js';
 import { hydrateFloorTilesCore } from '../world/handlers/building/BenchAndFloorHandler.js';
-import { clampSlotDurability, decodeSlotTuple, encodeSlotTuple, migrateLegacyItemId, type EncodedSlotTuple } from '../world/handlers/player/ToolDurabilityHelper.js';
-import { playerSaveService } from './PlayerSaveService.js';
+import { clampSlotDurability, migrateLegacyItemId, type EncodedSlotTuple } from '../world/handlers/player/ToolDurabilityHelper.js';
+import {
+  clearOverlappingNaturalNodesForHydratedBase,
+  decodeChestSlots,
+  encodeChestSlots
+} from './worldHydrationCleanupHelper.js';
+import {
+  computeBackoffDelayMs,
+  createDefaultWorldSupabaseClient,
+  DEFAULT_DIRTY_DEBOUNCE_MS,
+  executeWorldStateUpsert,
+  IDLE_CHECKPOINT_MS,
+  PERIODIC_CHECK_MS,
+  SLOW_WRITE_WARN_MS
+} from './worldPersistenceSyncHelper.js';
 import { migrateLegacyArchipelagoPoint } from '../world/terrain/islandArchipelago.js';
 import type { PersistedTribeRecord } from '../world/TribeManager.js';
 import type { WorldRoom } from '../world/WorldRoom.js';
@@ -52,97 +65,6 @@ export interface PersistedWorldRow {
   tick_accumulator: number;
   state_json: PersistedWorldStateJson;
   updated_at?: string;
-}
-
-function encodeChestSlots(slots: ReadonlyArray<InventorySlotItem | null>): EncodedSlotTuple[] {
-  const items: EncodedSlotTuple[] = [];
-  for (let i = 0; i < slots.length; i++) {
-    const s = slots[i];
-    if (!s) continue;
-    const encoded = encodeSlotTuple(i, s, { allowBlueprintOnly: true, allowAdminCosmetic: true });
-    if (encoded) items.push(encoded);
-  }
-  return items;
-}
-
-function decodeChestSlots(raw: unknown): Array<InventorySlotItem | null> {
-  const slots: Array<InventorySlotItem | null> = Array(CONFIG.CHEST_SLOTS).fill(null);
-  if (!Array.isArray(raw)) return slots;
-  for (const entry of raw) {
-    const decoded = decodeSlotTuple(entry, CONFIG.CHEST_SLOTS, { allowAdminCosmetic: true });
-    if (decoded) slots[decoded.slotIdx] = decoded.item;
-  }
-  return slots;
-}
-
-function clearOverlappingNaturalNodesForHydratedBase(room: WorldRoom): void {
-  const isBlockedByTerritory = (rx: number, ry: number): boolean =>
-    Boolean(room.totemService.findClaimCoveringPoint(rx, ry, room.placedTotems.values()));
-
-  const overlapsPlacedBuild = (nx: number, ny: number, pad: number): boolean => {
-    for (const t of room.placedTotems.values()) {
-      if (Math.hypot(nx - t.x, ny - t.y) < t.radius + pad + 14) return true;
-    }
-    for (const c of room.placedChests.values()) {
-      if (Math.hypot(nx - c.x, ny - c.y) < c.radius + pad + 10) return true;
-    }
-    for (const s of room.placedStructures.values()) {
-      const halfW = (s.tilesW * CONFIG.BUILD_GRID_SIZE) / 2 + pad;
-      const halfH = (s.tilesH * CONFIG.BUILD_GRID_SIZE) / 2 + pad;
-      if (Math.abs(nx - s.x) < halfW && Math.abs(ny - s.y) < halfH) return true;
-    }
-    for (const w of room.placedWalls.values()) {
-      const halfW = (w.orientation === 'h' ? w.length / 2 : w.thickness / 2) + pad;
-      const halfH = (w.orientation === 'h' ? w.thickness / 2 : w.length / 2) + pad;
-      if (Math.abs(nx - w.x) < halfW && Math.abs(ny - w.y) < halfH) return true;
-    }
-    return false;
-  };
-
-  if (
-    room.placedTotems.size === 0 &&
-    room.placedWalls.size === 0 &&
-    room.placedStructures.size === 0 &&
-    room.placedChests.size === 0
-  ) {
-    return;
-  }
-
-  for (const tree of room.world.trees) {
-    if (tree.destroyedAt !== null) continue;
-    if (overlapsPlacedBuild(tree.x, tree.y, tree.trunkRadius + 8)) {
-      const oldX = tree.x;
-      const oldY = tree.y;
-      room.world.removeSolidCollider('tree', tree.id, oldX, oldY, tree.trunkRadius);
-      if (room.world.relocateTree(tree, isBlockedByTerritory)) {
-        room.world.addSolidCollider({
-          kind: 'tree',
-          id: tree.id,
-          x: tree.x,
-          y: tree.y,
-          radius: tree.trunkRadius
-        });
-      }
-    }
-  }
-
-  for (const rock of room.world.rocks) {
-    if (rock.destroyedAt !== null) continue;
-    if (overlapsPlacedBuild(rock.x, rock.y, rock.radius + 8)) {
-      const oldX = rock.x;
-      const oldY = rock.y;
-      room.world.removeSolidCollider('rock', rock.id, oldX, oldY, rock.radius);
-      if (room.world.relocateRock(rock, isBlockedByTerritory)) {
-        room.world.addSolidCollider({
-          kind: 'rock',
-          id: rock.id,
-          x: rock.x,
-          y: rock.y,
-          radius: rock.radius
-        });
-      }
-    }
-  }
 }
 
 export function serializeWorldRoom(
@@ -530,7 +452,8 @@ export function hydrateWorldRoomFromRow(
 export class WorldPersistenceService {
   private readonly supabase: SupabaseClient | null;
   private readonly memoryRowByRegion = new Map<string, PersistedWorldRow>();
-  private writeChain: Promise<void> = Promise.resolve();
+  private inFlightSave: Promise<void> | null = null;
+  private pendingSave: { room: WorldRoom; regionId: string; refreshGrace: boolean; force: boolean } | null = null;
   private debounceTimer: ReturnType<typeof setTimeout> | null = null;
   private periodicTimer: ReturnType<typeof setInterval> | null = null;
   private tableMissingLogged = false;
@@ -539,9 +462,13 @@ export class WorldPersistenceService {
   private lastHydratedAt = 0;
   private lastSavedAt = 0;
   private lastWorldError: string | null = null;
+  private dirtySinceLastSave = false;
+  private nextIdleCheckpointAt = Date.now() + IDLE_CHECKPOINT_MS;
+  private consecutiveFailures = 0;
+  private nextRetryAllowedAt = 0;
 
-  constructor(supabaseClient: SupabaseClient | null = playerSaveService.getSupabaseClient()) {
-    this.supabase = supabaseClient;
+  constructor(supabaseClient?: SupabaseClient | null) {
+    this.supabase = supabaseClient !== undefined ? supabaseClient : createDefaultWorldSupabaseClient();
   }
 
   public isSupabaseConfigured(): boolean { return this.supabase !== null; }
@@ -564,8 +491,11 @@ export class WorldPersistenceService {
         void this.hydrateWorldRoom(room, regionId, 1, 0);
         return;
       }
-      void this.saveWorldRoomNow(room, regionId);
-    }, 60_000);
+      const now = Date.now();
+      if (!this.dirtySinceLastSave && now < this.nextIdleCheckpointAt) return;
+      if (now < this.nextRetryAllowedAt) return;
+      void this.enqueueSave(room, regionId, false, false);
+    }, PERIODIC_CHECK_MS);
     this.periodicTimer.unref?.();
   }
 
@@ -573,63 +503,113 @@ export class WorldPersistenceService {
     if (this.debounceTimer) { clearTimeout(this.debounceTimer); this.debounceTimer = null; }
     if (this.periodicTimer) { clearInterval(this.periodicTimer); this.periodicTimer = null; }
   }
-  public scheduleSave(room: WorldRoom, regionId: string = CONFIG.REGION_ID, delayMs = 12_000): void {
+
+  public scheduleSave(room: WorldRoom, regionId: string = CONFIG.REGION_ID, delayMs = DEFAULT_DIRTY_DEBOUNCE_MS): void {
+    this.dirtySinceLastSave = true;
     if (this.debounceTimer) return;
-    this.debounceTimer = setTimeout(() => { this.debounceTimer = null; void this.saveWorldRoomNow(room, regionId); }, delayMs);
+    const backoffRemaining = Math.max(0, this.nextRetryAllowedAt - Date.now());
+    const waitMs = Math.max(delayMs, backoffRemaining);
+    this.debounceTimer = setTimeout(() => {
+      this.debounceTimer = null;
+      void this.enqueueSave(room, regionId, false, false);
+    }, waitMs);
     this.debounceTimer.unref?.();
   }
+
   public saveWorldRoomNow(room: WorldRoom, regionId: string = CONFIG.REGION_ID, refreshGraceOnShutdown = false): Promise<void> {
+    this.dirtySinceLastSave = true;
+    return this.enqueueSave(room, regionId, refreshGraceOnShutdown, true);
+  }
+
+  private enqueueSave(room: WorldRoom, regionId: string, refreshGrace: boolean, force: boolean): Promise<void> {
     if (this.debounceTimer) { clearTimeout(this.debounceTimer); this.debounceTimer = null; }
     const now = Date.now();
-    if (refreshGraceOnShutdown) room.refreshOfflineGraceForShutdown(now);
-    const row = serializeWorldRoom(room, regionId, now);
-    this.memoryRowByRegion.set(regionId, row);
+    if (!force && now < this.nextRetryAllowedAt) return Promise.resolve();
+    if (refreshGrace) room.refreshOfflineGraceForShutdown(now);
+    const snapshot = serializeWorldRoom(room, regionId, now);
+    this.memoryRowByRegion.set(regionId, snapshot);
 
     if (this.supabase && !this.hydratedOk) {
       console.warn('[TRIBERUSH-WORLD] Skipping Supabase write until initial world hydration succeeds.');
       return Promise.resolve();
     }
+    if (!this.supabase) {
+      this.dirtySinceLastSave = false;
+      this.lastSavedAt = now;
+      this.nextIdleCheckpointAt = now + IDLE_CHECKPOINT_MS;
+      return Promise.resolve();
+    }
 
-    const next = this.writeChain
-      .catch(() => {})
-      .then(async () => {
-        if (!this.supabase) return;
-        try {
-          const { error } = await this.supabase.from('triberush_world_state').upsert(
-            {
-              region_id: row.region_id,
-              world_seed: row.world_seed,
-              day_number: row.day_number,
-              tick_accumulator: row.tick_accumulator,
-              state_json: row.state_json,
-              updated_at: new Date(now).toISOString()
-            },
-            { onConflict: 'region_id' }
-          );
-          if (error) {
-            this.lastWorldError = `${error.code || 'ERR'}: ${error.message}`;
-            if (!this.tableMissingLogged && (error.code === '42P01' || error.code === 'PGRST205')) {
-              this.tableMissingLogged = true;
-              console.error('[TRIBERUSH-WORLD] Table triberush_world_state missing — run supabase/01_triberush_profiles.sql!');
-            } else if (!this.tableMissingLogged) {
-              console.error('[TRIBERUSH-WORLD] upsert failed:', error.code, error.message);
-            }
-          } else {
-            this.lastWorldError = null;
-            this.lastSavedAt = Date.now();
+    if (this.inFlightSave) {
+      this.pendingSave = {
+        room,
+        regionId,
+        refreshGrace: Boolean(this.pendingSave?.refreshGrace || refreshGrace),
+        force: Boolean(this.pendingSave?.force || force)
+      };
+      return this.inFlightSave;
+    }
+
+    const task = this.drainUpsertLoop({ room, regionId, refreshGrace, force, initialRow: snapshot, initialNow: now });
+    this.inFlightSave = task;
+    return task;
+  }
+
+  private async drainUpsertLoop(first: {
+    room: WorldRoom; regionId: string; refreshGrace: boolean; force: boolean;
+    initialRow: PersistedWorldRow; initialNow: number;
+  }): Promise<void> {
+    let next: { room: WorldRoom; regionId: string; refreshGrace: boolean; force: boolean; row?: PersistedWorldRow; savedAt?: number } | null = {
+      room: first.room, regionId: first.regionId, refreshGrace: first.refreshGrace, force: first.force,
+      row: first.initialRow, savedAt: first.initialNow
+    };
+    try {
+      while (next && this.supabase) {
+        if (!next.force && Date.now() < this.nextRetryAllowedAt) break;
+        const savedAt = next.savedAt ?? Date.now();
+        if (!next.row && next.refreshGrace) next.room.refreshOfflineGraceForShutdown(savedAt);
+        const row = next.row ?? serializeWorldRoom(next.room, next.regionId, savedAt);
+        this.memoryRowByRegion.set(next.regionId, row);
+        this.dirtySinceLastSave = false;
+        const res = await executeWorldStateUpsert(this.supabase, row, savedAt);
+        if (res.ok) {
+          const recovered = this.consecutiveFailures;
+          this.consecutiveFailures = 0;
+          this.nextRetryAllowedAt = 0;
+          this.lastWorldError = null;
+          this.lastSavedAt = Date.now();
+          this.nextIdleCheckpointAt = this.lastSavedAt + IDLE_CHECKPOINT_MS;
+          if (recovered > 0) {
+            console.log(`[TRIBERUSH-WORLD] upsert recovered region=${next.regionId} elapsedMs=${res.elapsedMs} after=${recovered}_failures`);
+          } else if (res.elapsedMs >= SLOW_WRITE_WARN_MS) {
+            console.warn(`[TRIBERUSH-WORLD] slow upsert region=${next.regionId} elapsedMs=${res.elapsedMs} rawKB=${res.rawKB}`);
           }
-        } catch (err) {
-          this.lastWorldError = err instanceof Error ? err.message : String(err);
-          console.error('[TRIBERUSH-WORLD] upsert threw:', err);
+        } else {
+          this.dirtySinceLastSave = true;
+          this.consecutiveFailures += 1;
+          const backoffMs = computeBackoffDelayMs(this.consecutiveFailures);
+          this.nextRetryAllowedAt = Date.now() + backoffMs;
+          this.lastWorldError = res.errorText || 'upsert_failed';
+          if (!this.tableMissingLogged && res.tableMissing) {
+            this.tableMissingLogged = true;
+            console.error('[TRIBERUSH-WORLD] Table triberush_world_state missing — run supabase/01_triberush_profiles.sql!');
+          } else if (!this.tableMissingLogged) {
+            console.error(
+              `[TRIBERUSH-WORLD] upsert failed region=${next.regionId} elapsedMs=${res.elapsedMs} rawKB=${res.rawKB} failures=${this.consecutiveFailures} nextRetrySec=${Math.round(backoffMs / 1000)} ${res.errorText}`
+            );
+          }
         }
-      });
-
-    this.writeChain = next;
-    return next;
+        next = this.pendingSave;
+        this.pendingSave = null;
+      }
+    } finally {
+      this.inFlightSave = null;
+    }
   }
 
   public async flushPendingWrites(timeoutMs = 4500): Promise<void> {
-    await Promise.race([this.writeChain.catch(() => {}), new Promise<void>((resolve) => setTimeout(resolve, timeoutMs))]);
+    if (!this.inFlightSave) return;
+    await Promise.race([this.inFlightSave.catch(() => {}), new Promise<void>((resolve) => setTimeout(resolve, timeoutMs))]);
   }
   public hydrateWorldRoom(room: WorldRoom, regionId: string = CONFIG.REGION_ID, maxAttempts = 4, retryDelayMs = 900): Promise<boolean> {
     if (this.hydrationPromise) return this.hydrationPromise;
