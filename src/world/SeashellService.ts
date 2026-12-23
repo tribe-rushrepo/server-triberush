@@ -35,14 +35,24 @@ export interface BeachSeashellSlot {
 export class SeashellService {
   private slots: BeachSeashellSlot[] = [];
   private lastSpawnedDay = 0;
+  private slotsBuilt = false;
 
-  constructor(private readonly world: SeededWorld) {
-    this.rebuildBeachSlots();
+  constructor(private readonly world: SeededWorld, deferBuild = false) {
+    if (!deferBuild) this.rebuildBeachSlots();
+  }
+
+  public ensureBeachSlotsBuilt(): void {
+    if (!this.slotsBuilt) this.rebuildBeachSlots();
+  }
+
+  public resetDayMarker(): void {
+    this.lastSpawnedDay = 0;
   }
 
   public rebuildBeachSlots(): void {
     this.slots = [];
     this.lastSpawnedDay = 0;
+    this.slotsBuilt = true;
     if (this.world.size < 50000) return;
 
     const rng = createSeededRng((this.world.seed ^ 0x7f4a7c15) >>> 0);

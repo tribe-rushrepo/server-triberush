@@ -1,8 +1,12 @@
+import dns from 'node:dns';
 import Fastify from 'fastify';
 import cors from '@fastify/cors';
 import rateLimit from '@fastify/rate-limit';
 import websocket from '@fastify/websocket';
 import { CONFIG } from './config/index.js';
+
+// Prefer IPv4 first on cloud Linux containers (Render + Node 22/24) to avoid IPv6 Happy Eyeballs stalls.
+dns.setDefaultResultOrder('ipv4first');
 import { getClientCatalogPayload } from './data/items/index.js';
 import { tribeRushAuthService } from './services/AuthService.js';
 import { worldPersistenceService } from './services/WorldPersistenceService.js';
@@ -188,6 +192,9 @@ async function main() {
 
   process.on('SIGINT', () => void gracefulShutdown('SIGINT'));
   process.on('SIGTERM', () => void gracefulShutdown('SIGTERM'));
+  process.on('unhandledRejection', (reason) => {
+    console.error('[TRIBERUSH] Unhandled promise rejection:', reason);
+  });
 }
 
 main().catch((err) => {

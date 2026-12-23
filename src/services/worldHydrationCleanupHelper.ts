@@ -61,8 +61,24 @@ export function clearOverlappingNaturalNodesForHydratedBase(room: WorldRoom): vo
     return;
   }
 
-  for (const tree of room.world.trees) {
-    if (tree.destroyedAt !== null) continue;
+  // Gather candidate natural nodes strictly in 3x3 spatial buckets around placed builds
+  // (O(builds) instead of scanning 170,000 trees & rocks across the entire 520k world!)
+  const candTreeIds = new Set<number>();
+  const candRockIds = new Set<number>();
+  const collectNear = (x: number, y: number): void => {
+    const nearT = room.world.queryNearbyTrees(x, y);
+    for (let i = 0; i < nearT.length; i++) candTreeIds.add(nearT[i].id);
+    const nearR = room.world.queryNearbyRocks(x, y);
+    for (let i = 0; i < nearR.length; i++) candRockIds.add(nearR[i].id);
+  };
+  for (const t of room.placedTotems.values()) collectNear(t.x, t.y);
+  for (const c of room.placedChests.values()) collectNear(c.x, c.y);
+  for (const s of room.placedStructures.values()) collectNear(s.x, s.y);
+  for (const w of room.placedWalls.values()) collectNear(w.x, w.y);
+
+  for (const id of candTreeIds) {
+    const tree = room.world.treesById.get(id);
+    if (!tree || tree.destroyedAt !== null) continue;
     if (overlapsPlacedBuild(tree.x, tree.y, tree.trunkRadius + 8)) {
       const oldX = tree.x;
       const oldY = tree.y;
@@ -79,8 +95,9 @@ export function clearOverlappingNaturalNodesForHydratedBase(room: WorldRoom): vo
     }
   }
 
-  for (const rock of room.world.rocks) {
-    if (rock.destroyedAt !== null) continue;
+  for (const id of candRockIds) {
+    const rock = room.world.rocksById.get(id);
+    if (!rock || rock.destroyedAt !== null) continue;
     if (overlapsPlacedBuild(rock.x, rock.y, rock.radius + 8)) {
       const oldX = rock.x;
       const oldY = rock.y;

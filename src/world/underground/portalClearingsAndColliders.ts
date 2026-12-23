@@ -120,7 +120,10 @@ export function buildUndergroundPortalBoxColliders(seed: number, size: number): 
  * Post-generation clearing & collider registration for all Surface Cave Entrances and Ruined Mineshafts.
  * Zero RNG drift: removes only discrete terrain nodes overlapping portal aprons and adds solid cliff boxes.
  */
-export function carveUndergroundPortalClearingsAndColliders(target: UndergroundPortalClearingTarget): void {
+export function carveUndergroundPortalClearingsAndColliders(
+  target: UndergroundPortalClearingTarget,
+  deferSpatialRebuild = false
+): boolean {
   const treeRects = buildPortalRects(target.seed, target.size, true);
   const propRects = buildPortalRects(target.seed, target.size, false);
 
@@ -163,7 +166,8 @@ export function carveUndergroundPortalClearingsAndColliders(target: UndergroundP
     return false;
   });
 
-  if (prunedTrees || prunedRocks || prunedBushes || prunedMushrooms) {
+  const changed = prunedTrees || prunedRocks || prunedBushes || prunedMushrooms;
+  if (changed && !deferSpatialRebuild) {
     target.rebuildNodeSpatialIndexes();
   }
 
@@ -171,4 +175,5 @@ export function carveUndergroundPortalClearingsAndColliders(target: UndergroundP
   for (let i = 0; i < boxes.length; i++) {
     target.addBoxCollider(boxes[i]);
   }
+  return changed;
 }

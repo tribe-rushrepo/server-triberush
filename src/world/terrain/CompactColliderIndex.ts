@@ -31,8 +31,9 @@ export class CompactColliderIndex {
   private cellKeyOf: Int32Array;
   private alive: Uint8Array;
   private readonly freeSlots: number[] = [];
+  private readonly dynamicSlots: number[] = [];
 
-  constructor(worldSize: number, cellSize = 512, initialCapacity = 20480) {
+  constructor(worldSize: number, cellSize = 512, initialCapacity = worldSize >= 50000 ? 180000 : 20480) {
     this.cellSize = cellSize;
     this.gridCols = Math.ceil(worldSize / cellSize);
     this.capacity = initialCapacity;
@@ -91,8 +92,42 @@ export class CompactColliderIndex {
   public clear(): void {
     this.cellHead.clear();
     this.freeSlots.length = 0;
+    this.dynamicSlots.length = 0;
     this.count = 0;
     this.maxColliderRadius = 112;
+  }
+
+  public clearDynamicColliders(): void {
+    for (let i = 0; i < this.dynamicSlots.length; i++) {
+      const idx = this.dynamicSlots[i];
+      if (this.alive[idx] !== 1) continue;
+      const code = this.kindCode[idx];
+      if (code !== 2 && code < 4) continue;
+      const key = this.cellKeyOf[idx];
+      if (key >= 0) {
+        let cur = this.cellHead.get(key);
+        let prev = -1;
+        while (cur !== undefined && cur !== -1) {
+          if (cur === idx) {
+            const next = this.nextIdx[cur];
+            if (prev === -1) {
+              if (next === -1) this.cellHead.delete(key);
+              else this.cellHead.set(key, next);
+            } else {
+              this.nextIdx[prev] = next;
+            }
+            break;
+          }
+          prev = cur;
+          cur = this.nextIdx[cur];
+        }
+      }
+      this.alive[idx] = 0;
+      this.nextIdx[idx] = -1;
+      this.cellKeyOf[idx] = -1;
+      this.freeSlots.push(idx);
+    }
+    this.dynamicSlots.length = 0;
   }
 
   public add(col: SolidCollider): void {
@@ -105,13 +140,15 @@ export class CompactColliderIndex {
     }
 
     const key = this.cellFor(col.x, col.y);
-    this.kindCode[idx] = KIND_TO_CODE[col.kind];
+    const code = KIND_TO_CODE[col.kind];
+    this.kindCode[idx] = code;
     this.nodeId[idx] = col.id;
     this.posX[idx] = col.x;
     this.posY[idx] = col.y;
     this.rad[idx] = col.radius;
     this.alive[idx] = 1;
     this.cellKeyOf[idx] = key;
+    if (code === 2 || code >= 4) this.dynamicSlots.push(idx);
     if (col.radius > this.maxColliderRadius) this.maxColliderRadius = col.radius;
 
     const head = this.cellHead.get(key);

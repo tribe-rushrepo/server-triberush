@@ -25,6 +25,7 @@ import { isBiomeWildlifeSpecies, isDeerProtectedFromAttacker } from './animals/b
 import { stepBiomeWildlifeEntity } from './animals/biomeWildlifeAi.js';
 import { applyLimitlessInfinityToAnimalStep } from './handlers/admin/AdminLimitlessInfinityHelper.js';
 import { spawnInitialWildlifeEntities } from './animals/animalSpawner.js';
+import { resetWildlifeEntitiesInPlace } from './animals/animalResetHelper.js';
 import { AnimalSpatialGrid } from './animals/AnimalSpatialGrid.js';
 import { classifyArchipelagoPoint, isStrictLandGrassPoint } from './terrain/islandArchipelago.js';
 import { findOccludingWallOrClosedGate } from './handlers/building/StructureWallOcclusionHelper.js';
@@ -35,6 +36,11 @@ export {
   BINARY_PACKET_ANIMALS, COW_LEATHER_DROP_CHANCE, DUCK_SPAWN_RATE, PIG_SPAWN_RATE,
   type AnimalCombatCallbacks, type AnimalSpeciesSpec
 };
+
+const RETALIATORY_ANIMAL_KINDS: ReadonlySet<AnimalKind> = new Set([
+  'wolf', 'lion', 'polar_bear', 'snow_leopard', 'wolverine',
+  'walrus', 'crocodile', 'cobra', 'tiger', 'panther', 'bear'
+]);
 
 /**
  * Server-Authoritative Wildlife Spawning, Dormancy-Aware AI, 4-Second Hit-Flee,
@@ -62,37 +68,40 @@ export class AnimalService {
   private lastDayPhase: DayPhaseName | null = null;
   private lastRespawnSweepAt = 0;
   private nextAnimalId = 1;
+  public isSpawned = false;
 
-  constructor(private readonly world: SeededWorld) {
+  constructor(private readonly world: SeededWorld, deferSpawn = false) {
     this.spatialGrid = new AnimalSpatialGrid(world.size);
-    this.queryNearbyAiBound = (qx: number, qy: number, qRad: number) =>
-      this.queryNearbyInto(qx, qy, qRad, this.aiNearbyScratch);
-    const placeholderAnimal = null as unknown as WorldAnimalEntity;
-    this.beachStepArg = {
-      world, animal: placeholderAnimal, dt: 0, now: 0, activePlayers: [],
-      placedStructures: undefined, callbacks: undefined
-    };
+    this.queryNearbyAiBound = (qx: number, qy: number, qRad: number) => this.queryNearbyInto(qx, qy, qRad, this.aiNearbyScratch);
+    const ph = null as unknown as WorldAnimalEntity;
+    this.beachStepArg = { world, animal: ph, dt: 0, now: 0, activePlayers: [], placedStructures: undefined, callbacks: undefined };
     this.predatorStepArg = {
-      world, animal: placeholderAnimal, dt: 0, now: 0, dayPhase: 'DAYTIME', activePlayers: [],
-      playersById: undefined, groundDrops: undefined, claimedDropIds: this.claimedDropIdsScratch,
-      farmlandTiles: undefined, claimedFarmKeys: this.claimedFarmKeysScratch,
-      placedStructures: undefined, callbacks: undefined
+      world, animal: ph, dt: 0, now: 0, dayPhase: 'DAYTIME', activePlayers: [], playersById: undefined,
+      groundDrops: undefined, claimedDropIds: this.claimedDropIdsScratch, farmlandTiles: undefined,
+      claimedFarmKeys: this.claimedFarmKeysScratch, placedStructures: undefined, callbacks: undefined
     };
     this.biomeStepArg = {
-      world, animal: placeholderAnimal, allAnimals: this.animals,
-      queryNearbyAnimals: this.queryNearbyAiBound, animalsById: this.animalsById,
-      dt: 0, now: 0, dayPhase: 'DAYTIME', activePlayers: [],
-      playersById: undefined, groundDrops: undefined, callbacks: undefined,
-      onRemoveGroundDrop: undefined
+      world, animal: ph, allAnimals: this.animals, queryNearbyAnimals: this.queryNearbyAiBound, animalsById: this.animalsById,
+      dt: 0, now: 0, dayPhase: 'DAYTIME', activePlayers: [], playersById: undefined, groundDrops: undefined, callbacks: undefined, onRemoveGroundDrop: undefined
     };
-    this.spawnInitialWildlife();
+    if (!deferSpawn) this.spawnInitialWildlife();
+  }
+
+  public ensureSpawned(): void { if (!this.isSpawned) this.spawnInitialWildlife(); }
+
+  public resetInPlace(): void {
+    if (!this.isSpawned) { this.spawnInitialWildlife(); return; }
+    this.persistentActiveAnimals.clear(); this.deadAnimalsPendingRespawn.clear();
+    this.lastDayPhase = null; this.lastRespawnSweepAt = 0;
+    resetWildlifeEntitiesInPlace(this.animals, this.animalsById, this.cycleSpeciesAnimals, Date.now());
+    this.rebuildSpatialGrid();
   }
 
   public regenerate(): void {
     this.animals.length = 0; this.animalsById.clear(); this.spatialGrid.clear();
     this.cycleSpeciesAnimals.length = 0; this.persistentActiveAnimals.clear();
     this.deadAnimalsPendingRespawn.clear(); this.lastDayPhase = null;
-    this.lastRespawnSweepAt = 0; this.nextAnimalId = 1;
+    this.lastRespawnSweepAt = 0; this.nextAnimalId = 1; this.isSpawned = false;
     this.spawnInitialWildlife();
   }
 
@@ -132,6 +141,7 @@ export class AnimalService {
       this.createAnimal(kind, x, y, hx, hy, hr, rng, waterMeta)
     );
     this.rebuildSpatialGrid();
+    this.isSpawned = true;
   }
 
   public resolveMeleeAnimalHits(
@@ -206,19 +216,7 @@ export class AnimalService {
       animal.kbVx = nx * kbSpeed;
       animal.kbVy = ny * kbSpeed;
 
-      const isRetaliatory =
-        animal.kind === 'wolf' ||
-        animal.kind === 'lion' ||
-        animal.kind === 'polar_bear' ||
-        animal.kind === 'snow_leopard' ||
-        animal.kind === 'wolverine' ||
-        animal.kind === 'walrus' ||
-        animal.kind === 'crocodile' ||
-        animal.kind === 'cobra' ||
-        animal.kind === 'tiger' ||
-        animal.kind === 'panther' ||
-        animal.kind === 'bear';
-      if (isRetaliatory) {
+      if (RETALIATORY_ANIMAL_KINDS.has(animal.kind)) {
         animal.aggroTargetId = attacker.id;
         if (animal.kind === 'lion' || animal.kind === 'tiger') {
           animal.lionSneakReady = false;

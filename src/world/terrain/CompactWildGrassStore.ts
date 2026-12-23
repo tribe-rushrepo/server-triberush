@@ -27,7 +27,7 @@ export class CompactWildGrassStore {
   private nextIdx: Int32Array;
   private cellKeyOf: Int32Array;
 
-  constructor(worldSize: number, cellSize = 512, initialCapacity = 44000) {
+  constructor(worldSize: number, cellSize = 512, initialCapacity = worldSize >= 50000 ? 155000 : 4096) {
     this.cellSize = cellSize;
     this.gridCols = Math.ceil(worldSize / cellSize);
     this.capacity = initialCapacity;

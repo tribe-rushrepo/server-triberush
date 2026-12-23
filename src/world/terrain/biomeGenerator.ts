@@ -20,6 +20,7 @@ import {
 import { populateArchipelagoOuterIslands } from './archipelagoOuterGen.js';
 import { populateMainlandOuterRim } from './mainlandOuterRimGen.js';
 import { populateMainlandCoreTallgrass } from './tallgrassFieldGen.js';
+import { WildGrassOccupancyGrid } from './wildGrassOccupancyGrid.js';
 import {
   BAKED_LAKE_POLYGONS,
   BAKED_POND_POLYGONS,
@@ -396,14 +397,7 @@ export function populateOakBiome(target: BiomeGeneratorTarget): void {
     if (target.overlapsAnySolid(x, y, 18)) continue;
 
     const rotation = Number((rng() * Math.PI * 2).toFixed(3));
-    target.flowers.push({
-      id: flowerId++,
-      kind,
-      x,
-      y,
-      scale,
-      rotation
-    });
+    target.flowers.push({ id: flowerId++, kind, x, y, scale, rotation });
   }
 
   if (isArchipelago) {
@@ -465,36 +459,10 @@ export function populateOakBiome(target: BiomeGeneratorTarget): void {
   // and all 17 outer Oak & Snow islands with zero overlap.
   const grassRng = createSeededRng((target.seed ^ 0x9e3779b9) >>> 0);
   let nextGrassBushId = target.bushes.length > 0 ? target.bushes[target.bushes.length - 1].id + 1 : 1;
-  const occCells = new Map<number, Array<{ x: number; y: number; r: number }>>();
-  const occKey = (cx: number, cy: number) => (cy << 16) ^ cx;
-  const addOcc = (x: number, y: number, r: number) => {
-    const k = occKey(Math.floor(x / 256), Math.floor(y / 256));
-    let bucket = occCells.get(k);
-    if (!bucket) {
-      bucket = [];
-      occCells.set(k, bucket);
-    }
-    bucket.push({ x, y, r });
-  };
-  const overlapsBushOrGrass = (x: number, y: number, r: number, pad: number): boolean => {
-    const cx0 = Math.floor(x / 256);
-    const cy0 = Math.floor(y / 256);
-    for (let dy = -1; dy <= 1; dy++) {
-      for (let dx = -1; dx <= 1; dx++) {
-        const list = occCells.get(occKey(cx0 + dx, cy0 + dy));
-        if (!list) continue;
-        for (let i = 0; i < list.length; i++) {
-          const e = list[i];
-          const minD = r + e.r + pad;
-          if ((x - e.x) * (x - e.x) + (y - e.y) * (y - e.y) < minD * minD) return true;
-        }
-      }
-    }
-    return false;
-  };
+  const occGrid = new WildGrassOccupancyGrid(isArchipelago ? 220_000 : 12_000);
   for (let i = 0; i < target.bushes.length; i++) {
     const eb = target.bushes[i];
-    addOcc(eb.x, eb.y, eb.radius);
+    occGrid.add(eb.x, eb.y, eb.radius);
   }
 
   const mainGrassMaxRatio = mainIsl.greenRatio - 0.015;
@@ -520,10 +488,10 @@ export function populateOakBiome(target: BiomeGeneratorTarget): void {
     if (target.overlapsWaterOrMud(x, y, radius + 12)) continue;
     if (target.isPointInTallgrass(x, y, radius + 14)) continue;
     if (target.overlapsAnySolid(x, y, radius + 12)) continue;
-    if (overlapsBushOrGrass(x, y, radius, 44)) continue;
+    if (occGrid.overlaps(x, y, radius, 44)) continue;
     const rotation = Number((grassRng() * Math.PI * 2).toFixed(3));
     target.addWildGrass(nextGrassBushId++, x, y, radius, rotation, false);
-    addOcc(x, y, radius);
+    occGrid.add(x, y, radius);
     placedMainWildGrass++;
   }
 
@@ -545,10 +513,10 @@ export function populateOakBiome(target: BiomeGeneratorTarget): void {
         if (target.overlapsWaterOrMud(x, y, radius + 16)) continue;
         if (target.isPointInTallgrass(x, y, radius + 14)) continue;
         if (target.overlapsAnySolid(x, y, radius + 12)) continue;
-        if (overlapsBushOrGrass(x, y, radius, 44)) continue;
+        if (occGrid.overlaps(x, y, radius, 44)) continue;
         const rotation = Number((grassRng() * Math.PI * 2).toFixed(3));
         target.addWildGrass(nextGrassBushId++, x, y, radius, rotation, isSnowIsl);
-        addOcc(x, y, radius);
+        occGrid.add(x, y, radius);
         placedIslGrass++;
       }
     }

@@ -13,7 +13,7 @@ import { FarmingService } from './FarmingService.js';
 import { PirateBoatService } from './PirateBoatService.js';
 import { AdminTankService } from './AdminTankService.js';
 import { ProjectileService } from './ProjectileService.js';
-import { SeashellService } from './SeashellService.js';
+import { isCollectibleSeashellItem, SeashellService } from './SeashellService.js';
 import { NpcTribeService } from './npcs/NpcTribeService.js';
 import { UndergroundService } from './underground/UndergroundService.js';
 import { handleUndergroundPortalCore, type UndergroundPortalAction } from './handlers/underground/UndergroundPortalHandler.js';
@@ -142,63 +142,39 @@ export class WorldRoom {
   private readonly ctx: WorldRoomContext;
   private readonly lifecycleHooks: LifecycleHooks;
 
-  constructor(seed: number = CONFIG.WORLD_SEED, blueprintStoragePath: string | null = null) {
-    this.world = new SeededWorld(seed, CONFIG.WORLD_SIZE); this.spatialGrid = new SpatialGrid(CONFIG.WORLD_SIZE);
+  constructor(seed: number = CONFIG.WORLD_SEED, blueprintStoragePath: string | null = null, options?: { deferInitialWorldGen?: boolean }) {
+    const defer = Boolean(options?.deferInitialWorldGen);
+    this.world = new SeededWorld(seed, CONFIG.WORLD_SIZE, defer); this.spatialGrid = new SpatialGrid(CONFIG.WORLD_SIZE);
     this.tribeManager = new TribeManager(); this.survivalService = new SurvivalService();
     this.combatService = new CombatService(); this.farmingService = new FarmingService();
-    this.animalService = new AnimalService(this.world); this.totemService = new TotemService();
+    this.animalService = new AnimalService(this.world, defer); this.totemService = new TotemService();
     this.blueprintService = new BlueprintService(blueprintStoragePath); this.pirateBoatService = new PirateBoatService(); this.adminTankService = new AdminTankService();
-    this.seashellService = new SeashellService(this.world); this.projectileService = new ProjectileService();
+    this.seashellService = new SeashellService(this.world, defer); this.projectileService = new ProjectileService();
     this.npcTribeService = new NpcTribeService(); this.undergroundService = new UndergroundService(seed, CONFIG.WORLD_SIZE);
     this.blueprintService.onMarkTribeVaultDirty = () => this.onMarkWorldDirty?.();
 
     this.ctx = {
-      world: this.world,
-      spatialGrid: this.spatialGrid,
-      tribeManager: this.tribeManager,
-      survivalService: this.survivalService,
-      combatService: this.combatService,
-      farmingService: this.farmingService,
-      animalService: this.animalService,
-      totemService: this.totemService,
-      blueprintService: this.blueprintService,
-      pirateBoatService: this.pirateBoatService, adminTankService: this.adminTankService,
-      seashellService: this.seashellService,
-      projectileService: this.projectileService,
-      npcTribeService: this.npcTribeService,
-      undergroundService: this.undergroundService,
-      playersById: this.playersById,
-      playersByShortId: this.playersByShortId,
-      groundDrops: this.groundDrops,
-      placedChests: this.placedChests,
-      placedTorches: this.placedTorches,
-      placedWalls: this.placedWalls,
-      placedTotems: this.placedTotems,
-      placedStructures: this.placedStructures,
-      placedFloorTiles: this.placedFloorTiles,
-      placedBoats: this.placedBoats, placedTanks: this.placedTanks,
-      brokenTotemZones: this.brokenTotemZones,
-      pendingTreeRespawns: this.pendingTreeRespawns,
-      pendingRockRespawns: this.pendingRockRespawns,
-      pendingBushRespawns: this.pendingBushRespawns,
-      pendingMushroomRespawns: this.pendingMushroomRespawns,
-      nextDropId: () => this.dropIdSeq++,
-      nextChestId: () => this.chestIdSeq++,
-      nextTorchId: () => this.torchIdSeq++,
-      nextWallId: () => this.wallIdSeq++,
-      nextTotemId: () => this.totemIdSeq++,
-      nextStructureId: () => this.structureIdSeq++,
-      nextFloorTileId: () => this.floorTileIdSeq++,
-      nextBoatId: () => this.boatIdSeq++,
+      world: this.world, spatialGrid: this.spatialGrid, tribeManager: this.tribeManager,
+      survivalService: this.survivalService, combatService: this.combatService, farmingService: this.farmingService,
+      animalService: this.animalService, totemService: this.totemService, blueprintService: this.blueprintService,
+      pirateBoatService: this.pirateBoatService, adminTankService: this.adminTankService, seashellService: this.seashellService,
+      projectileService: this.projectileService, npcTribeService: this.npcTribeService, undergroundService: this.undergroundService,
+      playersById: this.playersById, playersByShortId: this.playersByShortId, groundDrops: this.groundDrops,
+      placedChests: this.placedChests, placedTorches: this.placedTorches, placedWalls: this.placedWalls,
+      placedTotems: this.placedTotems, placedStructures: this.placedStructures, placedFloorTiles: this.placedFloorTiles,
+      placedBoats: this.placedBoats, placedTanks: this.placedTanks, brokenTotemZones: this.brokenTotemZones,
+      pendingTreeRespawns: this.pendingTreeRespawns, pendingRockRespawns: this.pendingRockRespawns,
+      pendingBushRespawns: this.pendingBushRespawns, pendingMushroomRespawns: this.pendingMushroomRespawns,
+      nextDropId: () => this.dropIdSeq++, nextChestId: () => this.chestIdSeq++, nextTorchId: () => this.torchIdSeq++,
+      nextWallId: () => this.wallIdSeq++, nextTotemId: () => this.totemIdSeq++, nextStructureId: () => this.structureIdSeq++,
+      nextFloorTileId: () => this.floorTileIdSeq++, nextBoatId: () => this.boatIdSeq++,
       getServerTick: () => this.serverTick,
       emitRosterEvent: (payload) => this.onBroadcastRosterEvent?.(payload),
       emitPlayerEvent: (pid, payload) => this.onSendPlayerEvent?.(pid, payload),
       emitPlayersEvent: (pids, payload) => {
         if (pids.length === 0) return;
         if (this.onBroadcastProximityEvent) this.onBroadcastProximityEvent(pids, payload);
-        else if (this.onSendPlayerEvent) {
-          for (let i = 0; i < pids.length; i++) this.onSendPlayerEvent(pids[i], payload);
-        }
+        else if (this.onSendPlayerEvent) { for (let i = 0; i < pids.length; i++) this.onSendPlayerEvent(pids[i], payload); }
       },
       broadcastProximityEvent: (x, y, payload) => this.broadcastProximityEvent(x, y, payload),
       clearPlayerInventoryPersistence: (ownerId) => this.onClearPlayerInventory?.(ownerId),
@@ -229,8 +205,7 @@ export class WorldRoom {
       canTribeManageEntity: (player, ownerId, tribeId, hostOnly = false) => {
         if (tribeId) {
           if (player.tribeId !== tribeId) return false;
-          if (hostOnly) return this.tribeManager.isTribeLeader(player.id, tribeId);
-          return this.tribeManager.hasBuildPermission(player);
+          return hostOnly ? this.tribeManager.isTribeLeader(player.id, tribeId) : this.tribeManager.hasBuildPermission(player);
         }
         return ownerId === player.id;
       },
@@ -238,10 +213,7 @@ export class WorldRoom {
         const now = Date.now();
         if (now - this.lastTribeSyncBroadcastAt >= 100) {
           this.lastTribeSyncBroadcastAt = now;
-          if (this.tribeSyncTimer) {
-            clearTimeout(this.tribeSyncTimer);
-            this.tribeSyncTimer = null;
-          }
+          if (this.tribeSyncTimer) { clearTimeout(this.tribeSyncTimer); this.tribeSyncTimer = null; }
           this.onBroadcastRosterEvent?.({ type: 'TRIBE_LIST_SYNC', tribes: this.getTribeSummaries() });
         } else if (!this.tribeSyncTimer) {
           this.tribeSyncTimer = setTimeout(() => {
@@ -275,7 +247,22 @@ export class WorldRoom {
       },
       sessionResumeCache: this.sessionResumeCache
     };
+    if (!defer) this.spawnDailySeashells();
+  }
+
+  public ensureWorldInitialized(): void {
+    if (this.world.isGenerated) return;
+    this.world.ensureGenerated();
+    this.animalService.ensureSpawned();
+    this.seashellService.ensureBeachSlotsBuilt();
     this.spawnDailySeashells();
+  }
+
+  public hasNonSeashellGroundDrops(): boolean {
+    for (const d of this.groundDrops.values()) {
+      if (d.droppedByPlayer || !isCollectibleSeashellItem(d.itemId)) return true;
+    }
+    return false;
   }
   public spawnDailyNpcTribes(chanceOverride?: number) { return this.npcTribeService.rollDailyNpcTribeSpawns(this.ctx, this.dayNumber, Date.now(), chanceOverride); }
 
@@ -395,7 +382,10 @@ export class WorldRoom {
     return { dayNumber: this.dayNumber, tickInDay, phase, moonPhaseIndex: (this.dayNumber - 1) % 8 };
   }
 
-  public resetWorldToDayOne(explicitSeed?: number): void {
+  public resetWorldToDayOne(
+    explicitSeed?: number,
+    options?: { skipMarkDirty?: boolean; skipSeashells?: boolean }
+  ): void {
     // On idle empty-server reset (no explicit seed), auto-return parked Pirate Boats to
     // their Tribe/Owner Blueprint vault so ships are never silently deleted while offline.
     if (typeof explicitSeed !== 'number' && this.placedBoats.size > 0) {
@@ -408,19 +398,29 @@ export class WorldRoom {
         }
       }
     }
-    this.dayNumber = 1; this.tickAccumulator = 0;
+    this.dayNumber = 1; this.tickAccumulator = 0; this.emptySince = null;
     this.groundDrops.clear(); this.placedChests.clear(); this.placedTorches.clear();
     this.placedWalls.clear(); this.placedTotems.clear(); this.placedStructures.clear();
-    this.placedFloorTiles.clear(); this.farmingService.clear(); this.placedBoats.clear();
+    this.placedFloorTiles.clear(); this.farmingService.clear(); this.placedBoats.clear(); this.placedTanks.clear();
     this.brokenTotemZones.clear(); this.pendingTreeRespawns.clear(); this.pendingRockRespawns.clear();
     this.pendingBushRespawns.clear(); this.pendingMushroomRespawns.clear(); this.offlineSoloOwners.clear();
     if (typeof explicitSeed === 'number') this.tribeManager.clear();
     this.sessionResumeCache.clear();
     const nextSeed = typeof explicitSeed === 'number' ? explicitSeed : this.world.seed;
-    this.world.regenerateWithSeed(nextSeed); this.animalService.regenerate();
-    this.seashellService.rebuildBeachSlots(); this.projectileService.clear();
-    this.npcTribeService.clear(); this.undergroundService.resetToDayOne(nextSeed);
-    this.spawnDailySeashells(); this.onMarkWorldDirty?.();
+    const mustRegenerate = !this.world.isGenerated || nextSeed !== this.world.seed;
+    if (mustRegenerate) {
+      this.world.regenerateWithSeed(nextSeed);
+      this.animalService.regenerate();
+      this.seashellService.rebuildBeachSlots();
+    } else {
+      this.world.resetToFreshSameSeed();
+      this.animalService.resetInPlace();
+      this.seashellService.ensureBeachSlotsBuilt();
+      this.seashellService.resetDayMarker();
+    }
+    this.projectileService.clear(); this.npcTribeService.clear(); this.undergroundService.resetToDayOne(nextSeed);
+    if (!options?.skipSeashells) this.spawnDailySeashells();
+    if (!options?.skipMarkDirty) this.onMarkWorldDirty?.();
   }
 
   public getLeaderboardEntries(): LeaderboardEntry[] { return buildLeaderboardEntries(this.ctx); }
@@ -448,6 +448,7 @@ export class WorldRoom {
     restoredInventory?: { hasBackpack: boolean; unlockedSlots: number; inventory: Array<InventorySlotItem | null>; hasQuiver?: boolean; quiverSlots?: [InventorySlotItem | null, InventorySlotItem | null]; equippedMaskId?: string | null } | null,
     restoredPlayerState?: SavedPlayerWorldState | null
   ) {
+    this.ensureWorldInitialized();
     return joinPlayerCore(this.ctx, this.lifecycleHooks, profile, preferredColorIndex, restoredInventory, restoredPlayerState);
   }
 
@@ -598,6 +599,7 @@ export class WorldRoom {
   }
 
   public stepSimulation(fixedDtSeconds?: number): void {
+    if (!this.world.isGenerated) return;
     const stepStartedAt = performance.now();
     const now = Date.now();
     const dt = typeof fixedDtSeconds === 'number'
@@ -618,17 +620,20 @@ export class WorldRoom {
           if (now < z.expiresAt) { hasActiveDormantOrCollapse = true; break; }
         }
       }
+      const hasDirtyWorldState =
+        this.dayNumber > 1 || this.tickAccumulator > 0 || this.placedTotems.size > 0 ||
+        this.brokenTotemZones.size > 0 || this.placedWalls.size > 0 || this.placedStructures.size > 0 ||
+        this.placedChests.size > 0 || this.placedTorches.size > 0 || this.placedBoats.size > 0 ||
+        this.placedTanks.size > 0 || this.farmingService.tiles.size > 0 || this.placedFloorTiles.size > 0 ||
+        this.hasNonSeashellGroundDrops();
       if (
         this.emptySince !== null && now - this.emptySince >= CONFIG.EMPTY_RESET_GRACE_MS &&
         !hasActiveDormantOrCollapse &&
         !this.tribeManager.hasGraceProtectedOfflineTribes(now, CONFIG.DORMANT_TOTEM_DURATION_MS) &&
-        this.offlineSoloOwners.size === 0 &&
-        (this.dayNumber > 1 || this.tickAccumulator > 0 || this.placedTotems.size > 0 ||
-          this.brokenTotemZones.size > 0 || this.placedWalls.size > 0 ||
-          this.placedStructures.size > 0 || this.placedChests.size > 0 ||
-          this.placedTorches.size > 0 || this.groundDrops.size > 0 || this.farmingService.tiles.size > 0 || this.placedFloorTiles.size > 0)
+        this.offlineSoloOwners.size === 0
       ) {
-        this.resetWorldToDayOne();
+        if (hasDirtyWorldState) this.resetWorldToDayOne();
+        else this.emptySince = null;
       }
       return;
     }

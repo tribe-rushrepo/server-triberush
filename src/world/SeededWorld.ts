@@ -13,6 +13,7 @@ import { TallgrassSpatialIndex } from './terrain/tallgrassFieldGen.js';
 import { WaterHazardSpatialIndex } from './terrain/waterHazardIndex.js';
 import { getMainlandRiverSpeedMult, isPointInMainlandRiver } from './terrain/mainlandRiver.js';
 import { carveMainlandRiverCorridor } from './terrain/mainlandRiverCarve.js';
+import { resetSeededWorldSameSeedInPlace } from './terrain/worldNodeResetHelper.js';
 import { carveUndergroundPortalClearingsAndColliders, isPointInUndergroundPortalClearing } from './underground/portalClearingsAndColliders.js';
 import { buildBoxHutWallColliders } from './handlers/building/BoxHutInteriorHelper.js';
 import {
@@ -93,10 +94,14 @@ export class SeededWorld {
   public readonly relocatedTreeIds: Set<number> = new Set();
   public readonly relocatedRockIds: Set<number> = new Set();
   public readonly relocatedBushIds: Set<number> = new Set();
+  private readonly originalTreePosById: Map<number, { x: number; y: number }> = new Map();
+  private readonly originalRockPosById: Map<number, { x: number; y: number }> = new Map();
+  private readonly originalBushPosById: Map<number, { x: number; y: number }> = new Map();
   private gridCols: number;
   private isGeneratingBiome = false;
+  public isGenerated = false;
 
-  constructor(seed: number = CONFIG.WORLD_SEED, size: number = CONFIG.WORLD_SIZE) {
+  constructor(seed: number = CONFIG.WORLD_SEED, size: number = CONFIG.WORLD_SIZE, deferGeneration = false) {
     this.seed = seed;
     this.size = size;
     this.gridCols = Math.ceil(size / COLLISION_CELL_SIZE);
@@ -108,7 +113,25 @@ export class SeededWorld {
     this.tallgrassIndex = new TallgrassSpatialIndex(size);
     this.waterHazardIndex = new WaterHazardSpatialIndex(size);
     this.wildGrass = new CompactWildGrassStore(size, COLLISION_CELL_SIZE);
-    this.generateOakBiome();
+    if (!deferGeneration) this.generateOakBiome();
+  }
+
+  public ensureGenerated(): void {
+    if (!this.isGenerated) this.generateOakBiome();
+  }
+
+  public resetToFreshSameSeed(): void {
+    if (!this.isGenerated) { this.generateOakBiome(); return; }
+    resetSeededWorldSameSeedInPlace({
+      treesById: this.treesById, rocksById: this.rocksById, bushesById: this.bushesById, mushroomsById: this.mushroomsById,
+      alteredTreeIds: this.alteredTreeIds, alteredRockIds: this.alteredRockIds, alteredBushIds: this.alteredBushIds, alteredMushroomIds: this.alteredMushroomIds,
+      relocatedTreeIds: this.relocatedTreeIds, relocatedRockIds: this.relocatedRockIds, relocatedBushIds: this.relocatedBushIds,
+      originalTreePosById: this.originalTreePosById, originalRockPosById: this.originalRockPosById, originalBushPosById: this.originalBushPosById,
+      colliderIndex: this.colliderIndex, boxColliderBuckets: this.boxColliderBuckets, walkablePierZones: this.walkablePierZones,
+      treeIndex: this.treeIndex, rockIndex: this.rockIndex, bushIndex: this.bushIndex, wildGrass: this.wildGrass,
+      addSolidCollider: (col) => this.addSolidCollider(col),
+      removeSolidCollider: (k, id, x, y, r) => this.removeSolidCollider(k, id, x, y, r)
+    });
   }
 
   public regenerateWithSeed(newSeed: number): void {
@@ -124,6 +147,7 @@ export class SeededWorld {
     this.indexedLakesCount = 0; this.indexedPondsCount = 0; this.indexedMudsCount = 0;
     this.alteredTreeIds.clear(); this.alteredRockIds.clear(); this.alteredBushIds.clear(); this.alteredMushroomIds.clear();
     this.relocatedTreeIds.clear(); this.relocatedRockIds.clear(); this.relocatedBushIds.clear();
+    this.originalTreePosById.clear(); this.originalRockPosById.clear(); this.originalBushPosById.clear();
     this.generateOakBiome();
   }
 
@@ -155,21 +179,23 @@ export class SeededWorld {
       overlapsWaterOrMud: (x, y, pad) => this.overlapsWaterOrMud(x, y, pad),
       overlapsAnySolid: (x, y, gap) => this.overlapsAnySolid(x, y, gap)
     });
-    carveMainlandRiverCorridor({
+    const riverPruned = carveMainlandRiverCorridor({
       size: this.size, lakes: this.lakes, ponds: this.ponds, mudPatches: this.mudPatches, fallenLogs: this.fallenLogs,
       trees: this.trees, rocks: this.rocks, bushes: this.bushes, flowers: this.flowers, mushrooms: this.mushrooms,
       tallgrassFields: this.tallgrassFields, lakesById: this.lakesById, pondsById: this.pondsById,
       treesById: this.treesById, rocksById: this.rocksById, bushesById: this.bushesById, mushroomsById: this.mushroomsById,
       speedZoneBuckets: this.speedZoneBuckets, removeSolidCollider: (k, id, x, y, r) => this.removeSolidCollider(k, id, x, y, r),
       rebuildNodeSpatialIndexes: () => this.rebuildNodeSpatialIndexes()
-    });
-    carveUndergroundPortalClearingsAndColliders({
+    }, true);
+    const portalPruned = carveUndergroundPortalClearingsAndColliders({
       seed: this.seed, size: this.size, trees: this.trees, rocks: this.rocks, bushes: this.bushes, flowers: this.flowers,
       mushrooms: this.mushrooms, fallenLogs: this.fallenLogs, treesById: this.treesById, rocksById: this.rocksById,
       bushesById: this.bushesById, mushroomsById: this.mushroomsById, addBoxCollider: (b) => this.addBoxCollider(b),
       removeSolidCollider: (k, id, x, y, r) => this.removeSolidCollider(k, id, x, y, r), rebuildNodeSpatialIndexes: () => this.rebuildNodeSpatialIndexes()
-    });
+    }, true);
+    if (riverPruned || portalPruned) this.rebuildNodeSpatialIndexes();
     this.isGeneratingBiome = false;
+    this.isGenerated = true;
   }
 
   private rebuildNodeSpatialIndexes(): void {
@@ -219,23 +245,17 @@ export class SeededWorld {
     return null;
   }
 
-  public relocateTree(
-    tree: WorldTreeNode,
-    isBlockedByTerritory: (x: number, y: number) => boolean
-  ): boolean {
+  public relocateTree(tree: WorldTreeNode, isBlockedByTerritory: (x: number, y: number) => boolean): boolean {
     const nextPos = this.findRandomResourceSpawn(tree.trunkRadius + 14, isBlockedByTerritory, tree.kind >= 5);
     if (!nextPos) return false;
-    tree.x = nextPos.x;
-    tree.y = nextPos.y;
+    if (!this.originalTreePosById.has(tree.id)) this.originalTreePosById.set(tree.id, { x: tree.x, y: tree.y });
+    tree.x = nextPos.x; tree.y = nextPos.y;
     this.treeIndex.relocate(tree);
     this.relocatedTreeIds.add(tree.id);
     return true;
   }
 
-  public relocateRock(
-    rock: WorldRockNode,
-    isBlockedByTerritory: (x: number, y: number) => boolean
-  ): boolean {
+  public relocateRock(rock: WorldRockNode, isBlockedByTerritory: (x: number, y: number) => boolean): boolean {
     const isBlocked = (cx: number, cy: number): boolean => {
       if (isBlockedByTerritory(cx, cy)) return true;
       const trees = this.queryNearbyTrees(cx, cy);
@@ -249,43 +269,29 @@ export class SeededWorld {
     };
     const nextPos = this.findRandomResourceSpawn(rock.radius + 14, isBlocked, rock.kind >= 4);
     if (!nextPos) return false;
-    rock.x = nextPos.x;
-    rock.y = nextPos.y;
+    if (!this.originalRockPosById.has(rock.id)) this.originalRockPosById.set(rock.id, { x: rock.x, y: rock.y });
+    rock.x = nextPos.x; rock.y = nextPos.y;
     this.rockIndex.relocate(rock);
     this.relocatedRockIds.add(rock.id);
     return true;
   }
 
-  public relocateBush(
-    bush: WorldBushNode,
-    isBlockedByTerritory: (x: number, y: number) => boolean
-  ): boolean {
+  public relocateBush(bush: WorldBushNode, isBlockedByTerritory: (x: number, y: number) => boolean): boolean {
     const onOuter = this.size >= 50000 && classifyArchipelagoPoint(bush.x, bush.y, this.size).island?.isMain === false;
     const nextPos = this.findRandomResourceSpawn(bush.radius + 10, isBlockedByTerritory, onOuter);
     if (!nextPos) return false;
-    bush.x = nextPos.x;
-    bush.y = nextPos.y;
+    if (!this.originalBushPosById.has(bush.id)) this.originalBushPosById.set(bush.id, { x: bush.x, y: bush.y });
+    bush.x = nextPos.x; bush.y = nextPos.y;
     if (bush.kind === 12) this.wildGrass.relocate(bush);
     else this.bushIndex.relocate(bush);
     this.relocatedBushIds.add(bush.id);
     return true;
   }
 
-  public getBushById(id: number): WorldBushNode | undefined {
-    return this.bushesById.get(id) ?? this.wildGrass.getById(id);
-  }
-
-  public collectWildGrassInRect(cx: number, cy: number, halfPx: number): WorldBushNode[] {
-    return this.wildGrass.collectInRect(cx, cy, halfPx, this.alteredBushIds, this.relocatedBushIds);
-  }
-
-  public queryNearbyTrees(x: number, y: number): ReadonlyArray<WorldTreeNode> {
-    return this.treeIndex.query3x3(x, y);
-  }
-
-  public queryNearbyRocks(x: number, y: number): ReadonlyArray<WorldRockNode> {
-    return this.rockIndex.query3x3(x, y);
-  }
+  public getBushById(id: number): WorldBushNode | undefined { return this.bushesById.get(id) ?? this.wildGrass.getById(id); }
+  public collectWildGrassInRect(cx: number, cy: number, halfPx: number): WorldBushNode[] { return this.wildGrass.collectInRect(cx, cy, halfPx, this.alteredBushIds, this.relocatedBushIds); }
+  public queryNearbyTrees(x: number, y: number): ReadonlyArray<WorldTreeNode> { return this.treeIndex.query3x3(x, y); }
+  public queryNearbyRocks(x: number, y: number): ReadonlyArray<WorldRockNode> { return this.rockIndex.query3x3(x, y); }
 
   public queryNearbyBushes(x: number, y: number): ReadonlyArray<WorldBushNode> {
     const regular = this.bushIndex.query3x3(x, y);
@@ -296,28 +302,10 @@ export class SeededWorld {
     return out;
   }
 
-  public queryNearbyMushrooms(x: number, y: number): ReadonlyArray<WorldMushroomNode> {
-    return this.mushroomIndex.query3x3(x, y);
-  }
-
-  public addSolidCollider(col: SolidCollider): void {
-    this.colliderIndex.add(col);
-  }
-
-  public removeSolidCollider(
-    kind: 'tree' | 'rock' | 'chest' | 'log' | 'totem' | 'structure',
-    id: number,
-    x: number,
-    y: number,
-    radius: number
-  ): void {
-    this.colliderIndex.remove(kind, id, x, y, radius);
-  }
-
-  public clearBoxColliders(): void {
-    this.boxColliderBuckets.clear();
-    this.walkablePierZones.clear();
-  }
+  public queryNearbyMushrooms(x: number, y: number): ReadonlyArray<WorldMushroomNode> { return this.mushroomIndex.query3x3(x, y); }
+  public addSolidCollider(col: SolidCollider): void { this.colliderIndex.add(col); }
+  public removeSolidCollider(kind: 'tree' | 'rock' | 'chest' | 'log' | 'totem' | 'structure', id: number, x: number, y: number, radius: number): void { this.colliderIndex.remove(kind, id, x, y, radius); }
+  public clearBoxColliders(): void { this.boxColliderBuckets.clear(); this.walkablePierZones.clear(); }
 
   public registerDockHutColliders(structureId: number, x: number, y: number, rotationQuarter = 0): void {
     this.removeDockHutColliders(structureId, x, y);

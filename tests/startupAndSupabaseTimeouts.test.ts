@@ -192,4 +192,94 @@ describe('Startup Hydration Single-Flight Lock & Supabase Request Timeouts', () 
     assert.equal(upsertCalls, 2);
     assert.equal(svc.getHealthStatus().worldError, null);
   });
+
+  it('rejects with AbortError name and enforces hard Promise.race deadline even if underlying fetch ignores AbortSignal', async () => {
+    const stubbornFetch: typeof fetch = () => new Promise<Response>(() => {});
+    const timed = createTimedSupabaseFetch(50, stubbornFetch);
+    const started = Date.now();
+    let caught: unknown = null;
+    try {
+      await timed('https://example.supabase.co/rest/v1/triberush_world_state');
+    } catch (err) {
+      caught = err;
+    }
+    const elapsed = Date.now() - started;
+    assert.ok(caught instanceof Error, 'Expected Error rejection');
+    assert.equal((caught as Error).name, 'AbortError', 'Timeout error must have name=AbortError so postgrest-js skips GET retries');
+    assert.match((caught as Error).message, /timed out/i);
+    assert.ok(elapsed >= 45 && elapsed < 1200, `Expected hard deadline abort near 300ms, got ${elapsed}ms`);
+  });
+
+  it('breaks the empty-server idle reset loop (resets once, ignores wild seashells, restores relocated/altered nodes in-place)', async () => {
+    const room = new WorldRoom(20265010, null, { deferInitialWorldGen: true });
+    assert.equal(room.world.isGenerated, false);
+
+    // Hydrate directly into DB seed (single generation pass, clean Day 1 world -> emptySince stays null)
+    const fakeSupabase = {
+      from: () => ({
+        select: () => ({
+          eq: () => ({
+            maybeSingle: async () => ({
+              data: {
+                region_id: 'asia',
+                world_seed: 20265099,
+                day_number: 1,
+                tick_accumulator: 0,
+                state_json: {
+                  __v: 1,
+                  savedAt: Date.now(),
+                  counters: {},
+                  tribesState: { nextTribeNum: 1, tribes: [] },
+                  offlineSoloOwners: [],
+                  totems: [],
+                  walls: [],
+                  structures: [],
+                  chests: [],
+                  torches: [],
+                  drops: []
+                }
+              },
+              error: null
+            })
+          })
+        })
+      })
+    };
+    const svc = new WorldPersistenceService(fakeSupabase as any);
+    assert.equal(await svc.hydrateWorldRoom(room, 'asia', 1, 0), true);
+    assert.equal(room.world.isGenerated, true);
+    assert.equal(room.world.seed, 20265099);
+    assert.equal(room.getPersistenceMeta().emptySince, null, 'Clean Day 1 hydrated world must not schedule an idle reset');
+    assert.ok(room.groundDrops.size > 0, 'Fresh Day 1 world should still have beach seashells');
+    assert.equal(room.hasNonSeashellGroundDrops(), false, 'Wild beach seashells must not count as dirty player drops');
+
+    // Mutate a tree (damage + relocate) and advance day, then simulate expired idle window
+    const tree = room.world.trees[0];
+    const origX = tree.x;
+    const origY = tree.y;
+    tree.hp = 10;
+    room.world.alteredTreeIds.add(tree.id);
+    room.world.relocateTree(tree, () => false);
+    assert.ok(tree.x !== origX || tree.y !== origY);
+
+    const meta = room.getPersistenceMeta();
+    room.setPersistenceMeta({ ...meta, dayNumber: 4, tickAccumulator: 500, emptySince: Date.now() - 999_999 });
+
+    let resetCount = 0;
+    const origReset = room.resetWorldToDayOne.bind(room);
+    room.resetWorldToDayOne = (...args) => {
+      resetCount += 1;
+      return origReset(...args);
+    };
+
+    for (let i = 0; i < 15; i++) {
+      room.stepSimulation(0.05);
+    }
+    assert.equal(resetCount, 1, 'Empty server must reset at most ONCE and never enter an infinite reset loop');
+    assert.equal(room.getPersistenceMeta().emptySince, null, 'emptySince must be cleared after reset');
+    assert.equal(room.getDayCycleSnapshot().dayNumber, 1);
+    assert.equal(tree.x, origX, 'Same-seed in-place reset must restore relocated tree X');
+    assert.equal(tree.y, origY, 'Same-seed in-place reset must restore relocated tree Y');
+    assert.equal(tree.hp, tree.maxHp, 'Same-seed in-place reset must restore tree HP');
+  });
 });

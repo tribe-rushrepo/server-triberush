@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { CONFIG } from '../config/index.js';
-import { createTimedSupabaseClient } from './supabaseClientFactory.js';
+import { createTimedSupabaseClient, getRuntimePerfSnapshot } from './supabaseClientFactory.js';
 
 export const WORLD_UPSERT_TIMEOUT_MS = 20_000;
 export const DEFAULT_DIRTY_DEBOUNCE_MS = 12_000;
@@ -43,6 +43,8 @@ export interface WorldUpsertExecutionResult {
   ok: boolean;
   elapsedMs: number;
   rawKB: number;
+  rssMB: number;
+  lagMs: number;
   errorText?: string;
   tableMissing?: boolean;
 }
@@ -66,22 +68,26 @@ export async function executeWorldStateUpsert(
       { onConflict: 'region_id' }
     );
     const elapsedMs = Date.now() - startedAt;
+    const perf = getRuntimePerfSnapshot();
     if (error) {
       const rawKB = measureJsonSizeKB(row.state_json);
       const tableMissing = error.code === '42P01' || error.code === 'PGRST205';
       const detail = `${error.code || 'ERR'}: ${error.message}`;
-      return { ok: false, elapsedMs, rawKB, errorText: detail, tableMissing };
+      return { ok: false, elapsedMs, rawKB, rssMB: perf.rssMB, lagMs: perf.eventLoopLagMs, errorText: detail, tableMissing };
     }
     const rawKB = elapsedMs >= SLOW_WRITE_WARN_MS ? measureJsonSizeKB(row.state_json) : -1;
-    return { ok: true, elapsedMs, rawKB };
+    return { ok: true, elapsedMs, rawKB, rssMB: perf.rssMB, lagMs: perf.eventLoopLagMs };
   } catch (err) {
     const elapsedMs = Date.now() - startedAt;
     const rawKB = measureJsonSizeKB(row.state_json);
+    const perf = getRuntimePerfSnapshot();
     const msg = err instanceof Error ? err.message : String(err);
     return {
       ok: false,
       elapsedMs,
       rawKB,
+      rssMB: perf.rssMB,
+      lagMs: perf.eventLoopLagMs,
       errorText: `${msg}${formatSupabaseErrorCause(err)}`
     };
   }

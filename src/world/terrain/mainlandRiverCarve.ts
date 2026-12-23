@@ -49,9 +49,12 @@ function pruneSpeedZonesAt(buckets: Map<number, SpeedZone[]>, x: number, y: numb
  * Removes only natural terrain features overlapping the Mainland River so zero existing
  * lakes, mud patches, trees, rocks, or standing player bases outside the river ever shift.
  */
-export function carveMainlandRiverCorridor(target: BackendRiverCarveTarget): void {
+export function carveMainlandRiverCorridor(
+  target: BackendRiverCarveTarget,
+  deferSpatialRebuild = false
+): boolean {
   const sz = target.size;
-  if (sz < 50000) return;
+  if (sz < 50000) return false;
 
   const filterInPlace = <T>(arr: T[], keep: (item: T) => boolean): boolean => {
     let w = 0;
@@ -118,7 +121,9 @@ export function carveMainlandRiverCorridor(target: BackendRiverCarveTarget): voi
     return true;
   });
 
-  if (prunedTrees || prunedRocks || prunedBushes || prunedMushrooms || prunedTallgrass) {
+  const changed = prunedTrees || prunedRocks || prunedBushes || prunedMushrooms || prunedTallgrass;
+  if (changed && !deferSpatialRebuild) {
     target.rebuildNodeSpatialIndexes();
   }
+  return changed;
 }

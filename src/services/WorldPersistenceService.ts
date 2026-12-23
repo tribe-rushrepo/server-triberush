@@ -140,9 +140,9 @@ export function hydrateWorldRoomFromRow(
 ): void {
   const seed = Number(row.world_seed);
   const validSeed = Number.isFinite(seed) && seed > 0 ? Math.floor(seed) : room.world.seed;
-  room.resetWorldToDayOne(validSeed);
-
   const state = (row.state_json || {}) as Partial<PersistedWorldStateJson>;
+  const hasPersistedDrops = Array.isArray(state.drops) && state.drops.length > 0;
+  room.resetWorldToDayOne(validSeed, { skipMarkDirty: true, skipSeashells: hasPersistedDrops });
   const shiftPt = (px: number, py: number) =>
     migrateLegacyArchipelagoPoint(state.worldSize, room.world.size, px, py);
   room.tribeManager.importPersistedState(
@@ -431,10 +431,25 @@ export function hydrateWorldRoomFromRow(
   }
 
   const c = state.counters;
+  const hydratedDay = Math.max(1, Math.floor(Number(row.day_number) || 1));
+  const hydratedTickAcc = Math.max(0, Number(row.tick_accumulator) || 0);
+  const hasResettableState =
+    hydratedDay > 1 ||
+    hydratedTickAcc > 0 ||
+    room.placedTotems.size > 0 ||
+    room.brokenTotemZones.size > 0 ||
+    room.placedWalls.size > 0 ||
+    room.placedStructures.size > 0 ||
+    room.placedChests.size > 0 ||
+    room.placedTorches.size > 0 ||
+    room.placedBoats.size > 0 ||
+    room.farmingService.tiles.size > 0 ||
+    room.placedFloorTiles.size > 0 ||
+    room.hasNonSeashellGroundDrops();
   room.setPersistenceMeta({
-    dayNumber: Math.max(1, Math.floor(Number(row.day_number) || 1)),
-    tickAccumulator: Math.max(0, Number(row.tick_accumulator) || 0),
-    emptySince: room.getPlayerCount() === 0 ? bootNow : null,
+    dayNumber: hydratedDay,
+    tickAccumulator: hydratedTickAcc,
+    emptySince: room.getPlayerCount() === 0 && hasResettableState ? bootNow : null,
     offlineSoloOwners: soloMap,
     counters: {
       dropIdSeq: Math.max(maxDropId + 1, Math.floor(Number(c?.dropIdSeq) || 1)),
@@ -523,6 +538,7 @@ export class WorldPersistenceService {
 
   private enqueueSave(room: WorldRoom, regionId: string, refreshGrace: boolean, force: boolean): Promise<void> {
     if (this.debounceTimer) { clearTimeout(this.debounceTimer); this.debounceTimer = null; }
+    if (!room.world.isGenerated) return Promise.resolve();
     const now = Date.now();
     if (!force && now < this.nextRetryAllowedAt) return Promise.resolve();
     if (refreshGrace) room.refreshOfflineGraceForShutdown(now);
@@ -580,9 +596,9 @@ export class WorldPersistenceService {
           this.lastSavedAt = Date.now();
           this.nextIdleCheckpointAt = this.lastSavedAt + IDLE_CHECKPOINT_MS;
           if (recovered > 0) {
-            console.log(`[TRIBERUSH-WORLD] upsert recovered region=${next.regionId} elapsedMs=${res.elapsedMs} after=${recovered}_failures`);
+            console.log(`[TRIBERUSH-WORLD] upsert recovered region=${next.regionId} elapsedMs=${res.elapsedMs} rssMB=${res.rssMB} after=${recovered}_failures`);
           } else if (res.elapsedMs >= SLOW_WRITE_WARN_MS) {
-            console.warn(`[TRIBERUSH-WORLD] slow upsert region=${next.regionId} elapsedMs=${res.elapsedMs} rawKB=${res.rawKB}`);
+            console.warn(`[TRIBERUSH-WORLD] slow upsert region=${next.regionId} elapsedMs=${res.elapsedMs} rawKB=${res.rawKB} rssMB=${res.rssMB} lagMs=${res.lagMs}`);
           }
         } else {
           this.dirtySinceLastSave = true;
@@ -595,7 +611,7 @@ export class WorldPersistenceService {
             console.error('[TRIBERUSH-WORLD] Table triberush_world_state missing — run supabase/01_triberush_profiles.sql!');
           } else if (!this.tableMissingLogged) {
             console.error(
-              `[TRIBERUSH-WORLD] upsert failed region=${next.regionId} elapsedMs=${res.elapsedMs} rawKB=${res.rawKB} failures=${this.consecutiveFailures} nextRetrySec=${Math.round(backoffMs / 1000)} ${res.errorText}`
+              `[TRIBERUSH-WORLD] upsert failed region=${next.regionId} elapsedMs=${res.elapsedMs} rawKB=${res.rawKB} rssMB=${res.rssMB} lagMs=${res.lagMs} failures=${this.consecutiveFailures} nextRetrySec=${Math.round(backoffMs / 1000)} ${res.errorText}`
             );
           }
         }
@@ -644,6 +660,7 @@ export class WorldPersistenceService {
               );
               return true;
             }
+            room.ensureWorldInitialized();
             await this.saveWorldRoomNow(room, regionId, false);
             console.log(`[TRIBERUSH-WORLD] Initialized new world state row for region=${regionId} seed=${room.world.seed}`);
             return true;

@@ -44,7 +44,9 @@ export class WebSocketManager {
 
   constructor() {
     const blueprintFile = path.resolve(process.cwd(), 'data', 'saved_blueprints.json');
-    this.worldRoom = new WorldRoom(CONFIG.WORLD_SEED, blueprintFile);
+    this.worldRoom = new WorldRoom(CONFIG.WORLD_SEED, blueprintFile, {
+      deferInitialWorldGen: worldPersistenceService.isSupabaseConfigured()
+    });
     this.worldRoom.blueprintService.onPersistOwnerState = (
       ownerId,
       slot,
