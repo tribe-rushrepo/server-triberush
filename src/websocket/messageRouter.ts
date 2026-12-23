@@ -23,6 +23,13 @@ import {
   handleBarrettFireAsync,
   handleBarrettReloadAsync
 } from '../world/handlers/admin/AdminBarrettHandler.js';
+import {
+  handlePlaceAdminTankAsync,
+  handleTankFireAsync,
+  handleTankInputCore,
+  handleTankInteractAsync
+} from '../world/handlers/admin/AdminTankHandler.js';
+import { TANK_GRANT_KEY, TANK_ITEM_ID } from '../models/tankTypes.js';
 import { handleGrabStruggleCore } from '../world/handlers/combat/WildlifeStatusHandler.js';
 import { packetRateGuard } from './packetRateGuard.js';
 import type { ClientMessage } from './schemas.js';
@@ -100,21 +107,24 @@ export async function dispatchClientMessage(
         return;
       }
       if (profile.isAdmin) {
-        const [limitlessGrant, kitsuneGrant, barrettGrant, deerFriendGrant] = await Promise.all([
+        const [limitlessGrant, kitsuneGrant, barrettGrant, deerFriendGrant, tankGrant] = await Promise.all([
           tribeRushAuthService.verifyAdminGrantAsync(playerId, LIMITLESS_GRANT_KEY, { forceFresh: true }),
           tribeRushAuthService.verifyAdminGrantAsync(playerId, KITSUNE_MASK_GRANT_KEY, { forceFresh: true }),
           tribeRushAuthService.verifyAdminGrantAsync(playerId, BARRETT_M82_GRANT_KEY, { forceFresh: true }),
-          tribeRushAuthService.verifyAdminGrantAsync(playerId, 'deer_friend_hart', { forceFresh: true })
+          tribeRushAuthService.verifyAdminGrantAsync(playerId, 'deer_friend_hart', { forceFresh: true }),
+          tribeRushAuthService.verifyAdminGrantAsync(playerId, TANK_GRANT_KEY, { forceFresh: true })
         ]);
         profile.hasLimitless = limitlessGrant.allowed;
         profile.hasAdminKitsuneMask = kitsuneGrant.allowed;
         profile.hasAdminBarrettM82 = barrettGrant.allowed;
         profile.hasDeerFriendGrant = deerFriendGrant.allowed;
+        profile.hasAdminTank = tankGrant.allowed;
       } else {
         profile.hasLimitless = false;
         profile.hasAdminKitsuneMask = false;
         profile.hasAdminBarrettM82 = false;
         profile.hasDeerFriendGrant = false;
+        profile.hasAdminTank = false;
       }
       const alreadyInWorld = Boolean(worldRoom.getPlayer(playerId));
       if (
@@ -359,18 +369,11 @@ export async function dispatchClientMessage(
       return;
     }
     case 'BLUEPRINT_PLACE_BUILD': {
-      sendNoticeIfError(
-        ctx,
-        worldRoom.handleBlueprintPlaceBuild(
-          playerId,
-          msg.itemId,
-          msg.targetX,
-          msg.targetY,
-          msg.orientation,
-          msg.rotationQuarter as 0 | 1 | 2 | 3 | undefined,
-          msg.placementMode
-        )
-      );
+      if (msg.itemId === TANK_ITEM_ID) {
+        sendNoticeIfError(ctx, await handlePlaceAdminTankAsync({ ctx: worldRoom.getRoomContext(), playerId, targetX: msg.targetX, targetY: msg.targetY, placementMode: msg.placementMode, authService: tribeRushAuthService }));
+        return;
+      }
+      sendNoticeIfError(ctx, worldRoom.handleBlueprintPlaceBuild(playerId, msg.itemId, msg.targetX, msg.targetY, msg.orientation, msg.rotationQuarter as 0 | 1 | 2 | 3 | undefined, msg.placementMode));
       return;
     }
     case 'INTERACT_BOAT': {
@@ -620,8 +623,20 @@ export async function dispatchClientMessage(
       return;
     }
     case 'UNDERGROUND_PORTAL': {
-      const uRes = worldRoom.handleUndergroundPortal(playerId, msg.action, msg.portalId);
-      sendNoticeIfError(ctx, uRes);
+      sendNoticeIfError(ctx, worldRoom.handleUndergroundPortal(playerId, msg.action, msg.portalId));
+      return;
+    }
+    case 'TANK_INTERACT': {
+      sendNoticeIfError(ctx, await handleTankInteractAsync({ ctx: worldRoom.getRoomContext(), playerId, tankId: msg.tankId, action: msg.action, authService: tribeRushAuthService }));
+      return;
+    }
+    case 'TANK_INPUT': {
+      handleTankInputCore(worldRoom.getRoomContext(), playerId, msg);
+      return;
+    }
+    case 'TANK_FIRE': {
+      const tfRes = await handleTankFireAsync({ ctx: worldRoom.getRoomContext(), playerId, action: msg.action, aimAngle: msg.aimAngle, targetDist: msg.targetDist, authService: tribeRushAuthService });
+      if (!tfRes.ok && tfRes.error && tfRes.error !== 'Main 120mm cannon is still reloading.') sendNoticeIfError(ctx, tfRes);
       return;
     }
   }

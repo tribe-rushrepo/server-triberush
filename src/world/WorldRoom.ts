@@ -2,7 +2,7 @@ import { CONFIG } from '../config/index.js';
 import type {
   ActiveWorldPlayer, BlueprintPlacementMode, BlueprintTargetKind, BrokenTotemCollapseZone, DayCycleSnapshot, DayPhaseName, InventorySlotItem,
   ItemId, LeaderboardEntry, PlayerProfileData, RotationQuarter, TribeRole, TribeSummary, WallOrientation,
-  WorldBushNode, WorldFloorTile, WorldGroundDrop, WorldMushroomNode, WorldPirateBoat, WorldPlacedChest, WorldPlacedStructure, WorldPlacedTorch,
+  WorldBushNode, WorldFloorTile, WorldGroundDrop, WorldMushroomNode, WorldPirateBoat, WorldPlacedTank, WorldPlacedChest, WorldPlacedStructure, WorldPlacedTorch,
   WorldPlacedTotem, WorldPlacedWall, WorldRockNode, WorldTreeNode
 } from '../models/types.js';
 import type { CompactInventorySave, SavedPlayerWorldState } from '../services/PlayerSaveService.js';
@@ -11,6 +11,7 @@ import { BlueprintService } from './BlueprintService.js';
 import { CombatService } from './CombatService.js';
 import { FarmingService } from './FarmingService.js';
 import { PirateBoatService } from './PirateBoatService.js';
+import { AdminTankService } from './AdminTankService.js';
 import { ProjectileService } from './ProjectileService.js';
 import { SeashellService } from './SeashellService.js';
 import { NpcTribeService } from './npcs/NpcTribeService.js';
@@ -82,7 +83,7 @@ export class WorldRoom {
   public readonly survivalService: SurvivalService; public readonly combatService: CombatService;
   public readonly farmingService: FarmingService; public readonly animalService: AnimalService;
   public readonly totemService: TotemService; public readonly blueprintService: BlueprintService;
-  public readonly pirateBoatService: PirateBoatService; public readonly seashellService: SeashellService;
+  public readonly pirateBoatService: PirateBoatService; public readonly adminTankService: AdminTankService; public readonly seashellService: SeashellService;
   public readonly projectileService: ProjectileService; public readonly npcTribeService: NpcTribeService;
   public readonly undergroundService: UndergroundService;
 
@@ -98,6 +99,7 @@ export class WorldRoom {
   public readonly placedStructures: Map<number, WorldPlacedStructure> = new Map();
   public readonly placedFloorTiles: Map<string, WorldFloorTile> = new Map();
   public readonly placedBoats: Map<number, WorldPirateBoat> = new Map();
+  public readonly placedTanks: Map<number, WorldPlacedTank> = new Map();
   public readonly brokenTotemZones: Map<string, BrokenTotemCollapseZone> = new Map();
 
   private readonly pendingTreeRespawns: Set<WorldTreeNode> = new Set();
@@ -145,7 +147,7 @@ export class WorldRoom {
     this.tribeManager = new TribeManager(); this.survivalService = new SurvivalService();
     this.combatService = new CombatService(); this.farmingService = new FarmingService();
     this.animalService = new AnimalService(this.world); this.totemService = new TotemService();
-    this.blueprintService = new BlueprintService(blueprintStoragePath); this.pirateBoatService = new PirateBoatService();
+    this.blueprintService = new BlueprintService(blueprintStoragePath); this.pirateBoatService = new PirateBoatService(); this.adminTankService = new AdminTankService();
     this.seashellService = new SeashellService(this.world); this.projectileService = new ProjectileService();
     this.npcTribeService = new NpcTribeService(); this.undergroundService = new UndergroundService(seed, CONFIG.WORLD_SIZE);
     this.blueprintService.onMarkTribeVaultDirty = () => this.onMarkWorldDirty?.();
@@ -160,7 +162,7 @@ export class WorldRoom {
       animalService: this.animalService,
       totemService: this.totemService,
       blueprintService: this.blueprintService,
-      pirateBoatService: this.pirateBoatService,
+      pirateBoatService: this.pirateBoatService, adminTankService: this.adminTankService,
       seashellService: this.seashellService,
       projectileService: this.projectileService,
       npcTribeService: this.npcTribeService,
@@ -174,7 +176,7 @@ export class WorldRoom {
       placedTotems: this.placedTotems,
       placedStructures: this.placedStructures,
       placedFloorTiles: this.placedFloorTiles,
-      placedBoats: this.placedBoats,
+      placedBoats: this.placedBoats, placedTanks: this.placedTanks,
       brokenTotemZones: this.brokenTotemZones,
       pendingTreeRespawns: this.pendingTreeRespawns,
       pendingRockRespawns: this.pendingRockRespawns,

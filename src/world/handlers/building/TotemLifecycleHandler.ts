@@ -219,7 +219,7 @@ export function getBlueprintSummaryForPlayerCore(
   const hasActiveCollapseZone = Boolean(findActiveCollapseZoneForPlayer(ctx, player, now));
   const boatStat = getVaultBoatStatus(ctx, player);
 
-  return ctx.blueprintService.getSummary(player, now, {
+  const summary = ctx.blueprintService.getSummary(player, now, {
     vaultKey,
     canBuildOrLoad,
     hasStandingOrDormantTotem,
@@ -229,6 +229,13 @@ export function getBlueprintSummaryForPlayerCore(
     emptyLoadedBoatsCount: boatStat.emptyLoadedBoatsCount,
     occupiedLoadedBoatsCount: boatStat.occupiedLoadedBoatsCount
   });
+  if (player.isAdmin && player.hasAdminTank) {
+    const tankCount = ctx.adminTankService.getAdminBlueprintCount(player.id);
+    if (tankCount > 0) {
+      summary.storedBuilds = { ...summary.storedBuilds, m1_abrams_tank: tankCount };
+    }
+  }
+  return summary;
 }
 
 export function syncStandingBaseAutosaveCore(

@@ -38,7 +38,8 @@ const ACTION_COOLDOWNS_MS: Partial<Record<ClientMessage['type'], number>> = {
   LIMITLESS_BLUE_STEER: 45,
   LIMITLESS_RED_FLASH: 350,
   M82_FIRE: 450,
-  M82_RELOAD: 500
+  M82_RELOAD: 500,
+  TANK_INTERACT: 150
 };
 
 const IP_CONNECT_WINDOW_MS = 30_000;

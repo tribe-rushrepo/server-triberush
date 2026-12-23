@@ -55,7 +55,7 @@ export function handleBlueprintPlaceBuildCore(
     return { ok: false, error: 'Hold a Base Blueprint to build structures.' };
   }
   const itemDef = getItemDef(itemId);
-  if (!itemDef || !isBlueprintOnlyPlaceable(itemDef)) {
+  if (!itemDef || !isBlueprintOnlyPlaceable(itemDef) || itemDef.adminOnlyVehicle) {
     return { ok: false, error: 'Invalid buildable item.' };
   }
   if (itemDef.inDevelopment) return { ok: false, error: `${itemDef.name} is currently In Development.` };

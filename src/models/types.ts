@@ -1,3 +1,6 @@
+export * from './tankTypes.js';
+import type { TankSeatRole } from './tankTypes.js';
+
 export type MarblePaletteId =
   | 'crimson'
   | 'sapphire'
@@ -550,6 +553,7 @@ export interface PlayerProfileData {
   hasAdminKitsuneMask?: boolean;
   hasAdminBarrettM82?: boolean;
   hasDeerFriendGrant?: boolean;
+  hasAdminTank?: boolean;
   isBanned: boolean;
   banReason?: string | null;
 }
@@ -575,6 +579,7 @@ export interface ActiveWorldPlayer {
   hasAdminKitsuneMask?: boolean;
   hasAdminBarrettM82?: boolean;
   hasDeerFriendGrant?: boolean;
+  hasAdminTank?: boolean;
   equippedMaskId?: string | null;
   limitlessActive?: boolean;
   infinityActive?: boolean;
@@ -660,6 +665,8 @@ export interface ActiveWorldPlayer {
   aboardBoatId?: number | null;
   boatLocalX?: number;
   boatLocalY?: number;
+  aboardTankId?: number | null;
+  aboardTankSeat?: TankSeatRole | null;
   lastUrchinPrickAt?: number;
   waterBucketCharges?: number;
   lastHoeAt?: number;

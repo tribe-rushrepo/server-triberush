@@ -553,6 +553,10 @@ export class SeededWorld {
     return this.colliderIndex.overlapsAnyNonResource(x, y, minGapRadius) || this.overlapsAnyBoxCollider(x, y, minGapRadius, false);
   }
 
+  public overlapsUndergroundPortal(x: number, y: number, minGapRadius: number): boolean {
+    return this.overlapsAnyBoxCollider(x, y, minGapRadius, true);
+  }
+
   public resetAllNodes(): void {
     for (const t of this.trees) {
       if (t.destroyedAt !== null) {

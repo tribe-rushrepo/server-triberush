@@ -12,6 +12,7 @@ import {
 import { canPlayerUseFrostPolearm, handleToggleAdminPolearmCore } from './AdminPolearmHandler.js';
 import { handleToggleLimitlessAsync } from './AdminLimitlessHandler.js';
 import { handleAdminGiveBarrettAsync, isBarrettAlias } from './AdminBarrettHandler.js';
+import { handleAdminSummonTankAsync, isTankSummonAlias } from './AdminTankHandler.js';
 import type { WorldRoomContext } from '../roomContext.js';
 
 export type ForceDisconnectPlayerFn = (
@@ -253,6 +254,19 @@ export async function handleAdminSlashCommandCore(params: {
     return { handled: true, ok: res.ok, command: cmd };
   }
 
+  // Admin M1A2 Abrams Tank: /summon tank [recall] — Zero-Trust live SQL grant check (vehicle_m1_abrams)
+  if (cmd === 'summon' && isTankSummonAlias(parsed.targetToken)) {
+    if (!actor.isAdmin) return { handled: true, ok: false };
+    const lastCmdAtTank = adminCmdCooldownByPlayer.get(actor.id) || 0;
+    if (now - lastCmdAtTank < 1000) {
+      ctx.emitPlayerEvent(actor.id, { type: 'ACTION_NOTICE', message: 'Wait a moment before running another admin command.' });
+      return { handled: true, ok: false, command: cmd, error: 'Rate limited.' };
+    }
+    adminCmdCooldownByPlayer.set(actor.id, now);
+    const res = await handleAdminSummonTankAsync({ ctx, actor, subArg: parsed.restArgs, authService, now });
+    return { handled: true, ok: res.ok, command: cmd, error: res.error };
+  }
+
   // Phase 27: /give m82 (or /give barrett_m82a1) — Zero-Trust live SQL grant check (weapon_barrett_m82a1)
   if (cmd === 'give') {
     const restPartsM82 = parsed.restArgs ? parsed.restArgs.split(/\s+/).filter(Boolean) : [];
@@ -366,7 +380,7 @@ export async function handleAdminSlashCommandCore(params: {
       return { handled: true, ok: false, command: cmd, error: 'Target is dead.' };
     }
     const itemDef = itemToken ? getItemDef(itemToken) : undefined;
-    if (!itemDef || itemDef.deprecated || itemDef.id === 'bare_hands' || itemDef.adminOnlyCosmetic || itemDef.adminOnlyWeapon || isBlueprintOnlyPlaceable(itemDef)) {
+    if (!itemDef || itemDef.deprecated || itemDef.id === 'bare_hands' || itemDef.adminOnlyCosmetic || itemDef.adminOnlyWeapon || itemDef.adminOnlyVehicle || isBlueprintOnlyPlaceable(itemDef)) {
       notifyActor('Unknown or restricted itemId. Usage: /give <player> <itemId> [count]');
       return { handled: true, ok: false, command: cmd, error: 'Invalid itemId.' };
     }

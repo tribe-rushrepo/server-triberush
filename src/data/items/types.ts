@@ -56,7 +56,8 @@ export interface ItemPlaceableConfig {
     | 'campfire'
     | 'cooking_pot'
     | 'dock_hut'
-    | 'pirate_boat';
+    | 'pirate_boat'
+    | 'm1_abrams_tank';
   variant?: 'chest' | 'barrel';
   floorVariant?: 'wooden_tile' | 'stone_tile';
   maxDistance: number;
@@ -102,6 +103,7 @@ export interface ItemDefinition {
   cosmeticSlot?: 'head';
   adminOnlyCosmetic?: boolean;
   adminOnlyWeapon?: boolean;
+  adminOnlyVehicle?: boolean;
   lightRadius?: number;
   providesWarmth?: boolean;
   inDevelopment?: boolean;
@@ -126,6 +128,7 @@ export interface ClientCatalogItem {
   cosmeticSlot?: 'head';
   adminOnlyCosmetic?: boolean;
   adminOnlyWeapon?: boolean;
+  adminOnlyVehicle?: boolean;
   lightRadius?: number;
   providesWarmth?: boolean;
   inDevelopment?: boolean;

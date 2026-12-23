@@ -136,3 +136,13 @@ GRANT ALL ON TABLE public.triberush_admin_grants TO service_role;
 --
 -- Revoke Kitsune Mask:
 -- DELETE FROM public.triberush_admin_grants WHERE grant_key = 'cosmetic_kitsune_mask' AND player_id = 'PLAYER_UUID';
+--
+-- Example: Grant Admin M1A2 Abrams Tank (/summon tank) to ONE verified admin:
+-- INSERT INTO public.triberush_admin_grants (player_id, grant_key, granted_by)
+-- SELECT id, 'vehicle_m1_abrams', 'owner_sql'
+-- FROM public.triberush_profiles
+-- WHERE username = 'YOUR_ADMIN_USERNAME' AND is_admin = TRUE
+-- ON CONFLICT (player_id, grant_key) DO NOTHING;
+--
+-- Instant mid-session revoke (strips personal blueprint & despawns active tank):
+-- DELETE FROM public.triberush_admin_grants WHERE grant_key = 'vehicle_m1_abrams' AND player_id = 'PLAYER_UUID';

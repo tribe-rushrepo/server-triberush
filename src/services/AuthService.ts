@@ -456,6 +456,7 @@ export class TribeRushAuthService {
     else if (grantKey === 'cosmetic_kitsune_mask') profile.hasAdminKitsuneMask = val;
     else if (grantKey === 'weapon_barrett_m82a1') profile.hasAdminBarrettM82 = val;
     else if (grantKey === 'deer_friend_hart') profile.hasDeerFriendGrant = val;
+    else if (grantKey === 'vehicle_m1_abrams') profile.hasAdminTank = val;
   }
 
   public async verifyAdminGrantAsync(

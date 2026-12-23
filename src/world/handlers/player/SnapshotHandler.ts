@@ -170,6 +170,9 @@ export function buildDynamicWorldStateSnapshot(ctx: WorldRoomContext) {
     boats: Array.from(ctx.placedBoats.values()).map((b) =>
       ctx.pirateBoatService.serializeBoat(b, ctx.playersById)
     ),
+    tanks: Array.from(ctx.placedTanks.values()).map((t) =>
+      ctx.adminTankService.serializeTank(t, ctx.playersById)
+    ),
     leaderboard: ctx.getLeaderboardEntries(),
     tribes: ctx.getTribeSummaries()
   };

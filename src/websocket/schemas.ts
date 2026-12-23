@@ -142,7 +142,8 @@ export const BlueprintPlaceBuildSchema = z.object({
     'well_water',
     'watchtower',
     'dock_hut',
-    'pirate_boat'
+    'pirate_boat',
+    'm1_abrams_tank'
   ]),
   targetX: z.number(),
   targetY: z.number(),
@@ -392,6 +393,28 @@ export const UndergroundPortalSchema = z.object({
   portalId: z.number().int().nonnegative().optional()
 });
 
+export const TankInteractSchema = z.object({
+  type: z.literal('TANK_INTERACT'),
+  tankId: z.number().int().min(0),
+  action: z.enum(['board_driver', 'board_gunner', 'board_auto', 'exit', 'toggle_lights', 'eject_gunner', 'recall'])
+});
+
+export const TankInputSchema = z.object({
+  type: z.literal('TANK_INPUT'),
+  throttle: z.number().min(-1).max(1).optional(),
+  steer: z.number().min(-1).max(1).optional(),
+  aimAngle: z.number().optional(),
+  coaxHeld: z.boolean().optional(),
+  gunnerFireHeld: z.boolean().optional()
+});
+
+export const TankFireSchema = z.object({
+  type: z.literal('TANK_FIRE'),
+  action: z.enum(['cannon', 'coax_start', 'coax_stop', '50cal_start', '50cal_stop', '50cal_reload']),
+  aimAngle: z.number().optional(),
+  targetDist: z.number().min(0).max(2000).optional()
+});
+
 export const ClientMessageSchema = z.discriminatedUnion('type', [
   JoinWorldSchema,
   LeaveWorldSchema,
@@ -451,7 +474,10 @@ export const ClientMessageSchema = z.discriminatedUnion('type', [
   M82FireSchema,
   M82ReloadSchema,
   GrabStruggleSchema,
-  UndergroundPortalSchema
+  UndergroundPortalSchema,
+  TankInteractSchema,
+  TankInputSchema,
+  TankFireSchema
 ]);
 
 export type ClientMessage = z.infer<typeof ClientMessageSchema>;

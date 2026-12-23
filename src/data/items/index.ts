@@ -1,4 +1,4 @@
-import { BUILDABLE_ITEMS } from './buildables.js';
+import { ADMIN_VEHICLE_ITEMS, BUILDABLE_ITEMS } from './buildables.js';
 import { COOK_INPUT_COST_MAP, FOOD_ITEMS, RAW_TO_COOKED_MEAT, WILDLIFE_FOOD_ITEMS } from './food.js';
 import { GEAR_ITEMS } from './gear.js';
 import { MINING_RESOURCE_ITEMS, RESOURCE_ITEMS, WILDLIFE_RESOURCE_ITEMS } from './resources.js';
@@ -46,7 +46,8 @@ const RAW_ALL_ITEMS: readonly Omit<ItemDefinition, 'netId'>[] = [
   ...WILDLIFE_RESOURCE_ITEMS,
   ...WILDLIFE_FOOD_ITEMS,
   ...WILDLIFE_WEAPON_ITEMS,
-  ...MINING_RESOURCE_ITEMS
+  ...MINING_RESOURCE_ITEMS,
+  ...ADMIN_VEHICLE_ITEMS
 ];
 
 export const ALL_ITEMS: readonly ItemDefinition[] = RAW_ALL_ITEMS.map((item, idx) => ({
@@ -118,6 +119,7 @@ export function getClientCatalogPayload(): readonly ClientCatalogItem[] {
     ...(item.cosmeticSlot ? { cosmeticSlot: item.cosmeticSlot } : {}),
     ...(item.adminOnlyCosmetic ? { adminOnlyCosmetic: true } : {}),
     ...(item.adminOnlyWeapon ? { adminOnlyWeapon: true } : {}),
+    ...(item.adminOnlyVehicle ? { adminOnlyVehicle: true } : {}),
     ...(typeof item.lightRadius === 'number' ? { lightRadius: item.lightRadius } : {}),
     ...(item.providesWarmth ? { providesWarmth: true } : {}),
     ...(item.inDevelopment ? { inDevelopment: true } : {}),

@@ -619,3 +619,27 @@ export const BUILDABLE_ITEMS: readonly Omit<ItemDefinition, 'netId'>[] = [
     }
   }
 ];
+
+/**
+ * Admin-only vehicles appended strictly at the tail of RAW_ALL_ITEMS in items/index.ts
+ * so no existing item netId ever shifts. Never craftable, never droppable, SQL-grant gated.
+ */
+export const ADMIN_VEHICLE_ITEMS: readonly Omit<ItemDefinition, 'netId'>[] = [
+  {
+    id: 'm1_abrams_tank',
+    name: 'M1A2 Abrams Tank',
+    category: 'Build',
+    maxStack: 1,
+    iconKey: 'm1_abrams_tank',
+    handStyle: 'held_item',
+    adminOnlyVehicle: true,
+    placeable: {
+      kind: 'm1_abrams_tank',
+      maxDistance: 380,
+      tilesW: 5,
+      tilesH: 3,
+      maxHp: 25000,
+      requiresTotem: false
+    }
+  }
+];

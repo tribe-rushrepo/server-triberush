@@ -219,6 +219,7 @@ export function joinPlayerCore(
     existing.hasAdminKitsuneMask = Boolean(profile.isAdmin && profile.hasAdminKitsuneMask);
     existing.hasAdminBarrettM82 = Boolean(profile.isAdmin && profile.hasAdminBarrettM82);
     existing.hasDeerFriendGrant = Boolean(profile.isAdmin && profile.hasDeerFriendGrant);
+    existing.hasAdminTank = Boolean(profile.isAdmin && profile.hasAdminTank);
     existing.equippedMaskId = sanitizeRestoredMaskForPlayer(existing.equippedMaskId, existing.isAdmin, Boolean(existing.hasAdminKitsuneMask));
     stripUnauthorizedBarrettFromInventory(existing);
     hooks.setEmptySince(null);
@@ -318,6 +319,7 @@ export function joinPlayerCore(
     hasAdminKitsuneMask: Boolean(profile.isAdmin && profile.hasAdminKitsuneMask),
     hasAdminBarrettM82: Boolean(profile.isAdmin && profile.hasAdminBarrettM82),
     hasDeerFriendGrant: Boolean(profile.isAdmin && profile.hasDeerFriendGrant),
+    hasAdminTank: Boolean(profile.isAdmin && profile.hasAdminTank),
     equippedMaskId: sanitizeRestoredMaskForPlayer(restoredInventory?.equippedMaskId, Boolean(profile.isAdmin), Boolean(profile.isAdmin && profile.hasAdminKitsuneMask)),
     limitlessActive: false,
     infinityActive: false,
@@ -488,6 +490,7 @@ export function removePlayerCore(
   ctx.pirateBoatService.releasePlayerFromBoats(existing, ctx.placedBoats, (b) =>
     ctx.emitRosterEvent({ type: 'BOAT_UPDATED', boat: ctx.pirateBoatService.serializeBoat(b) })
   );
+  ctx.adminTankService.dismountPlayerFromTank(ctx, existing, true);
   clearSeatedBenchForPlayer(ctx, existing, false);
   clearLimitlessStateForPlayer(ctx, existing, false);
   ctx.playersById.delete(playerId);
@@ -602,22 +605,18 @@ export function stepPlayersAndWorldCore(
       const surv = ctx.survivalService.stepPlayerSurvival(p, dt, now, shelterFn);
       if (surv.vitalsChanged && serverTick % 8 === 0) ctx.syncPlayerVitals(p);
       if (p.seatedBenchId) clearSeatedBenchForPlayer(ctx, p, false);
-      if (p.aboardBoatId) {
-        ctx.pirateBoatService.releasePlayerFromBoats(p, ctx.placedBoats, (b) =>
-          ctx.emitRosterEvent({ type: 'BOAT_UPDATED', boat: ctx.pirateBoatService.serializeBoat(b) })
-        );
-      }
+      if (p.aboardBoatId) ctx.pirateBoatService.releasePlayerFromBoats(p, ctx.placedBoats, (b) => ctx.emitRosterEvent({ type: 'BOAT_UPDATED', boat: ctx.pirateBoatService.serializeBoat(b) }));
+      if (p.aboardTankId) ctx.adminTankService.dismountPlayerFromTank(ctx, p, true);
       p.vx = 0; p.vy = 0; p.kbVx = 0; p.kbVy = 0;
       clearPlayerInputQueue(p);
       if (p.pendingInputSeq !== undefined) p.lastProcessedInputSeq = p.pendingInputSeq;
       ctx.spatialGrid.insert(p);
       continue;
     }
-    if (p.aboardBoatId) {
+    if (p.aboardBoatId || p.aboardTankId) {
       const surv = ctx.survivalService.stepPlayerSurvival(p, dt, now, shelterFn);
-      if (surv.damageEvent) {
-        ctx.combatService.applyEnvironmentalDamage(surv.damageEvent.player, surv.damageEvent.damage, surv.damageEvent.cause, envCb);
-      } else if (surv.vitalsChanged && serverTick % 8 === 0) { ctx.syncPlayerVitals(p); }
+      if (surv.damageEvent) ctx.combatService.applyEnvironmentalDamage(surv.damageEvent.player, surv.damageEvent.damage, surv.damageEvent.cause, envCb);
+      else if (surv.vitalsChanged && serverTick % 8 === 0) ctx.syncPlayerVitals(p);
       clearPlayerInputQueue(p);
       if (p.pendingInputSeq !== undefined) p.lastProcessedInputSeq = p.pendingInputSeq;
       continue;
@@ -688,6 +687,7 @@ export function stepPlayersAndWorldCore(
 
   ctx.projectileService.step(ctx, dt, now);
   ctx.npcTribeService.step(ctx, dt, now);
+  ctx.adminTankService.step(ctx, dt, now);
   stepAdminLimitlessWorldCore(ctx, dt, now);
 
   if (serverTick % 20 === 0 && hasPlayerEventCb) {
