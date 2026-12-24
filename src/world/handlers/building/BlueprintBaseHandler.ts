@@ -40,6 +40,9 @@ export function handleLoadBlueprintBuildCore(
 ): { ok: boolean; error?: string } {
   const player = ctx.playersById.get(playerId);
   if (!player || player.isDead) return { ok: false, error: 'Player not available.' };
+  if ((player.worldLayer || 'surface') !== 'surface') {
+    return { ok: false, error: 'Return to the surface before loading a Tribe Base.' };
+  }
 
   if (!player.tribeId) {
     return { ok: false, error: 'Join or create a Tribe first to deploy a Tribe Base.' };
@@ -114,7 +117,9 @@ export function handleLoadBlueprintBuildCore(
 
   const safeR = CONFIG.BLUEPRINT_ENEMY_SAFE_RADIUS;
   for (const other of ctx.playersById.values()) {
-    if (other.isDead || other.tribeId === player.tribeId) continue;
+    if (other.isDead || other.id === player.id) continue;
+    if ((other.worldLayer || 'surface') !== 'surface') continue;
+    if (player.tribeId && other.tribeId === player.tribeId) continue;
     const nx = Math.max(cx - halfPx, Math.min(other.x, cx + halfPx));
     const ny = Math.max(cy - halfPx, Math.min(other.y, cy + halfPx));
     if (Math.hypot(other.x - nx, other.y - ny) < safeR) {
@@ -124,6 +129,12 @@ export function handleLoadBlueprintBuildCore(
 
   const obstruction = findTerritoryObstructionCore(ctx, cx, cy, halfPx);
   if (obstruction) {
+    if (obstruction === 'tallgrass') {
+      return { ok: false, error: 'Cannot load build on tallgrass fields.' };
+    }
+    if (obstruction === 'a Cave Entrance' || obstruction === 'a Ruined Mineshaft') {
+      return { ok: false, error: `Cannot load build over ${obstruction}.` };
+    }
     return {
       ok: false,
       error: `Cannot load build: clear all ${obstruction} inside the ${deploySizeTiles}x${deploySizeTiles} territory first.`

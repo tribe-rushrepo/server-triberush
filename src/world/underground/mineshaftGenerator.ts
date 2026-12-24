@@ -19,10 +19,23 @@ import {
   getSurfaceCaveEntrances
 } from './caveGeography.js';
 
+import {
+  populateMineshaftDecorations,
+  type MineshaftCrateProp, type MineshaftMinecartProp, type MineshaftMinecartVariant,
+  type MineshaftPropKind, type MineshaftTorchSpot, type MineshaftWallSide
+} from './mineshaftDecoration.js';
+
+export type {
+  MineshaftCrateProp, MineshaftMinecartProp, MineshaftMinecartVariant,
+  MineshaftPropKind, MineshaftTorchSpot, MineshaftWallSide
+};
+
 export const MINESHAFT_TILE_SIZE = 180;
 export const MINESHAFT_COLS = 17;
 export const MINESHAFT_ROWS = 11;
 export const MINESHAFT_PORTAL_INTERACT_RADIUS = 175;
+export const MIN_CAVE_TO_MINESHAFT_SPACING_PX = 2400;
+export const MIN_COMPACT_CAVE_TO_MINESHAFT_SPACING_PX = 900;
 export const MINESHAFT_RESET_INTERVAL_DAYS = 2;
 
 export interface SurfaceMineshaftPortal {
@@ -47,20 +60,10 @@ export interface MineshaftBeamSegment {
   readonly horiz: boolean;
 }
 
-export interface MineshaftTorchSpot {
-  readonly x: number;
-  readonly y: number;
-}
-
 export interface MineshaftWebSpot {
   readonly col: number;
   readonly row: number;
   readonly corner: 0 | 1 | 2 | 3;
-}
-
-export interface MineshaftCrateProp {
-  readonly x: number;
-  readonly y: number;
 }
 
 export interface MineshaftLootChest {
@@ -93,6 +96,7 @@ export interface MineshaftInstanceState {
   readonly torches: MineshaftTorchSpot[];
   readonly webs: MineshaftWebSpot[];
   readonly crates: MineshaftCrateProp[];
+  readonly minecarts: MineshaftMinecartProp[];
   readonly rocksById: Map<number, WorldRockNode>;
   readonly chestsById: Map<number, MineshaftLootChest>;
 }
@@ -115,6 +119,7 @@ export interface SerializedMineshaftLayout {
   torches: MineshaftTorchSpot[];
   webs: MineshaftWebSpot[];
   crates: MineshaftCrateProp[];
+  minecarts: MineshaftMinecartProp[];
   rocks: Array<{
     id: number;
     kind: 0 | 1 | 2 | 3 | 4 | 5 | 6;
@@ -153,18 +158,56 @@ export function getSurfaceMineshaftPortals(
   const portals: SurfaceMineshaftPortal[] = [];
   let nextId = 1;
 
+  const isClearOfCaves = (x: number, y: number, minCaveDist: number): boolean => {
+    for (let i = 0; i < caveEntrances.length; i++) {
+      if (Math.hypot(caveEntrances[i].x - x, caveEntrances[i].y - y) < minCaveDist) return false;
+    }
+    return true;
+  };
+
   if (worldSize < 50000) {
     const cx = worldSize * 0.5;
     const cy = worldSize * 0.5;
-    portals.push(
-      { id: nextId++, x: Math.round(cx + 520), y: Math.round(cy + 480), islandId: 0, regionName: 'Old Timber Shaft', isSnow: false },
-      { id: nextId++, x: Math.round(cx - 640), y: Math.round(cy - 520), islandId: 0, regionName: 'Collapsed Rail Shaft', isSnow: false }
-    );
+    const span = Math.max(700, Math.min(2600, worldSize * 0.24));
+    const maxOffset = Math.max(360, worldSize * 0.5 - 360);
+    const axisDist = Math.round(Math.min(maxOffset, Math.max(1020, span * 1.15)));
+    const names = ['Old Timber Shaft', 'Collapsed Rail Shaft'] as const;
+    const candidates: ReadonlyArray<readonly [number, number]> = [
+      [cx, cy - axisDist],
+      [cx, cy + axisDist],
+      [cx, worldSize - 360],
+      [cx, 360],
+      [cx + axisDist, cy],
+      [cx - axisDist, cy],
+      [cx + Math.round(axisDist * 0.72), cy - Math.round(axisDist * 0.72)],
+      [cx - Math.round(axisDist * 0.72), cy + Math.round(axisDist * 0.72)],
+      [cx + Math.round(axisDist * 0.72), cy + Math.round(axisDist * 0.72)],
+      [cx - Math.round(axisDist * 0.72), cy - Math.round(axisDist * 0.72)]
+    ];
+    for (let i = 0; i < candidates.length && portals.length < 2; i++) {
+      const px = Math.round(Math.max(360, Math.min(worldSize - 360, candidates[i][0])));
+      const py = Math.round(Math.max(360, Math.min(worldSize - 360, candidates[i][1])));
+      if (!isClearOfCaves(px, py, MIN_COMPACT_CAVE_TO_MINESHAFT_SPACING_PX)) continue;
+      let tooCloseToShaft = false;
+      for (let j = 0; j < portals.length; j++) {
+        if (Math.hypot(portals[j].x - px, portals[j].y - py) < MIN_COMPACT_CAVE_TO_MINESHAFT_SPACING_PX) {
+          tooCloseToShaft = true;
+          break;
+        }
+      }
+      if (tooCloseToShaft) continue;
+      portals.push({
+        id: nextId++,
+        x: px,
+        y: py,
+        islandId: 0,
+        regionName: names[portals.length],
+        isSnow: false
+      });
+    }
   } else {
     const isClear = (x: number, y: number): boolean => {
-      for (let i = 0; i < caveEntrances.length; i++) {
-        if (Math.hypot(caveEntrances[i].x - x, caveEntrances[i].y - y) < 1200) return false;
-      }
+      if (!isClearOfCaves(x, y, MIN_CAVE_TO_MINESHAFT_SPACING_PX)) return false;
       for (let i = 0; i < portals.length; i++) {
         if (Math.hypot(portals[i].x - x, portals[i].y - y) < 5200) return false;
       }
@@ -278,11 +321,8 @@ export function generateMineshaftInstance(
   const tileSize = MINESHAFT_TILE_SIZE;
   const grid = new Array<number>(cols * rows).fill(0);
   const depthMap = new Array<number>(cols * rows).fill(0);
-  const rails: MineshaftRailSegment[] = [];
-  const beams: MineshaftBeamSegment[] = [];
-  const torches: MineshaftTorchSpot[] = [];
-  const webs: MineshaftWebSpot[] = [];
-  const crates: MineshaftCrateProp[] = [];
+  const rawRails: MineshaftRailSegment[] = [];
+  const rawBeams: MineshaftBeamSegment[] = [];
   const rocksById = new Map<number, WorldRockNode>();
   const chestsById = new Map<number, MineshaftLootChest>();
 
@@ -302,8 +342,8 @@ export function generateMineshaftInstance(
     for (let s = 0; s < len; s++) {
       if (c < 1 || c >= cols - 1 || r < 1 || r >= rows - 1) break;
       setCell(c, r, 1, baseDepth + s);
-      if (s % 2 === 1) beams.push({ col: c, row: r, horiz: dc !== 0 });
-      if (rng() < 0.72) rails.push({ col: c, row: r, horiz: dc !== 0, broken: rng() < 0.28 });
+      if (s % 2 === 1) rawBeams.push({ col: c, row: r, horiz: dc !== 0 });
+      if (rng() < 0.72) rawRails.push({ col: c, row: r, horiz: dc !== 0, broken: rng() < 0.28 });
       c += dc;
       r += dr;
     }
@@ -352,7 +392,7 @@ export function generateMineshaftInstance(
   const spawnX = Math.round((entryCol + 0.92) * tileSize);
   const spawnY = Math.round((entryRow + 0.5) * tileSize);
 
-  // 5. Collect carved cells for rocks, cobwebs, crates & randomly placed Loot Chests
+  // 5. Collect carved cells for rocks & randomly placed Loot Chests
   const maxDepth = Math.max(10, mainLen + 9);
   const openCells: Array<{ c: number; r: number; depthFrac: number; isRoom: boolean }> = [];
   for (let r = 1; r < rows - 1; r++) {
@@ -362,15 +402,6 @@ export function generateMineshaftInstance(
       if (c <= entryCol + 1 && Math.abs(r - entryRow) <= 1) continue;
       const depthFrac = Math.min(1, depthMap[r * cols + c] / maxDepth);
       openCells.push({ c, r, depthFrac, isRoom: cellVal === 2 });
-      if (rng() < 0.34) {
-        webs.push({ col: c, row: r, corner: Math.floor(rng() * 4) as 0 | 1 | 2 | 3 });
-      }
-      if (cellVal === 2 && rng() < 0.22) {
-        crates.push({
-          x: Math.round((c + 0.25 + rng() * 0.5) * tileSize),
-          y: Math.round((r + 0.25 + rng() * 0.5) * tileSize)
-        });
-      }
     }
   }
 
@@ -469,28 +500,19 @@ export function generateMineshaftInstance(
     });
   }
 
+  // 8. Finalize wall-anchored beams, connected rails, minecarts, wall torches, crates & corner webs
+  const decorated = populateMineshaftDecorations({
+    cols, rows, tileSize, grid, depthMap, entryCol, entryRow,
+    spawnX, spawnY, exitX, exitY, rawRails, rawBeams,
+    chestPositions, rockPositions: Array.from(rocksById.values()), rng
+  });
+
   return {
-    shaftId,
-    layoutSeed,
-    generatedOnDay,
-    cols,
-    rows,
-    tileSize,
-    grid,
-    depthMap,
-    entryCol,
-    entryRow,
-    spawnX,
-    spawnY,
-    exitX,
-    exitY,
-    rails,
-    beams,
-    torches,
-    webs,
-    crates,
-    rocksById,
-    chestsById
+    shaftId, layoutSeed, generatedOnDay, cols, rows, tileSize,
+    grid, depthMap, entryCol, entryRow, spawnX, spawnY, exitX, exitY,
+    rails: decorated.rails, beams: decorated.beams, torches: decorated.torches,
+    webs: decorated.webs, crates: decorated.crates, minecarts: decorated.minecarts,
+    rocksById, chestsById
   };
 }
 
@@ -559,6 +581,7 @@ export function serializeMineshaftLayout(inst: MineshaftInstanceState): Serializ
     torches: inst.torches,
     webs: inst.webs,
     crates: inst.crates,
+    minecarts: inst.minecarts,
     rocks: Array.from(inst.rocksById.values()).map((r) => ({
       id: r.id,
       kind: r.kind,

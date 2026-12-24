@@ -468,7 +468,7 @@ describe('Iron Ore Rocks, Ruined Mineshafts & Massive 520k World Cave System', (
     assert.ok(mainlandCaves.length >= 16, `Expected >= 16 Mainland Oak caves, got ${mainlandCaves.length}`);
   });
 
-  it('enforces 1:1 symmetric bidirectional linked exits, guaranteed Water Cave Iron-Ore islets, torch-free mineshafts, cave arrow isolation, and cave disconnect surfaceReturn', () => {
+  it('enforces 1:1 symmetric bidirectional linked exits, guaranteed Water Cave Iron-Ore islets, handcrafted mineshaft torches/beams/minecarts, cave arrow isolation, and cave disconnect surfaceReturn', () => {
     const room = new WorldRoom(20264108);
     const entrances = getSurfaceCaveEntrances(room.world.seed, room.world.size);
     const byId = new Map(entrances.map((e) => [e.id, e]));
@@ -490,9 +490,62 @@ describe('Iron Ore Rocks, Ruined Mineshafts & Massive 520k World Cave System', (
     );
     assert.ok(isletIron, 'Every Water Cave central dry islet must guarantee a rich L or XL Iron Ore boulder');
 
-    // 3. Mineshafts are 100% torch-free
-    const msInst = generateMineshaftInstance(1, 551199, 1);
-    assert.equal(msInst.torches.length, 0, 'Mineshafts must generate zero wall torches');
+    // 3. Handcrafted Ruined Mineshaft wall-anchored torches, wall-anchored beams, and clear minecarts (while natural caves stay torch-free)
+    const isSolidCell = (grid: readonly number[], cols: number, rows: number, c: number, r: number): boolean =>
+      c < 0 || c >= cols || r < 0 || r >= rows || grid[r * cols + c] === 0;
+    const testSeeds = [551199, 102938, 774411, 882266, 314159, 909101];
+    for (let si = 0; si < testSeeds.length; si++) {
+      const msInst = generateMineshaftInstance(si + 1, testSeeds[si], 1);
+      const ts = msInst.tileSize;
+
+      assert.ok(
+        msInst.torches.length >= 4 && msInst.torches.length <= 14,
+        `Seed ${testSeeds[si]}: expected 4-14 wall-anchored mineshaft torches, got ${msInst.torches.length}`
+      );
+      for (let i = 0; i < msInst.torches.length; i++) {
+        const t = msInst.torches[i];
+        const tc = Math.floor(t.x / ts);
+        const tr = Math.floor(t.y / ts);
+        assert.ok(msInst.grid[tr * msInst.cols + tc] > 0, `Torch ${i} must sit inside an open cell`);
+        const adjC = t.wallSide === 'w' ? tc - 1 : t.wallSide === 'e' ? tc + 1 : tc;
+        const adjR = t.wallSide === 'n' ? tr - 1 : t.wallSide === 's' ? tr + 1 : tr;
+        assert.equal(
+          isSolidCell(msInst.grid, msInst.cols, msInst.rows, adjC, adjR),
+          true,
+          `Torch ${i} wallSide '${t.wallSide}' must border solid rock`
+        );
+        for (let j = i + 1; j < msInst.torches.length; j++) {
+          const d = Math.hypot(t.x - msInst.torches[j].x, t.y - msInst.torches[j].y);
+          assert.ok(d >= ts * 2.5, `Torches ${i} and ${j} too close (${d.toFixed(1)}px < ${ts * 2.5}px)`);
+        }
+      }
+
+      assert.ok(msInst.beams.length >= 1, `Seed ${testSeeds[si]}: expected wall-anchored beams`);
+      for (const bm of msInst.beams) {
+        if (bm.horiz) {
+          assert.equal(isSolidCell(msInst.grid, msInst.cols, msInst.rows, bm.col, bm.row - 1), true);
+          assert.equal(isSolidCell(msInst.grid, msInst.cols, msInst.rows, bm.col, bm.row + 1), true);
+        } else {
+          assert.equal(isSolidCell(msInst.grid, msInst.cols, msInst.rows, bm.col - 1, bm.row), true);
+          assert.equal(isSolidCell(msInst.grid, msInst.cols, msInst.rows, bm.col + 1, bm.row), true);
+        }
+      }
+
+      assert.ok(
+        msInst.minecarts.length >= 1 && msInst.minecarts.length <= 3,
+        `Seed ${testSeeds[si]}: expected 1-3 minecarts, got ${msInst.minecarts.length}`
+      );
+      for (const mc of msInst.minecarts) {
+        assert.ok(Math.hypot(mc.x - msInst.spawnX, mc.y - msInst.spawnY) >= 86, 'Minecart must be clear of spawn');
+        assert.ok(Math.hypot(mc.x - msInst.exitX, mc.y - msInst.exitY) >= 86, 'Minecart must be clear of exit');
+        for (const ch of msInst.chestsById.values()) {
+          assert.ok(Math.hypot(mc.x - ch.x, mc.y - ch.y) >= 86, 'Minecart must be clear of chests');
+        }
+        for (const rk of msInst.rocksById.values()) {
+          assert.ok(Math.hypot(mc.x - rk.x, mc.y - rk.y) >= 86, 'Minecart must be clear of rocks');
+        }
+      }
+    }
 
     // 4. Arrows fired inside caves NEVER hit surface players at identical (x, y)
     const pSurface = room.joinPlayer(makeAcct('arr-surf', 'ArrSurf')).player!;
@@ -515,7 +568,7 @@ describe('Iron Ore Rocks, Ruined Mineshafts & Massive 520k World Cave System', (
     pCave.bowChargeStartedAt = Date.now() - 800;
     assert.equal(room.handleBowAction(pCave.id, 'release', 0).ok, true);
     for (let step = 0; step < 10; step++) {
-      room.stepSimulation(0.05);
+      room.projectileService.step(room.getRoomContext(), 0.05, Date.now());
     }
     assert.equal(pSurface.hp, hpBefore, 'Arrow fired underground must NEVER injure a surface player');
 

@@ -382,6 +382,19 @@ export class UndergroundService {
           pos.y = ch.y + (dy / d) * minD;
         }
       }
+      for (let i = 0; i < inst.minecarts.length; i++) {
+        const mc = inst.minecarts[i];
+        const dx = pos.x - mc.x;
+        const dy = pos.y - mc.y;
+        const minD = radius + mc.radius * 0.85;
+        const dSq = dx * dx + dy * dy;
+        if (dSq < minD * minD) {
+          const d = Math.sqrt(dSq) || 1;
+          pos.x = mc.x + (dx / d) * minD;
+          pos.y = mc.y + (dy / d) * minD;
+        }
+      }
+      pos = resolveMineshaftWallCollision(inst, pos.x, pos.y, radius);
     }
 
     return pos;

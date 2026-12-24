@@ -434,6 +434,13 @@ export class SeededWorld {
   public isPointInTallgrass(x: number, y: number, pad: number = 0): boolean {
     return this.tallgrassIndex.isPointInTallgrass(x, y, pad);
   }
+  public overlapsTallgrassRect(cx: number, cy: number, halfW: number, halfH: number, pad: number = 12): boolean {
+    return this.tallgrassIndex.overlapsRect(cx - halfW, cx + halfW, cy - halfH, cy + halfH, pad);
+  }
+  public clearTallgrassInSquare(cx: number, cy: number, halfPx: number): void {
+    const keep = this.tallgrassFields.filter((f) => f.maxX + 24 < cx - halfPx || f.minX - 24 > cx + halfPx || f.maxY + 24 < cy - halfPx || f.minY - 24 > cy + halfPx);
+    this.tallgrassFields.splice(0, this.tallgrassFields.length, ...keep); this.tallgrassIndex.rebuildFrom(this.tallgrassFields);
+  }
 
   public isPointOnFrozenIce(x: number, y: number): boolean {
     const cx = Math.max(0, Math.min(this.gridCols - 1, Math.floor(x / COLLISION_CELL_SIZE)));

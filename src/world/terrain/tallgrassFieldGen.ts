@@ -61,6 +61,11 @@ export class TallgrassSpatialIndex {
     this.buckets.clear();
   }
 
+  public rebuildFrom(fields: readonly WorldTallgrassFieldNode[]): void {
+    this.clear();
+    for (let i = 0; i < fields.length; i++) this.insert(fields[i]);
+  }
+
   public insert(field: WorldTallgrassFieldNode): void {
     const pad = 72;
     const minCx = Math.max(0, Math.floor((field.minX - pad) / TALLGRASS_CELL_SIZE));
@@ -140,6 +145,44 @@ export class TallgrassSpatialIndex {
       }
     }
     return out;
+  }
+
+  public overlapsRect(
+    minX: number,
+    maxX: number,
+    minY: number,
+    maxY: number,
+    pad: number = 0
+  ): boolean {
+    if (this.buckets.size === 0) return false;
+    const minCx = Math.max(0, Math.floor((minX - pad) / TALLGRASS_CELL_SIZE));
+    const maxCx = Math.min(this.gridCols - 1, Math.floor((maxX + pad) / TALLGRASS_CELL_SIZE));
+    const minCy = Math.max(0, Math.floor((minY - pad) / TALLGRASS_CELL_SIZE));
+    const maxCy = Math.min(this.gridCols - 1, Math.floor((maxY + pad) / TALLGRASS_CELL_SIZE));
+    this.seenScratch.clear();
+    for (let cy = minCy; cy <= maxCy; cy++) {
+      for (let cx = minCx; cx <= maxCx; cx++) {
+        const list = this.buckets.get(cy * this.gridCols + cx);
+        if (!list) continue;
+        for (let i = 0; i < list.length; i++) {
+          const f = list[i];
+          if (f.maxX + pad < minX || f.minX - pad > maxX || f.maxY + pad < minY || f.minY - pad > maxY) {
+            continue;
+          }
+          if (this.seenScratch.has(f.id)) continue;
+          this.seenScratch.add(f.id);
+          for (let li = 0; li < f.lobes.length; li++) {
+            const lb = f.lobes[li];
+            const qx = Math.max(minX, Math.min(lb.cx, maxX));
+            const qy = Math.max(minY, Math.min(lb.cy, maxY));
+            if (evalTallgrassFieldDensityPadded(f, qx, qy, pad) >= TALLGRASS_DENSITY_THRESHOLD) {
+              return true;
+            }
+          }
+        }
+      }
+    }
+    return false;
   }
 }
 

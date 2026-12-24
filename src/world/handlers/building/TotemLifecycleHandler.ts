@@ -12,6 +12,7 @@ import type {
   WorldPlacedWall
 } from '../../../models/types.js';
 import type { BlueprintSlotSummary } from '../../BlueprintService.js';
+import { findUndergroundPortalOverlappingSquare } from '../../underground/portalClearingsAndColliders.js';
 import { packFloorTilesInTotemCore } from './BenchAndFloorHandler.js';
 import type { WorldRoomContext } from '../roomContext.js';
 
@@ -355,6 +356,12 @@ export function findTerritoryObstructionCore(
     const l = ctx.world.fallenLogs[i];
     if (circleIntersectsSquare(l.x, l.y, l.coreRadius, cx, cy, halfPx)) return 'fallen logs';
   }
+  if (ctx.world.overlapsTallgrassRect(cx, cy, halfPx, halfPx, 12)) {
+    return 'tallgrass';
+  }
+  const portalHit = findUndergroundPortalOverlappingSquare(cx, cy, halfPx, ctx.world.seed, ctx.world.size);
+  if (portalHit === 'cave') return 'a Cave Entrance';
+  if (portalHit === 'mineshaft') return 'a Ruined Mineshaft';
   for (const w of ctx.placedWalls.values()) {
     if (Math.abs(w.x - cx) <= halfPx + 8 && Math.abs(w.y - cy) <= halfPx + 8) return 'existing builds';
   }

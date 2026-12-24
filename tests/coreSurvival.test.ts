@@ -791,6 +791,7 @@ describe('3. Phase 5: Random Safe Spawning, 10s Spawn Protection, 15s Combat Mod
         r.world.mudPatches.length,
         ...r.world.mudPatches.filter((md) => Math.hypot(md.x - cx, md.y - cy) >= 1150 + md.radius)
       );
+      r.world.clearTallgrassInSquare(cx, cy, 1150);
     };
     chRes.chest!.slots[0] = { itemId: 'wood', count: 5 };
     chRes.chest!.slots[3] = { itemId: 'coal', count: 7 };

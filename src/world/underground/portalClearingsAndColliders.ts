@@ -41,6 +41,46 @@ const MINESHAFT_PROP_RECT = { halfX: 275, topY: 230, botY: 285 } as const;
 const CAVE_TREE_RECT = { halfX: 320, topY: 270, botY: 330 } as const;
 const CAVE_PROP_RECT = { halfX: 260, topY: 220, botY: 270 } as const;
 
+export const CAVE_BASE_EXCLUSION_RADIUS = 280;
+export const MINESHAFT_BASE_EXCLUSION_RADIUS = 300;
+
+function circleIntersectsSquareLocal(
+  px: number,
+  py: number,
+  radius: number,
+  sqX: number,
+  sqY: number,
+  halfPx: number
+): boolean {
+  const nx = Math.max(sqX - halfPx, Math.min(px, sqX + halfPx));
+  const ny = Math.max(sqY - halfPx, Math.min(py, sqY + halfPx));
+  const dx = px - nx;
+  const dy = py - ny;
+  return dx * dx + dy * dy < radius * radius;
+}
+
+export function findUndergroundPortalOverlappingSquare(
+  cx: number,
+  cy: number,
+  halfPx: number,
+  seed: number,
+  size: number
+): 'cave' | 'mineshaft' | null {
+  const caves = getSurfaceCaveEntrances(seed, size);
+  for (let i = 0; i < caves.length; i++) {
+    if (circleIntersectsSquareLocal(caves[i].x, caves[i].y, CAVE_BASE_EXCLUSION_RADIUS, cx, cy, halfPx)) {
+      return 'cave';
+    }
+  }
+  const shafts = getSurfaceMineshaftPortals(seed, size);
+  for (let i = 0; i < shafts.length; i++) {
+    if (circleIntersectsSquareLocal(shafts[i].x, shafts[i].y, MINESHAFT_BASE_EXCLUSION_RADIUS, cx, cy, halfPx)) {
+      return 'mineshaft';
+    }
+  }
+  return null;
+}
+
 function buildPortalRects(seed: number, size: number, forTrees: boolean): PortalBoxRect[] {
   const caves = getSurfaceCaveEntrances(seed, size);
   const shafts = getSurfaceMineshaftPortals(seed, size);

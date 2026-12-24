@@ -143,6 +143,7 @@ describe('5. Phase 9: Exact-Count Drop Slider, Reconnect Session Resume, Batched
       room.world.mudPatches.length,
       ...room.world.mudPatches.filter((md) => Math.hypot(md.x - C, md.y - C) >= 1150 + md.radius)
     );
+    room.world.clearTallgrassInSquare(C, C, 1150);
 
     events.length = 0;
     const deployed = room.handleLoadBlueprintBuild('bat-host', C, C);

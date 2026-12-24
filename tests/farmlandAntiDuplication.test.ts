@@ -79,6 +79,7 @@ describe('Farmland Blueprint Pack, Load & Collapse Anti-Duplication', () => {
     });
 
     // Load the saved base back onto clear land -> MUST purge stale duplicate and restore EXACTLY 2 tiles!
+    room.world.clearTallgrassInSquare(cx, cy, 1150);
     const deployRes = room.handleLoadBlueprintBuild(chief.id, cx, cy);
     assert.equal(deployRes.ok, true, deployRes.error);
     assert.equal(ctx.farmingService.tiles.has(staleKey), false, 'Pre-existing orphaned duplicate farmland must be purged on Load Base');
