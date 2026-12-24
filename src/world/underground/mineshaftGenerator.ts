@@ -445,9 +445,9 @@ export function generateMineshaftInstance(
     }
     if (overlapsChest) continue;
 
-    // Deeper inside the ruined shaft -> markedly higher Iron Ore spawn probability!
-    const ironChance = cell.depthFrac < 0.32 ? 0.10 : cell.depthFrac < 0.62 ? 0.42 : 0.72;
-    const coalChance = 0.32;
+    // Stone + Coal remain dominant (~80%), with ~20% overall Iron Ore scaling slightly deeper in the shaft
+    const ironChance = cell.depthFrac < 0.32 ? 0.08 : cell.depthFrac < 0.62 ? 0.20 : 0.30;
+    const coalChance = 0.34;
     const oreRoll = rng();
     const isIron = oreRoll < ironChance;
     const isCoal = !isIron && oreRoll < ironChance + coalChance;

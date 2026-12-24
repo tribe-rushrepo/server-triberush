@@ -119,10 +119,10 @@ export function generateCaveChunkRocks(
       const radius = CAVE_ROCK_RADIUS_BY_TIER[sizeTier];
       if (sizeTier === 'XL' && field.openness < 0.38) continue;
 
-      // Ore composition: Stone + Coal remain dominant (~58-60%), Iron Ore rich (~40-42%)
+      // Ore composition: Stone (48%) + Coal (32%) strongly dominant (80%), Iron Ore at 20%
       const oreRoll = hashCave2D(gx, gy, worldSeed ^ 0xa4093822);
-      const isIron = oreRoll >= 0.60;
-      const isCoal = !isIron && oreRoll >= 0.36;
+      const isIron = oreRoll >= 0.80;
+      const isCoal = !isIron && oreRoll >= 0.48;
 
       const rockId = 10_000_000 + ((((gx & 0x1fff) << 13) | (gy & 0x1fff)) >>> 0);
       const variant = (Math.floor(hashCave2D(gx, gy, worldSeed ^ 0x299f31d0) * 4) & 3) as 0 | 1 | 2 | 3;

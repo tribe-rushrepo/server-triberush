@@ -162,8 +162,15 @@ describe('Iron Ore Rocks, Ruined Mineshafts & Massive 520k World Cave System', (
     }
     const total = stoneCount + coalCount + ironCount;
     assert.ok(total >= 100, `Expected abundant cave rocks across 7x7 chunks, got ${total}`);
-    assert.ok(stoneCount + coalCount > ironCount, `Stone+Coal (${stoneCount + coalCount}) must remain dominant over Iron (${ironCount})`);
-    assert.ok(ironCount / total >= 0.30, `Iron Ore share should be >= 30%, got ${((ironCount / total) * 100).toFixed(1)}%`);
+    assert.ok(
+      stoneCount + coalCount > ironCount * 2.5,
+      `Stone+Coal (${stoneCount + coalCount}) must strongly dominate over Iron (${ironCount})`
+    );
+    const ironRatio = ironCount / total;
+    assert.ok(
+      ironRatio >= 0.12 && ironRatio <= 0.28,
+      `Iron Ore share should stay around ~20%, got ${(ironRatio * 100).toFixed(1)}%`
+    );
     assert.equal(ironTiersSeen.size, 4, 'All 4 Iron Ore sizes (S, M, L, XL) must spawn');
 
     // LRU Chunk Cache bound (query 90 distant chunks -> cache stays strictly <= 64!)
