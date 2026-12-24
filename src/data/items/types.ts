@@ -57,7 +57,8 @@ export interface ItemPlaceableConfig {
     | 'cooking_pot'
     | 'dock_hut'
     | 'pirate_boat'
-    | 'm1_abrams_tank';
+    | 'm1_abrams_tank'
+    | 'ah1z_viper';
   variant?: 'chest' | 'barrel';
   floorVariant?: 'wooden_tile' | 'stone_tile';
   maxDistance: number;

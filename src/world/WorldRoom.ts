@@ -2,7 +2,7 @@ import { CONFIG } from '../config/index.js';
 import type {
   ActiveWorldPlayer, BlueprintPlacementMode, BlueprintTargetKind, BrokenTotemCollapseZone, DayCycleSnapshot, DayPhaseName, InventorySlotItem,
   ItemId, LeaderboardEntry, PlayerProfileData, RotationQuarter, TribeRole, TribeSummary, WallOrientation,
-  WorldBushNode, WorldFloorTile, WorldGroundDrop, WorldMushroomNode, WorldPirateBoat, WorldPlacedTank, WorldPlacedChest, WorldPlacedStructure, WorldPlacedTorch,
+  WorldBushNode, WorldFloorTile, WorldGroundDrop, WorldMushroomNode, WorldPirateBoat, WorldPlacedTank, WorldPlacedViper, WorldPlacedChest, WorldPlacedStructure, WorldPlacedTorch,
   WorldPlacedTotem, WorldPlacedWall, WorldRockNode, WorldTreeNode
 } from '../models/types.js';
 import type { CompactInventorySave, SavedPlayerWorldState } from '../services/PlayerSaveService.js';
@@ -11,7 +11,7 @@ import { BlueprintService } from './BlueprintService.js';
 import { CombatService } from './CombatService.js';
 import { FarmingService } from './FarmingService.js';
 import { PirateBoatService } from './PirateBoatService.js';
-import { AdminTankService } from './AdminTankService.js';
+import { AdminTankService } from './AdminTankService.js'; import { AdminViperService } from './AdminViperService.js';
 import { ProjectileService } from './ProjectileService.js';
 import { isCollectibleSeashellItem, SeashellService } from './SeashellService.js';
 import { NpcTribeService } from './npcs/NpcTribeService.js';
@@ -83,7 +83,7 @@ export class WorldRoom {
   public readonly survivalService: SurvivalService; public readonly combatService: CombatService;
   public readonly farmingService: FarmingService; public readonly animalService: AnimalService;
   public readonly totemService: TotemService; public readonly blueprintService: BlueprintService;
-  public readonly pirateBoatService: PirateBoatService; public readonly adminTankService: AdminTankService; public readonly seashellService: SeashellService;
+  public readonly pirateBoatService: PirateBoatService; public readonly adminTankService: AdminTankService; public readonly adminViperService: AdminViperService; public readonly seashellService: SeashellService;
   public readonly projectileService: ProjectileService; public readonly npcTribeService: NpcTribeService;
   public readonly undergroundService: UndergroundService;
 
@@ -99,7 +99,7 @@ export class WorldRoom {
   public readonly placedStructures: Map<number, WorldPlacedStructure> = new Map();
   public readonly placedFloorTiles: Map<string, WorldFloorTile> = new Map();
   public readonly placedBoats: Map<number, WorldPirateBoat> = new Map();
-  public readonly placedTanks: Map<number, WorldPlacedTank> = new Map();
+  public readonly placedTanks: Map<number, WorldPlacedTank> = new Map(); public readonly placedVipers: Map<number, WorldPlacedViper> = new Map();
   public readonly brokenTotemZones: Map<string, BrokenTotemCollapseZone> = new Map();
 
   private readonly pendingTreeRespawns: Set<WorldTreeNode> = new Set();
@@ -148,7 +148,7 @@ export class WorldRoom {
     this.tribeManager = new TribeManager(); this.survivalService = new SurvivalService();
     this.combatService = new CombatService(); this.farmingService = new FarmingService();
     this.animalService = new AnimalService(this.world, defer); this.totemService = new TotemService();
-    this.blueprintService = new BlueprintService(blueprintStoragePath); this.pirateBoatService = new PirateBoatService(); this.adminTankService = new AdminTankService();
+    this.blueprintService = new BlueprintService(blueprintStoragePath); this.pirateBoatService = new PirateBoatService(); this.adminTankService = new AdminTankService(); this.adminViperService = new AdminViperService();
     this.seashellService = new SeashellService(this.world, defer); this.projectileService = new ProjectileService();
     this.npcTribeService = new NpcTribeService(); this.undergroundService = new UndergroundService(seed, CONFIG.WORLD_SIZE);
     this.blueprintService.onMarkTribeVaultDirty = () => this.onMarkWorldDirty?.();
@@ -157,12 +157,12 @@ export class WorldRoom {
       world: this.world, spatialGrid: this.spatialGrid, tribeManager: this.tribeManager,
       survivalService: this.survivalService, combatService: this.combatService, farmingService: this.farmingService,
       animalService: this.animalService, totemService: this.totemService, blueprintService: this.blueprintService,
-      pirateBoatService: this.pirateBoatService, adminTankService: this.adminTankService, seashellService: this.seashellService,
+      pirateBoatService: this.pirateBoatService, adminTankService: this.adminTankService, adminViperService: this.adminViperService, seashellService: this.seashellService,
       projectileService: this.projectileService, npcTribeService: this.npcTribeService, undergroundService: this.undergroundService,
       playersById: this.playersById, playersByShortId: this.playersByShortId, groundDrops: this.groundDrops,
       placedChests: this.placedChests, placedTorches: this.placedTorches, placedWalls: this.placedWalls,
       placedTotems: this.placedTotems, placedStructures: this.placedStructures, placedFloorTiles: this.placedFloorTiles,
-      placedBoats: this.placedBoats, placedTanks: this.placedTanks, brokenTotemZones: this.brokenTotemZones,
+      placedBoats: this.placedBoats, placedTanks: this.placedTanks, placedVipers: this.placedVipers, brokenTotemZones: this.brokenTotemZones,
       pendingTreeRespawns: this.pendingTreeRespawns, pendingRockRespawns: this.pendingRockRespawns,
       pendingBushRespawns: this.pendingBushRespawns, pendingMushroomRespawns: this.pendingMushroomRespawns,
       nextDropId: () => this.dropIdSeq++, nextChestId: () => this.chestIdSeq++, nextTorchId: () => this.torchIdSeq++,
@@ -401,7 +401,7 @@ export class WorldRoom {
     this.dayNumber = 1; this.tickAccumulator = 0; this.emptySince = null;
     this.groundDrops.clear(); this.placedChests.clear(); this.placedTorches.clear();
     this.placedWalls.clear(); this.placedTotems.clear(); this.placedStructures.clear();
-    this.placedFloorTiles.clear(); this.farmingService.clear(); this.placedBoats.clear(); this.placedTanks.clear();
+    this.placedFloorTiles.clear(); this.farmingService.clear(); this.placedBoats.clear(); this.placedTanks.clear(); this.placedVipers.clear();
     this.brokenTotemZones.clear(); this.pendingTreeRespawns.clear(); this.pendingRockRespawns.clear();
     this.pendingBushRespawns.clear(); this.pendingMushroomRespawns.clear(); this.offlineSoloOwners.clear();
     if (typeof explicitSeed === 'number') this.tribeManager.clear();
@@ -624,7 +624,7 @@ export class WorldRoom {
         this.dayNumber > 1 || this.tickAccumulator > 0 || this.placedTotems.size > 0 ||
         this.brokenTotemZones.size > 0 || this.placedWalls.size > 0 || this.placedStructures.size > 0 ||
         this.placedChests.size > 0 || this.placedTorches.size > 0 || this.placedBoats.size > 0 ||
-        this.placedTanks.size > 0 || this.farmingService.tiles.size > 0 || this.placedFloorTiles.size > 0 ||
+        this.placedTanks.size > 0 || this.placedVipers.size > 0 || this.farmingService.tiles.size > 0 || this.placedFloorTiles.size > 0 ||
         this.hasNonSeashellGroundDrops();
       if (
         this.emptySince !== null && now - this.emptySince >= CONFIG.EMPTY_RESET_GRACE_MS &&

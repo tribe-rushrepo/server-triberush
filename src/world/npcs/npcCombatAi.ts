@@ -66,6 +66,7 @@ export function stepSingleNpcAi(
     if (
       existing &&
       !existing.isDead &&
+      !existing.isAirborneInViper &&
       now >= existing.spawnProtectedUntil &&
       !isInsidePlayerSafeSpawn(existing.x, existing.y, 140) &&
       Math.hypot(existing.x - npc.homeX, existing.y - npc.homeY) <= (npc.isRaider ? 1100 : CONFIG.NPC_TRIBE_LEASH_RADIUS)
@@ -78,7 +79,7 @@ export function stepSingleNpcAi(
   if (!targetPlayer) {
     let bestD = spotRadius;
     for (const p of ctx.playersById.values()) {
-      if (p.isDead || now < p.spawnProtectedUntil) continue;
+      if (p.isDead || p.isAirborneInViper || now < p.spawnProtectedUntil) continue;
       if (isInsidePlayerSafeSpawn(p.x, p.y, 140)) continue;
       const d = Math.hypot(p.x - npc.x, p.y - npc.y);
       if (d <= bestD) { bestD = d; targetPlayer = p; }

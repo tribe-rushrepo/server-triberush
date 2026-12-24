@@ -60,7 +60,7 @@ export class CombatService {
     callbacks: CombatCallbacks
   ): void {
     const now = Date.now();
-    if (victim.isDead || now < victim.spawnProtectedUntil) return;
+    if (victim.isDead || victim.isAirborneInViper || now < victim.spawnProtectedUntil) return;
     if (victim.isAdmin && victim.hasLimitless && victim.limitlessActive && victim.infinityActive) {
       callbacks.onBroadcastProximityEvent(victim.x, victim.y, {
         type: 'LIMITLESS_FX',
@@ -123,7 +123,7 @@ export class CombatService {
 
     for (let i = 0; i < nearbyPlayers.length; i++) {
       const target = nearbyPlayers[i];
-      if (target.id === attacker.id || target.isDead) continue;
+      if (target.id === attacker.id || target.isDead || target.isAirborneInViper) continue;
 
       // Zero Friendly Fire between same-Tribe allies!
       if (tribeManager.areAllies(attacker, target)) continue;

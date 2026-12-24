@@ -280,7 +280,7 @@ export class ProjectileService {
     const nearPlayers = ctx.spatialGrid.queryNearby(midX, midY, segHalf + 40);
     for (let i = 0; i < nearPlayers.length; i++) {
       const p = nearPlayers[i];
-      if (p.isDead) continue;
+      if (p.isDead || p.isAirborneInViper) continue;
       if (!arrow.isNpc && p.id === arrow.ownerId) continue;
       if (!arrow.isNpc && arrow.ownerTribeId && p.tribeId === arrow.ownerTribeId) continue;
       const t = segmentToCircleT(ax, ay, bx, by, p.x, p.y, CONFIG.PLAYER_RADIUS + 4);

@@ -1,5 +1,7 @@
 export * from './tankTypes.js';
+export * from './viperTypes.js';
 import type { TankSeatRole } from './tankTypes.js';
+import type { ViperSeatRole } from './viperTypes.js';
 
 export type MarblePaletteId =
   | 'crimson'
@@ -554,6 +556,7 @@ export interface PlayerProfileData {
   hasAdminBarrettM82?: boolean;
   hasDeerFriendGrant?: boolean;
   hasAdminTank?: boolean;
+  hasAdminViper?: boolean;
   isBanned: boolean;
   banReason?: string | null;
 }
@@ -580,6 +583,7 @@ export interface ActiveWorldPlayer {
   hasAdminBarrettM82?: boolean;
   hasDeerFriendGrant?: boolean;
   hasAdminTank?: boolean;
+  hasAdminViper?: boolean;
   equippedMaskId?: string | null;
   limitlessActive?: boolean;
   infinityActive?: boolean;
@@ -667,6 +671,9 @@ export interface ActiveWorldPlayer {
   boatLocalY?: number;
   aboardTankId?: number | null;
   aboardTankSeat?: TankSeatRole | null;
+  aboardViperId?: number | null;
+  aboardViperSeat?: ViperSeatRole | null;
+  isAirborneInViper?: boolean;
   lastUrchinPrickAt?: number;
   waterBucketCharges?: number;
   lastHoeAt?: number;

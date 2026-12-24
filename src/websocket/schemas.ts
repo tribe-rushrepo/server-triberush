@@ -143,7 +143,8 @@ export const BlueprintPlaceBuildSchema = z.object({
     'watchtower',
     'dock_hut',
     'pirate_boat',
-    'm1_abrams_tank'
+    'm1_abrams_tank',
+    'ah1z_viper'
   ]),
   targetX: z.number(),
   targetY: z.number(),
@@ -416,6 +417,31 @@ export const TankFireSchema = z.object({
   targetDist: z.number().min(0).max(2000).optional()
 });
 
+export const ViperInteractSchema = z.object({
+  type: z.literal('VIPER_INTERACT'),
+  viperId: z.number().int().min(0),
+  action: z.enum(['board_pilot', 'board_gunner', 'board_auto', 'exit', 'toggle_engine', 'eject_gunner', 'recall'])
+});
+
+export const ViperInputSchema = z.object({
+  type: z.literal('VIPER_INPUT'),
+  moveForward: z.number().min(-1).max(1).optional(),
+  strafe: z.number().min(-1).max(1).optional(),
+  yaw: z.number().min(-1).max(1).optional(),
+  lift: z.number().min(-1).max(1).optional(),
+  aimAngle: z.number().optional(),
+  m197Held: z.boolean().optional()
+});
+
+export const ViperFireSchema = z.object({
+  type: z.literal('VIPER_FIRE'),
+  action: z.enum(['m197_start', 'm197_stop', 'missile', 'rearm', 'switch_missile']),
+  missileKind: z.enum(['hellfire', 'sidewinder']).optional(),
+  aimAngle: z.number().optional(),
+  targetX: z.number().finite().optional(),
+  targetY: z.number().finite().optional()
+});
+
 export const ClientMessageSchema = z.discriminatedUnion('type', [
   JoinWorldSchema,
   LeaveWorldSchema,
@@ -478,7 +504,10 @@ export const ClientMessageSchema = z.discriminatedUnion('type', [
   UndergroundPortalSchema,
   TankInteractSchema,
   TankInputSchema,
-  TankFireSchema
+  TankFireSchema,
+  ViperInteractSchema,
+  ViperInputSchema,
+  ViperFireSchema
 ]);
 
 export type ClientMessage = z.infer<typeof ClientMessageSchema>;

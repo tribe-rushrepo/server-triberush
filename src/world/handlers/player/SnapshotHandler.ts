@@ -173,6 +173,9 @@ export function buildDynamicWorldStateSnapshot(ctx: WorldRoomContext) {
     tanks: Array.from(ctx.placedTanks.values()).map((t) =>
       ctx.adminTankService.serializeTank(t, ctx.playersById)
     ),
+    vipers: Array.from(ctx.placedVipers.values()).map((v) =>
+      ctx.adminViperService.serializeViper(v, ctx.playersById)
+    ),
     leaderboard: ctx.getLeaderboardEntries(),
     tribes: ctx.getTribeSummaries()
   };

@@ -30,6 +30,13 @@ import {
   handleTankInteractAsync
 } from '../world/handlers/admin/AdminTankHandler.js';
 import { TANK_GRANT_KEY, TANK_ITEM_ID } from '../models/tankTypes.js';
+import {
+  handlePlaceAdminViperAsync,
+  handleViperFireAsync,
+  handleViperInputCore,
+  handleViperInteractAsync
+} from '../world/handlers/admin/AdminViperHandler.js';
+import { VIPER_GRANT_KEY, VIPER_ITEM_ID } from '../models/viperTypes.js';
 import { handleGrabStruggleCore } from '../world/handlers/combat/WildlifeStatusHandler.js';
 import { packetRateGuard } from './packetRateGuard.js';
 import type { ClientMessage } from './schemas.js';
@@ -107,24 +114,27 @@ export async function dispatchClientMessage(
         return;
       }
       if (profile.isAdmin) {
-        const [limitlessGrant, kitsuneGrant, barrettGrant, deerFriendGrant, tankGrant] = await Promise.all([
+        const [limitlessGrant, kitsuneGrant, barrettGrant, deerFriendGrant, tankGrant, viperGrant] = await Promise.all([
           tribeRushAuthService.verifyAdminGrantAsync(playerId, LIMITLESS_GRANT_KEY, { forceFresh: true }),
           tribeRushAuthService.verifyAdminGrantAsync(playerId, KITSUNE_MASK_GRANT_KEY, { forceFresh: true }),
           tribeRushAuthService.verifyAdminGrantAsync(playerId, BARRETT_M82_GRANT_KEY, { forceFresh: true }),
           tribeRushAuthService.verifyAdminGrantAsync(playerId, 'deer_friend_hart', { forceFresh: true }),
-          tribeRushAuthService.verifyAdminGrantAsync(playerId, TANK_GRANT_KEY, { forceFresh: true })
+          tribeRushAuthService.verifyAdminGrantAsync(playerId, TANK_GRANT_KEY, { forceFresh: true }),
+          tribeRushAuthService.verifyAdminGrantAsync(playerId, VIPER_GRANT_KEY, { forceFresh: true })
         ]);
         profile.hasLimitless = limitlessGrant.allowed;
         profile.hasAdminKitsuneMask = kitsuneGrant.allowed;
         profile.hasAdminBarrettM82 = barrettGrant.allowed;
         profile.hasDeerFriendGrant = deerFriendGrant.allowed;
         profile.hasAdminTank = tankGrant.allowed;
+        profile.hasAdminViper = viperGrant.allowed;
       } else {
         profile.hasLimitless = false;
         profile.hasAdminKitsuneMask = false;
         profile.hasAdminBarrettM82 = false;
         profile.hasDeerFriendGrant = false;
         profile.hasAdminTank = false;
+        profile.hasAdminViper = false;
       }
       const alreadyInWorld = Boolean(worldRoom.getPlayer(playerId));
       if (
@@ -371,6 +381,10 @@ export async function dispatchClientMessage(
     case 'BLUEPRINT_PLACE_BUILD': {
       if (msg.itemId === TANK_ITEM_ID) {
         sendNoticeIfError(ctx, await handlePlaceAdminTankAsync({ ctx: worldRoom.getRoomContext(), playerId, targetX: msg.targetX, targetY: msg.targetY, placementMode: msg.placementMode, authService: tribeRushAuthService }));
+        return;
+      }
+      if (msg.itemId === VIPER_ITEM_ID) {
+        sendNoticeIfError(ctx, await handlePlaceAdminViperAsync({ ctx: worldRoom.getRoomContext(), playerId, targetX: msg.targetX, targetY: msg.targetY, placementMode: msg.placementMode, authService: tribeRushAuthService }));
         return;
       }
       sendNoticeIfError(ctx, worldRoom.handleBlueprintPlaceBuild(playerId, msg.itemId, msg.targetX, msg.targetY, msg.orientation, msg.rotationQuarter as 0 | 1 | 2 | 3 | undefined, msg.placementMode));
@@ -637,6 +651,19 @@ export async function dispatchClientMessage(
     case 'TANK_FIRE': {
       const tfRes = await handleTankFireAsync({ ctx: worldRoom.getRoomContext(), playerId, action: msg.action, aimAngle: msg.aimAngle, targetDist: msg.targetDist, authService: tribeRushAuthService });
       if (!tfRes.ok && tfRes.error && tfRes.error !== 'Main 120mm cannon is still reloading.') sendNoticeIfError(ctx, tfRes);
+      return;
+    }
+    case 'VIPER_INTERACT': {
+      sendNoticeIfError(ctx, await handleViperInteractAsync({ ctx: worldRoom.getRoomContext(), playerId, viperId: msg.viperId, action: msg.action, authService: tribeRushAuthService }));
+      return;
+    }
+    case 'VIPER_INPUT': {
+      handleViperInputCore(worldRoom.getRoomContext(), playerId, msg);
+      return;
+    }
+    case 'VIPER_FIRE': {
+      const vfRes = await handleViperFireAsync({ ctx: worldRoom.getRoomContext(), playerId, action: msg.action, missileKind: msg.missileKind, aimAngle: msg.aimAngle, targetX: msg.targetX, targetY: msg.targetY, authService: tribeRushAuthService });
+      if (!vfRes.ok && vfRes.error && !vfRes.error.includes('cycling') && !vfRes.error.includes('rearming')) sendNoticeIfError(ctx, vfRes);
       return;
     }
   }

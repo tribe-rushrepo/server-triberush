@@ -148,7 +148,7 @@ export function crushObstaclesAndEnemiesInTankPath(
 
   // 3. Crush Enemy Players, Wild Animals & NPCs in the Way (respects own-Tribe, Spawn Shield & Infinity!)
   for (const victim of ctx.playersById.values()) {
-    if (victim.isDead || victim.aboardTankId === tank.id) continue;
+    if (victim.isDead || victim.aboardTankId === tank.id || victim.isAirborneInViper) continue;
     if (victim.worldLayer && victim.worldLayer !== 'surface') continue;
     const dx = victim.x - cx;
     const dy = victim.y - cy;
@@ -266,7 +266,7 @@ export function stepTankProjectilesCore(
     }
 
     for (const target of ctx.playersById.values()) {
-      if (target.isDead || target.id === p.shooterId || target.aboardTankId === p.tankId) continue;
+      if (target.isDead || target.id === p.shooterId || target.aboardTankId === p.tankId || target.isAirborneInViper) continue;
       if (target.worldLayer && target.worldLayer !== 'surface') continue;
       if (p.shooterTribeId && target.tribeId === p.shooterTribeId) continue;
       const t = segmentToCircleT(prevX, prevY, nextX, nextY, target.x, target.y, CONFIG.PLAYER_RADIUS + rPad);
@@ -360,7 +360,7 @@ function detonateCannonShell(
   });
 
   for (const victim of ctx.playersById.values()) {
-    if (victim.isDead || victim.aboardTankId === p.tankId) continue;
+    if (victim.isDead || victim.aboardTankId === p.tankId || victim.isAirborneInViper) continue;
     if (victim.worldLayer && victim.worldLayer !== 'surface') continue;
     if (p.shooterTribeId && victim.tribeId === p.shooterTribeId) continue;
     if (victim.id === p.shooterId) continue;

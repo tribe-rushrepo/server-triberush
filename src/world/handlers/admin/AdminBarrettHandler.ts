@@ -394,7 +394,7 @@ export async function handleBarrettFireAsync(params: {
   }
 
   for (const p of ctx.playersById.values()) {
-    if (p.isDead || p.id === player.id) continue;
+    if (p.isDead || p.id === player.id || p.isAirborneInViper) continue;
     if (ctx.tribeManager.areAllies(player, p)) continue;
     const t = segmentToCircleT(ax, ay, bx, by, p.x, p.y, CONFIG.PLAYER_RADIUS + 4);
     if (t !== null && t < bestT) {

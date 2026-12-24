@@ -13,6 +13,7 @@ import { canPlayerUseFrostPolearm, handleToggleAdminPolearmCore } from './AdminP
 import { handleToggleLimitlessAsync } from './AdminLimitlessHandler.js';
 import { handleAdminGiveBarrettAsync, isBarrettAlias } from './AdminBarrettHandler.js';
 import { handleAdminSummonTankAsync, isTankSummonAlias } from './AdminTankHandler.js';
+import { handleAdminSummonViperAsync, isViperSummonAlias } from './AdminViperHandler.js';
 import type { WorldRoomContext } from '../roomContext.js';
 
 export type ForceDisconnectPlayerFn = (
@@ -264,6 +265,19 @@ export async function handleAdminSlashCommandCore(params: {
     }
     adminCmdCooldownByPlayer.set(actor.id, now);
     const res = await handleAdminSummonTankAsync({ ctx, actor, subArg: parsed.restArgs, authService, now });
+    return { handled: true, ok: res.ok, command: cmd, error: res.error };
+  }
+
+  // Admin AH-1Z Viper Helicopter: /summon viper [recall] — Zero-Trust live SQL grant check (vehicle_ah1z_viper)
+  if (cmd === 'summon' && isViperSummonAlias(parsed.targetToken)) {
+    if (!actor.isAdmin) return { handled: true, ok: false };
+    const lastCmdAtViper = adminCmdCooldownByPlayer.get(actor.id) || 0;
+    if (now - lastCmdAtViper < 1000) {
+      ctx.emitPlayerEvent(actor.id, { type: 'ACTION_NOTICE', message: 'Wait a moment before running another admin command.' });
+      return { handled: true, ok: false, command: cmd, error: 'Rate limited.' };
+    }
+    adminCmdCooldownByPlayer.set(actor.id, now);
+    const res = await handleAdminSummonViperAsync({ ctx, actor, subArg: parsed.restArgs, authService, now });
     return { handled: true, ok: res.ok, command: cmd, error: res.error };
   }
 

@@ -235,6 +235,12 @@ export function getBlueprintSummaryForPlayerCore(
       summary.storedBuilds = { ...summary.storedBuilds, m1_abrams_tank: tankCount };
     }
   }
+  if (player.isAdmin && player.hasAdminViper) {
+    const viperCount = ctx.adminViperService.getAdminBlueprintCount(player.id);
+    if (viperCount > 0) {
+      summary.storedBuilds = { ...summary.storedBuilds, ah1z_viper: viperCount };
+    }
+  }
   return summary;
 }
 

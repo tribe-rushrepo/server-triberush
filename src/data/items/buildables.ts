@@ -641,5 +641,22 @@ export const ADMIN_VEHICLE_ITEMS: readonly Omit<ItemDefinition, 'netId'>[] = [
       maxHp: 25000,
       requiresTotem: false
     }
+  },
+  {
+    id: 'ah1z_viper',
+    name: 'AH-1Z Viper',
+    category: 'Build',
+    maxStack: 1,
+    iconKey: 'ah1z_viper',
+    handStyle: 'held_item',
+    adminOnlyVehicle: true,
+    placeable: {
+      kind: 'ah1z_viper',
+      maxDistance: 420,
+      tilesW: 5,
+      tilesH: 4,
+      maxHp: 18000,
+      requiresTotem: false
+    }
   }
 ];
