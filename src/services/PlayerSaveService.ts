@@ -14,6 +14,15 @@ import {
   encodeSlotTuple,
   type EncodedSlotTuple
 } from '../world/handlers/player/ToolDurabilityHelper.js';
+import {
+  encodePlayerStateColumn,
+  extractTouchHudLayoutFromColumn,
+  sanitizeTouchHudLayout,
+  type SavedTouchHudLayout
+} from './touchHudLayoutHelper.js';
+
+export type { SavedTouchHudLayout };
+export { sanitizeTouchHudLayout };
 
 export type PersistenceMode = 'supabase_service_role' | 'supabase_anon_warning' | 'ram_only';
 
@@ -57,6 +66,7 @@ export interface LoadedPlayerSave {
   storedBuilds: BlueprintStoredBuilds;
   lastBlueprintDeployAt: number;
   playerState: SavedPlayerWorldState | null;
+  touchLayout?: SavedTouchHudLayout | null;
 }
 
 export interface LoadPlayerSaveResult {
@@ -353,7 +363,8 @@ export class PlayerSaveService {
         blueprint: null,
         storedBuilds: {},
         lastBlueprintDeployAt: 0,
-        playerState: null
+        playerState: null,
+        touchLayout: null
       };
       this.memorySaves.set(ownerId, entry);
     }
@@ -370,7 +381,8 @@ export class PlayerSaveService {
       !entry.blueprint &&
       !hasStoredBuilds &&
       !cooldownActive &&
-      !entry.playerState
+      !entry.playerState &&
+      !entry.touchLayout
     );
   }
 
@@ -407,7 +419,7 @@ export class PlayerSaveService {
       updated_at: new Date(now).toISOString()
     };
     if (this.supportsPlayerStateCol) {
-      baseRow.player_state = entry.playerState;
+      baseRow.player_state = encodePlayerStateColumn(entry.playerState, entry.touchLayout ?? null);
     }
 
     try {
@@ -448,15 +460,18 @@ export class PlayerSaveService {
   public async loadPlayerSaveStrict(
     ownerId: string,
     maxAttempts = 3,
-    retryDelayMs = 600
+    retryDelayMs = 600,
+    skipQueueWait = false
   ): Promise<LoadPlayerSaveResult> {
     if (!isPersistableAccount(ownerId)) {
       return { ok: true, save: null, attempts: 0 };
     }
 
-    const inflight = this.writeQueues.get(ownerId);
-    if (inflight) {
-      await inflight;
+    if (!skipQueueWait) {
+      const inflight = this.writeQueues.get(ownerId);
+      if (inflight) {
+        await inflight;
+      }
     }
 
     if (!this.supabase) {
@@ -510,7 +525,8 @@ export class PlayerSaveService {
             blueprint: decodedBp.blueprint,
             storedBuilds: decodedBp.storedBuilds,
             lastBlueprintDeployAt: Number(data.last_blueprint_deploy_at || 0),
-            playerState: sanitizePlayerWorldState(data.player_state)
+            playerState: sanitizePlayerWorldState(data.player_state),
+            touchLayout: extractTouchHudLayoutFromColumn(data.player_state)
           };
           this.memorySaves.set(ownerId, loaded);
           return { ok: true, save: loaded, attempts: attempt };
@@ -571,7 +587,11 @@ export class PlayerSaveService {
   public async clearPlayerInventory(ownerId: string, clearPlayerState = true): Promise<void> {
     if (!isPersistableAccount(ownerId)) return;
     await this.enqueueWrite(ownerId, async () => {
-      const entry = this.memorySaves.get(ownerId);
+      let entry = this.memorySaves.get(ownerId);
+      if (!entry && this.supabase && clearPlayerState) {
+        const fetched = await this.loadPlayerSaveStrict(ownerId, 1, 0, true);
+        entry = fetched.ok && fetched.save ? fetched.save : undefined;
+      }
       if (entry) {
         entry.inventory = null;
         if (clearPlayerState) {
@@ -600,6 +620,25 @@ export class PlayerSaveService {
         console.error('[TRIBERUSH-SAVE] clear threw:', ownerId, err);
       }
     });
+  }
+
+  public async saveTouchHudLayout(
+    ownerId: string,
+    layout: SavedTouchHudLayout | null
+  ): Promise<SavedTouchHudLayout | null> {
+    const clean = layout === null ? null : sanitizeTouchHudLayout(layout);
+    if (!isPersistableAccount(ownerId)) return clean;
+    await this.enqueueWrite(ownerId, async () => {
+      let entry = this.memorySaves.get(ownerId);
+      if (!entry && this.supabase) {
+        const fetched = await this.loadPlayerSaveStrict(ownerId, 1, 0, true);
+        if (fetched.ok && fetched.save) entry = fetched.save;
+      }
+      if (!entry) entry = this.getOrCreateMem(ownerId);
+      entry.touchLayout = clean;
+      await this.persistRow(ownerId, entry);
+    });
+    return clean;
   }
 
   public async saveBlueprintState(

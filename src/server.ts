@@ -9,6 +9,7 @@ import { CONFIG } from './config/index.js';
 dns.setDefaultResultOrder('ipv4first');
 import { getClientCatalogPayload } from './data/items/index.js';
 import { tribeRushAuthService } from './services/AuthService.js';
+import { playerSaveService, sanitizeTouchHudLayout } from './services/PlayerSaveService.js';
 import { worldPersistenceService } from './services/WorldPersistenceService.js';
 import { webSocketManager } from './websocket/WebSocketManager.js';
 import { SsoExchangeSchema } from './websocket/schemas.js';
@@ -38,7 +39,7 @@ async function main() {
 
   await fastify.register(cors, {
     origin: allowedOrigins,
-    methods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     allowedHeaders: ['Content-Type', 'Authorization'],
     credentials: true
   });
@@ -90,6 +91,17 @@ async function main() {
     };
   });
 
+  const resolveLobbyAccountMeta = async (playerId: string) => {
+    const tm = webSocketManager.worldRoom.tribeManager;
+    const tribeId = tm.findTribeIdForMember(playerId);
+    const tribeTag = tribeId ? (tm.getTribeMeta(tribeId)?.tag ?? null) : null;
+    const saved = await playerSaveService.loadPlayerSave(playerId);
+    return {
+      tribeTag,
+      touchLayout: saved?.touchLayout ?? null
+    };
+  };
+
   // Federated Cross-Account SSO Exchange
   fastify.post(
     '/api/auth/sso-exchange',
@@ -104,10 +116,15 @@ async function main() {
       const result = parsed.data.hubToken
         ? await tribeRushAuthService.exchangeHubToken(parsed.data.hubToken)
         : await tribeRushAuthService.exchangeSsoCode(parsed.data.code!);
+      const meta = await resolveLobbyAccountMeta(result.player.id);
       return reply.send({
         success: true,
         token: result.token,
-        player: result.player
+        player: {
+          ...result.player,
+          tribeTag: meta.tribeTag,
+          touchLayout: meta.touchLayout
+        }
       });
     } catch (err: any) {
       const status = typeof err?.statusCode === 'number' ? err.statusCode : 401;
@@ -143,14 +160,50 @@ async function main() {
       });
     }
 
+    const meta = isReadOnly
+      ? { tribeTag: null, touchLayout: null }
+      : await resolveLobbyAccountMeta(player.id);
+
     return reply.send({
       player: {
         ...player,
         wins: 0,
-        losses: 0
+        losses: 0,
+        tribeTag: meta.tribeTag,
+        touchLayout: meta.touchLayout
       }
     });
   });
+
+  // Account-Synced Mobile Controls Customizer Persistence (JWT-authenticated, strict schema clamp)
+  fastify.put(
+    '/api/player/controls',
+    { config: { rateLimit: { max: 15, timeWindow: '1 minute' } } },
+    async (req: any, reply) => {
+      const authHeader = req.headers.authorization;
+      if (!authHeader || !authHeader.startsWith('Bearer ')) {
+        return reply.status(401).send({ error: 'Missing Authorization header.' });
+      }
+      const verified = tribeRushAuthService.verifyToken(authHeader.slice(7));
+      if (!verified) {
+        return reply.status(401).send({ error: 'Invalid or expired token.' });
+      }
+      const body = req.body as { layout?: unknown } | null | undefined;
+      if (!body || typeof body !== 'object' || !('layout' in body)) {
+        return reply.status(400).send({ error: 'Missing layout field.' });
+      }
+      if (body.layout === null) {
+        await playerSaveService.saveTouchHudLayout(verified.playerId, null);
+        return reply.send({ ok: true, touchLayout: null });
+      }
+      const clean = sanitizeTouchHudLayout(body.layout);
+      if (!clean) {
+        return reply.status(400).send({ error: 'Invalid mobile controls layout.' });
+      }
+      const saved = await playerSaveService.saveTouchHudLayout(verified.playerId, clean);
+      return reply.send({ ok: true, touchLayout: saved });
+    }
+  );
 
   // Real-Time Open-World WebSocket Endpoint
   fastify.get('/ws', { websocket: true }, (socket, req: any) => {
