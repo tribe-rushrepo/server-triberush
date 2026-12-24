@@ -474,7 +474,7 @@ export function sampleCaveFieldAt(
     const e = entrances[i];
     const quickDx = Math.abs(wx - e.waterCaveX);
     const quickDy = Math.abs(wy - e.waterCaveY);
-    if ((quickDx > 2900 || quickDy > 2900) && (Math.abs(wx - e.x) > 1200 || Math.abs(wy - e.y) > 1200)) {
+    if ((quickDx > 3600 || quickDy > 3600) && (Math.abs(wx - e.x) > 1600 || Math.abs(wy - e.y) > 1600)) {
       continue;
     }
 

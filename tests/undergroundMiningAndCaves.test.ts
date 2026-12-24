@@ -580,5 +580,42 @@ describe('Iron Ore Rocks, Ruined Mineshafts & Massive 520k World Cave System', (
       Math.hypot(saved.x - e0.x, saved.y - (e0.y + 135)) < 10,
       'Cave disconnect snapshot must store surfaceReturnX/Y'
     );
+
+    // 6. Cave field continuity along Entrance -> Water Cave -> Linked Far-Exit corridors (zero straight-line cutoff walls)
+    for (let i = 0; i < Math.min(entrances.length, 8); i++) {
+      const ent = entrances[i];
+      const legs: ReadonlyArray<readonly [number, number, number, number]> = [
+        [ent.x, ent.y, ent.waterCaveX, ent.waterCaveY],
+        [ent.waterCaveX, ent.waterCaveY, ent.linkedExitEntryX, ent.linkedExitEntryY],
+        [ent.linkedExitEntryX, ent.linkedExitEntryY, ent.linkedExitMouthX, ent.linkedExitMouthY]
+      ];
+      for (const [ax, ay, bx, by] of legs) {
+        const legSteps = 16;
+        let prevOpen = sampleCaveFieldAt(ax, ay, room.world.seed, room.world.size).openness;
+        for (let s = 1; s <= legSteps; s++) {
+          const t = s / legSteps;
+          const sx = ax + (bx - ax) * t;
+          const sy = ay + (by - ay) * t;
+          const sample = sampleCaveFieldAt(sx, sy, room.world.seed, room.world.size);
+          assert.ok(
+            Number.isFinite(sample.openness) && sample.openness > 0.02,
+            `Entrance ${ent.id} corridor blocked at t=${t.toFixed(2)} (openness=${sample.openness})`
+          );
+          assert.ok(
+            Math.abs(sample.openness - prevOpen) < 0.45,
+            `Discontinuity jump along entrance ${ent.id} corridor at t=${t.toFixed(2)}`
+          );
+          prevOpen = sample.openness;
+        }
+      }
+      // Verify zero step discontinuity across the 2048px chunk boundary nearest to this cave's Water Cave
+      const chunkBorderX = Math.round(ent.waterCaveX / CAVE_CHUNK_SIZE) * CAVE_CHUNK_SIZE;
+      const leftS = sampleCaveFieldAt(chunkBorderX - 2, ent.waterCaveY, room.world.seed, room.world.size);
+      const rightS = sampleCaveFieldAt(chunkBorderX + 2, ent.waterCaveY, room.world.seed, room.world.size);
+      assert.ok(
+        Math.abs(leftS.openness - rightS.openness) < 0.05,
+        `Chunk boundary X=${chunkBorderX} discontinuity for entrance ${ent.id}`
+      );
+    }
   });
 });
