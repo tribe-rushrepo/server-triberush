@@ -9,7 +9,8 @@ import {
   VIPER_HELLFIRE_SPLASH_RADIUS,
   VIPER_ITEM_ID,
   VIPER_M197_DAMAGE,
-  VIPER_SIDEWINDER_SPLASH_RADIUS
+  VIPER_SIDEWINDER_SPLASH_RADIUS,
+  VIPER_WORLD_SCALE
 } from '../models/viperTypes.js';
 import { isDeerProtectedFromAttacker } from './animals/biomeWildlifeCatalog.js';
 import {
@@ -76,13 +77,14 @@ export function emitViperProximityEvent(
 }
 
 export function getViperLocalToWorld(
-  viper: Pick<WorldPlacedViper, 'x' | 'y' | 'heading'>,
+  viper: Pick<WorldPlacedViper, 'x' | 'y' | 'heading' | 'altitude'>,
   lx: number,
   ly: number
 ): { x: number; y: number } {
+  const sc = VIPER_WORLD_SCALE * (1 + (viper.altitude || 0) * 0.16);
   const c = Math.cos(viper.heading);
   const s = Math.sin(viper.heading);
-  return { x: viper.x + lx * c - ly * s, y: viper.y + lx * s + ly * c };
+  return { x: viper.x + (lx * c - ly * s) * sc, y: viper.y + (lx * s + ly * c) * sc };
 }
 
 export function stepViperProjectilesCore(
@@ -372,6 +374,37 @@ function applyM197RoundImpact(
         ctx.world.removeSolidCollider('rock', rk.id, rk.x, rk.y, rk.radius);
       }
       ctx.emitRosterEvent({ type: 'ROCK_HIT', id: rk.id, hp: rk.hp, maxHp: rk.maxHp, destroyed });
+    }
+    return;
+  }
+
+  // 20mm HEI ground-detonation mini-splash (48px) when round impacts terrain at aimed crosshair
+  const heiSplashR = 48;
+  for (const victim of ctx.playersById.values()) {
+    if (victim.isDead || victim.id === p.shooterId || victim.aboardViperId === p.viperId) continue;
+    if (victim.worldLayer && victim.worldLayer !== 'surface') continue;
+    if (p.shooterTribeId && victim.tribeId === p.shooterTribeId) continue;
+    if (Math.hypot(victim.x - hx, victim.y - hy) > heiSplashR + CONFIG.PLAYER_RADIUS) continue;
+    if (now < victim.spawnProtectedUntil) continue;
+    if (isPlayerProtectedByInfinity(victim)) { emitInfinityDeflectFx(ctx, victim, hx, hy); continue; }
+    if (shooter) {
+      applyLimitlessDamageToPlayer({ ctx, actor: shooter, target: victim, damage: dmg, kbVx: dx * 220, kbVy: dy * 220, weaponId: VIPER_ITEM_ID, weaponLabel: 'AH-1Z M197 20mm Cannon', now, ignoreIframes: true });
+    } else {
+      ctx.combatService.applyEnvironmentalDamage(victim, dmg, 'Eliminated by AH-1Z M197 20mm Cannon', combatCb);
+    }
+  }
+  if (shooter) {
+    for (const animal of ctx.animalService.queryNearby(hx, hy, heiSplashR + 30)) {
+      if (animal.isDead || isDeerProtectedFromAttacker(shooter, animal.kind)) continue;
+      if (Math.hypot(animal.x - hx, animal.y - hy) <= heiSplashR + animal.radius) {
+        applyLimitlessDamageToAnimal({ ctx, actor: shooter, animal, damage: Math.round(dmg * 1.35), kbVx: dx * 220, kbVy: dy * 220, weaponId: VIPER_ITEM_ID, now });
+      }
+    }
+    for (const npc of ctx.npcTribeService.queryNearbyNpcs(hx, hy, heiSplashR + 30)) {
+      if (npc.isDead) continue;
+      if (Math.hypot(npc.x - hx, npc.y - hy) <= heiSplashR + npc.radius) {
+        ctx.npcTribeService.damageNpcWarrior(ctx, npc.id, Math.round(dmg * 1.35), dx, dy, 240, shooter, now);
+      }
     }
   }
 }

@@ -142,7 +142,7 @@ export async function handlePlaceAdminViperAsync(params: {
   if (ctx.adminViperService.getAdminBlueprintCount(player.id) <= 0) {
     return { ok: false, error: 'Run /summon viper first to add AH-1Z Viper to your Blueprint.' };
   }
-  if (Math.hypot(targetX - player.x, targetY - player.y) > 480) {
+  if (Math.hypot(targetX - player.x, targetY - player.y) > 560) {
     return { ok: false, error: 'Move closer to place the AH-1Z Viper.' };
   }
 
@@ -189,6 +189,9 @@ export async function handlePlaceAdminViperAsync(params: {
     strafe: 0,
     yawInput: 0,
     liftInput: 0,
+    boostHeld: false,
+    desiredTargetX: null,
+    desiredTargetY: null,
     m197Held: false,
     m197Heat: 0,
     m197Overheated: false,
@@ -291,7 +294,7 @@ export async function handleViperInteractAsync(params: {
   if (viper.altitude > 0.22) {
     return { ok: false, error: 'The AH-1Z Viper must land before crew can board.' };
   }
-  if (Math.hypot(player.x - viper.x, player.y - viper.y) > 255) {
+  if (Math.hypot(player.x - viper.x, player.y - viper.y) > 335) {
     return { ok: false, error: 'Walk closer to board the AH-1Z Viper.' };
   }
 
@@ -354,7 +357,10 @@ export function handleViperInputCore(
     strafe?: number;
     yaw?: number;
     lift?: number;
+    boost?: boolean;
     aimAngle?: number;
+    targetX?: number;
+    targetY?: number;
     m197Held?: boolean;
   }
 ): boolean {
@@ -377,10 +383,17 @@ export function handleViperInputCore(
     if (typeof input.lift === 'number' && Number.isFinite(input.lift)) {
       viper.liftInput = Math.max(-1, Math.min(1, input.lift));
     }
-    // Live M197 Handover: Pilot controls M197 aim & fire ONLY when Front Gunner seat is EMPTY!
+    if (typeof input.boost === 'boolean') {
+      viper.boostHeld = input.boost;
+    }
+    // Live M197 Handover: Pilot controls M197 aim, ground target & fire ONLY when Front Gunner seat is EMPTY!
     if (!viper.gunnerPlayerId) {
       if (typeof input.aimAngle === 'number' && Number.isFinite(input.aimAngle)) {
         viper.desiredTurretAngle = input.aimAngle;
+      }
+      if (typeof input.targetX === 'number' && Number.isFinite(input.targetX) && typeof input.targetY === 'number' && Number.isFinite(input.targetY)) {
+        viper.desiredTargetX = input.targetX;
+        viper.desiredTargetY = input.targetY;
       }
       if (typeof input.m197Held === 'boolean') {
         viper.m197Held = input.m197Held;
@@ -394,6 +407,10 @@ export function handleViperInputCore(
     if (!canOperate) return false;
     if (typeof input.aimAngle === 'number' && Number.isFinite(input.aimAngle)) {
       viper.desiredTurretAngle = input.aimAngle;
+    }
+    if (typeof input.targetX === 'number' && Number.isFinite(input.targetX) && typeof input.targetY === 'number' && Number.isFinite(input.targetY)) {
+      viper.desiredTargetX = input.targetX;
+      viper.desiredTargetY = input.targetY;
     }
     if (typeof input.m197Held === 'boolean') {
       viper.m197Held = input.m197Held;
@@ -436,6 +453,10 @@ export async function handleViperFireAsync(params: {
       }
     }
     if (typeof aimAngle === 'number' && Number.isFinite(aimAngle)) viper.desiredTurretAngle = aimAngle;
+    if (typeof targetX === 'number' && Number.isFinite(targetX) && typeof targetY === 'number' && Number.isFinite(targetY)) {
+      viper.desiredTargetX = targetX;
+      viper.desiredTargetY = targetY;
+    }
     viper.m197Held = action === 'm197_start';
     return { ok: true };
   }

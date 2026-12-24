@@ -10,6 +10,8 @@ import {
   VIPER_AIRBORNE_IMMUNE_ALT,
   VIPER_ALT_CLIMB_RATE,
   VIPER_ALT_DESCEND_RATE,
+  VIPER_BOOST_ACCEL,
+  VIPER_BOOST_MAX_SPEED,
   VIPER_DRAG,
   VIPER_ENGINE_SPOOL_DOWN_RATE,
   VIPER_ENGINE_SPOOL_UP_RATE,
@@ -37,6 +39,7 @@ import {
   VIPER_SIDEWINDER_RAIL_MS,
   VIPER_SIDEWINDER_REARM_MS,
   VIPER_TURRET_MAX_OFFSET,
+  VIPER_WORLD_SCALE,
   VIPER_YAW_RATE
 } from '../models/viperTypes.js';
 import {
@@ -148,6 +151,7 @@ export class AdminViperService {
       engineOn: viper.engineOn,
       rpm: Number(viper.rpm.toFixed(3)),
       altitude: Number(viper.altitude.toFixed(3)),
+      boosting: Boolean(viper.boostHeld && viper.altitude > 0.08 && viper.pilotPlayerId),
       hp: Math.round(viper.hp),
       maxHp: viper.maxHp,
       ownerId: viper.ownerId,
@@ -196,6 +200,7 @@ export class AdminViperService {
       viper.strafe = 0;
       viper.yawInput = 0;
       viper.liftInput = 0;
+      viper.boostHeld = false;
       if (!viper.gunnerPlayerId) viper.m197Held = false;
     }
     if (viper.gunnerPlayerId === player.id) {
@@ -206,11 +211,11 @@ export class AdminViperService {
 
     const sideSign = prevSeat === 'gunner' ? 1 : -1;
     const perp = viper.heading + (Math.PI / 2) * sideSign;
-    let outX = viper.x + Math.cos(perp) * 108;
-    let outY = viper.y + Math.sin(perp) * 108;
+    let outX = viper.x + Math.cos(perp) * 146;
+    let outY = viper.y + Math.sin(perp) * 146;
     if (ctx.world.overlapsWaterOrMud(outX, outY, 24) || ctx.world.overlapsUndergroundPortal(outX, outY, 28)) {
-      outX = viper.x - Math.cos(perp) * 108;
-      outY = viper.y - Math.sin(perp) * 108;
+      outX = viper.x - Math.cos(perp) * 146;
+      outY = viper.y - Math.sin(perp) * 146;
     }
     const resolved = ctx.world.resolvePlayerPosition(outX, outY, CONFIG.PLAYER_RADIUS);
     player.x = resolved.x;
@@ -424,7 +429,7 @@ export class AdminViperService {
         }
       }
 
-      // Flight controls active when airborne (altitude > 0.08)
+      // Flight controls active when airborne (altitude > 0.08); Shift boost nearly doubles top speed!
       if (activePilot && viper.altitude > 0.08) {
         const yaw = Math.max(-1, Math.min(1, viper.yawInput));
         const targetAngVel = yaw * VIPER_YAW_RATE;
@@ -435,21 +440,24 @@ export class AdminViperService {
         const str = Math.max(-1, Math.min(1, viper.strafe));
         const cosH = Math.cos(viper.heading);
         const sinH = Math.sin(viper.heading);
-        const ax = (cosH * fwd - sinH * str) * VIPER_ACCEL;
-        const ay = (sinH * fwd + cosH * str) * VIPER_ACCEL;
+        const activeAccel = viper.boostHeld ? VIPER_BOOST_ACCEL : VIPER_ACCEL;
+        const activeMaxSpd = viper.boostHeld ? VIPER_BOOST_MAX_SPEED : VIPER_MAX_SPEED;
+        const ax = (cosH * fwd - sinH * str) * activeAccel;
+        const ay = (sinH * fwd + cosH * str) * activeAccel;
         viper.vx += ax * dt;
         viper.vy += ay * dt;
-        const dragFactor = Math.exp(-VIPER_DRAG * dt);
+        const dragFactor = Math.exp(-(viper.boostHeld ? 1.85 : VIPER_DRAG) * dt);
         viper.vx *= dragFactor;
         viper.vy *= dragFactor;
         const spd = Math.hypot(viper.vx, viper.vy);
-        if (spd > VIPER_MAX_SPEED) {
-          viper.vx = (viper.vx / spd) * VIPER_MAX_SPEED;
-          viper.vy = (viper.vy / spd) * VIPER_MAX_SPEED;
+        if (spd > activeMaxSpd) {
+          viper.vx = (viper.vx / spd) * activeMaxSpd;
+          viper.vy = (viper.vy / spd) * activeMaxSpd;
         }
         viper.x = Math.max(260, Math.min(ctx.world.size - 260, viper.x + viper.vx * dt));
         viper.y = Math.max(260, Math.min(ctx.world.size - 260, viper.y + viper.vy * dt));
       } else {
+        viper.boostHeld = false;
         viper.vx *= Math.exp(-6 * dt);
         viper.vy *= Math.exp(-6 * dt);
         viper.angularVel *= Math.exp(-8 * dt);
@@ -503,11 +511,20 @@ export class AdminViperService {
           viper.m197Heat = Math.min(100, viper.m197Heat + VIPER_M197_HEAT_PER_SHOT);
           if (viper.m197Heat >= 100) viper.m197Overheated = true;
 
-          const turretBase = getViperLocalToWorld(viper, 108, 0);
+          const sc = VIPER_WORLD_SCALE * (1 + viper.altitude * 0.16);
+          const turretBase = getViperLocalToWorld(viper, 106, 0);
           const spread = (Math.random() - 0.5) * (0.042 + (viper.m197Heat / 100) * 0.035);
           const ang = normalizeAngle(viper.turretAngle + spread);
-          const mx = turretBase.x + Math.cos(ang) * 44;
-          const my = turretBase.y + Math.sin(ang) * 44;
+          const mx = turretBase.x + Math.cos(ang) * 44 * sc;
+          const my = turretBase.y + Math.sin(ang) * 44 * sc;
+
+          // Ground-impact distance tracks the operator's live cursor so 20mm rounds chew up the ground right at aim!
+          let groundDist = VIPER_M197_MAX_RANGE;
+          if (typeof viper.desiredTargetX === 'number' && typeof viper.desiredTargetY === 'number') {
+            const rawDist = Math.hypot(viper.desiredTargetX - mx, viper.desiredTargetY - my);
+            const scatter = (Math.random() - 0.5) * 42;
+            groundDist = Math.max(95, Math.min(VIPER_M197_MAX_RANGE, rawDist + scatter));
+          }
 
           this.projectiles.push({
             id: this.nextProjSeq++,
@@ -525,18 +542,20 @@ export class AdminViperService {
             accel: 0,
             railAgeMs: 0,
             railMs: 0,
-            targetX: mx + Math.cos(ang) * VIPER_M197_MAX_RANGE,
-            targetY: my + Math.sin(ang) * VIPER_M197_MAX_RANGE,
-            distLeft: VIPER_M197_MAX_RANGE
+            targetX: mx + Math.cos(ang) * groundDist,
+            targetY: my + Math.sin(ang) * groundDist,
+            distLeft: groundDist
           });
 
-          emitViperProximityEvent(ctx, mx, my, 1850, {
+          emitViperProximityEvent(ctx, mx, my, 1950, {
             type: 'VIPER_FIRE_FX',
             viperId: viper.id,
             kind: 'm197',
             x: Math.round(mx),
             y: Math.round(my),
-            angle: Number(ang.toFixed(4))
+            angle: Number(ang.toFixed(4)),
+            targetX: Math.round(mx + Math.cos(ang) * groundDist),
+            targetY: Math.round(my + Math.sin(ang) * groundDist)
           });
         }
       } else {

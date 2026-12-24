@@ -1,6 +1,7 @@
 export const VIPER_GRANT_KEY = 'vehicle_ah1z_viper';
 export const VIPER_ITEM_ID = 'ah1z_viper';
 
+export const VIPER_WORLD_SCALE = 1.85;
 export const VIPER_MAX_HP = 18000;
 export const VIPER_AIRBORNE_IMMUNE_ALT = 0.35;
 export const VIPER_ENGINE_SPOOL_UP_RATE = 1 / 5.2;
@@ -8,7 +9,9 @@ export const VIPER_ENGINE_SPOOL_DOWN_RATE = 1 / 6.2;
 export const VIPER_ALT_CLIMB_RATE = 0.56;
 export const VIPER_ALT_DESCEND_RATE = 0.48;
 export const VIPER_MAX_SPEED = 460;
-export const VIPER_ACCEL = 540;
+export const VIPER_ACCEL = 1350;
+export const VIPER_BOOST_MAX_SPEED = 900;
+export const VIPER_BOOST_ACCEL = 2200;
 export const VIPER_DRAG = 2.6;
 export const VIPER_YAW_RATE = 2.15;
 
@@ -86,6 +89,9 @@ export interface WorldPlacedViper {
   strafe: number;
   yawInput: number;
   liftInput: number;
+  boostHeld: boolean;
+  desiredTargetX: number | null;
+  desiredTargetY: number | null;
   m197Held: boolean;
   m197Heat: number;
   m197Overheated: boolean;
@@ -113,6 +119,7 @@ export interface SerializedWorldViper {
   engineOn: boolean;
   rpm: number;
   altitude: number;
+  boosting: boolean;
   hp: number;
   maxHp: number;
   ownerId: string;

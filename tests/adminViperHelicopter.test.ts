@@ -10,6 +10,7 @@ import {
   VIPER_ITEM_ID,
   VIPER_M197_COOLDOWN_MS,
   VIPER_M197_DAMAGE,
+  VIPER_MAX_SPEED,
   VIPER_SIDEWINDER_COOLDOWN_MS,
   VIPER_SIDEWINDER_COUNT
 } from '../src/models/viperTypes.js';
@@ -183,6 +184,17 @@ test('Viper Engine 0-100% Gate, Airborne Invulnerability, Live M197 Seat Handove
   assert.ok(viper.altitude >= 0.5, 'Viper climbs cleanly after reaching 100% RPM');
   assert.equal(pilot.isAirborneInViper, true, 'Pilot gains server-authoritative Airborne Invulnerability flag');
 
+  // Shift Turbo Sprint Boost: flies significantly faster than normal VIPER_MAX_SPEED!
+  handleViperInputCore(ctx, pilot.id, { moveForward: 1, strafe: 0, yaw: 0, lift: 0, boost: true });
+  for (let i = 0; i < 30; i++) { now += 50; ctx.adminViperService.step(ctx, 0.05, now); }
+  const boostSpd = Math.hypot(viper.vx, viper.vy);
+  assert.ok(boostSpd > VIPER_MAX_SPEED + 150, `Shift turbo boost (${Math.round(boostSpd)}) must exceed cruise speed (${VIPER_MAX_SPEED})`);
+  handleViperInputCore(ctx, pilot.id, { moveForward: 0, strafe: 0, yaw: 0, lift: 0, boost: false });
+  viper.x = spot.x;
+  viper.y = spot.y;
+  viper.vx = 0;
+  viper.vy = 0;
+
   // Mid-air exit is blocked!
   assert.equal((await handleViperInteractAsync({ ctx, playerId: pilot.id, viperId: viper.id, action: 'exit', authService: auth, now })).ok, false);
 
@@ -210,20 +222,24 @@ test('Viper Engine 0-100% Gate, Airborne Invulnerability, Live M197 Seat Handove
   assert.equal(viper.altitude, 0, 'Viper lands smoothly on dry ground');
   handleViperInputCore(ctx, pilot.id, { lift: 0 });
 
-  // 3. M197 Crazy High Fire Rate (45ms, 60 DMG) while Solo -> Live Handover when Front Gunner boards!
-  enemy.x = viper.x + 280;
-  enemy.y = viper.y;
+  // 3. M197 Crazy High Fire Rate (45ms, 60 DMG) hitting aimed ground spot -> Live Handover when Front Gunner boards!
+  const aimGroundX = viper.x + 420;
+  const aimGroundY = viper.y;
+  enemy.x = aimGroundX;
+  enemy.y = aimGroundY;
   enemy.hp = 100;
   enemy.isDead = false;
   ctx.spatialGrid.insert(enemy);
 
-  assert.equal((await handleViperFireAsync({ ctx, playerId: pilot.id, action: 'm197_start', aimAngle: 0, authService: auth, now })).ok, true);
-  now += VIPER_M197_COOLDOWN_MS + 10;
-  ctx.adminViperService.step(ctx, 0.05, now);
-  now += VIPER_M197_COOLDOWN_MS + 10;
-  ctx.adminViperService.step(ctx, 0.05, now);
+  assert.equal((await handleViperFireAsync({ ctx, playerId: pilot.id, action: 'm197_start', aimAngle: 0, targetX: aimGroundX, targetY: aimGroundY, authService: auth, now })).ok, true);
+  for (let s = 0; s < 5; s++) {
+    now += VIPER_M197_COOLDOWN_MS + 10;
+    ctx.adminViperService.step(ctx, 0.05, now);
+  }
   const m197FxCount = proximityEvents.filter((e) => e.payload.type === 'VIPER_FIRE_FX' && e.payload.kind === 'm197').length;
   assert.ok(m197FxCount >= 2, 'M197 must fire rapidly at crazy 45ms rotary cadence');
+  const groundImpact = proximityEvents.find((e) => e.payload.type === 'VIPER_M197_IMPACT');
+  assert.ok(groundImpact && Math.hypot(Number(groundImpact.payload.x) - aimGroundX, Number(groundImpact.payload.y) - aimGroundY) <= 120, 'M197 rounds must hit the ground at aimed cursor');
   assert.ok(enemy.hp <= 100 - VIPER_M197_DAMAGE || enemy.isDead, 'M197 round must deal 60 damage');
   await handleViperFireAsync({ ctx, playerId: pilot.id, action: 'm197_stop', authService: auth, now });
 

@@ -429,7 +429,10 @@ export const ViperInputSchema = z.object({
   strafe: z.number().min(-1).max(1).optional(),
   yaw: z.number().min(-1).max(1).optional(),
   lift: z.number().min(-1).max(1).optional(),
+  boost: z.boolean().optional(),
   aimAngle: z.number().optional(),
+  targetX: z.number().finite().optional(),
+  targetY: z.number().finite().optional(),
   m197Held: z.boolean().optional()
 });
 
