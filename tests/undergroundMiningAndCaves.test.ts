@@ -616,6 +616,36 @@ describe('Iron Ore Rocks, Ruined Mineshafts & Massive 520k World Cave System', (
         Math.abs(leftS.openness - rightS.openness) < 0.05,
         `Chunk boundary X=${chunkBorderX} discontinuity for entrance ${ent.id}`
       );
+
+      // Verify solid pitch-dark rock seals tightly behind and flanking BOTH direct return & linked far-exit tunnels
+      const tunnelChecks: ReadonlyArray<readonly [number, number, number, string]> = [
+        [ent.x, ent.y, ent.exitAngle, 'direct'],
+        [ent.linkedExitEntryX, ent.linkedExitEntryY, ent.linkedExitAngle, 'linked']
+      ];
+      for (const [exX, exY, ang, label] of tunnelChecks) {
+        const cos = Math.cos(ang);
+        const sin = Math.sin(ang);
+        const backSample = sampleCaveFieldAt(exX + cos * 365, exY + sin * 365, room.world.seed, room.world.size);
+        assert.equal(
+          backSample.walkable,
+          false,
+          `Entrance ${ent.id} ${label} exit must have sealed solid rock behind mouth`
+        );
+        assert.ok(
+          backSample.openness < -0.15,
+          `Entrance ${ent.id} ${label} exit back rock too shallow (${backSample.openness.toFixed(3)})`
+        );
+        for (const side of [-1, 1] as const) {
+          const sx = exX + cos * 140 - sin * side * 150;
+          const sy = exY + sin * 140 + cos * side * 150;
+          const sideSample = sampleCaveFieldAt(sx, sy, room.world.seed, room.world.size);
+          assert.equal(
+            sideSample.walkable,
+            false,
+            `Entrance ${ent.id} ${label} exit must have sealed rock flanking side=${side}`
+          );
+        }
+      }
     }
   });
 });

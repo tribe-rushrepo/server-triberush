@@ -410,6 +410,60 @@ export function sampleCaveSubBiomeAt(wx: number, wy: number, worldSeed: number):
 }
 
 /**
+ * Seals solid pitch-dark cliff rock in a rounded horseshoe pocket behind and beside
+ * an underground tunnel mouth while carving a crisp walkable front throat into the doorway.
+ * Guarantees cave entrances and exits NEVER float in open floor with walkable space behind them.
+ */
+function applySealedTunnelPocket(
+  wx: number,
+  wy: number,
+  entryX: number,
+  entryY: number,
+  angle: number,
+  seed: number,
+  openness: number,
+  waterDepth: number
+): { openness: number; waterDepth: number } {
+  const cos = Math.cos(angle);
+  const sin = Math.sin(angle);
+  const dx = wx - entryX;
+  const dy = wy - entryY;
+  const u = dx * cos + dy * sin;
+  const v = -dx * sin + dy * cos;
+
+  if (u < -30 || u > 660 || Math.abs(v) > 460) {
+    return { openness, waterDepth };
+  }
+
+  const relU = u - 285;
+  const ang = Math.atan2(v, relU);
+  const wobble = Math.sin(ang * 3 + seed * 1.7) * 26 + Math.cos(ang * 5 - seed * 1.1) * 14;
+  const pocketDist = Math.hypot(relU * 0.80, v * 0.90) + wobble;
+
+  const frontMask = Math.max(0, Math.min(1, (u - 18) / 72));
+  const outerMask = Math.max(0, Math.min(1, (385 - pocketDist) / 110));
+  const sealStrength = frontMask * outerMask;
+
+  let nextOpen = openness;
+  let nextWater = waterDepth;
+  if (sealStrength > 0.001) {
+    const sealedVal = openness * (1 - sealStrength) + -0.44 * sealStrength;
+    if (sealedVal < nextOpen) nextOpen = sealedVal;
+    if (sealStrength > 0.25) nextWater = 0;
+  }
+
+  const clampedU = Math.max(0, Math.min(242, u));
+  const throatDist = Math.hypot(u - clampedU, v);
+  if (throatDist < 102) {
+    const throatOpen = 0.92 * (1 - throatDist / 102);
+    if (throatOpen > nextOpen) nextOpen = throatOpen;
+    nextWater = 0;
+  }
+
+  return { openness: nextOpen, waterDepth: nextWater };
+}
+
+/**
  * Deterministic 520k-scale Continuous Cave SDF + Massive Subterranean Water Caves.
  * Pure math, zero pre-allocation -> O(1) memory across the entire 520,000 x 520,000 world!
  */
@@ -484,14 +538,7 @@ export function sampleCaveFieldAt(
       openness = Math.max(openness, 0.85 * (1 - dEntry / 520));
     }
 
-    // 2. Direct daylight exit corridor from (e.x, e.y) -> (e.exitMouthX, e.exitMouthY)
-    const dDirectSeg = pointToSegmentDist(wx, wy, e.x, e.y, e.exitMouthX, e.exitMouthY);
-    if (dDirectSeg < 115) {
-      openness = Math.max(openness, 0.92 * (1 - dDirectSeg / 115));
-      waterDepth = 0;
-    }
-
-    // 3. Broad corridor linking entry hall -> Massive Water Cave -> Linked Alternate Exit!
+    // 2. Broad corridor linking entry hall -> Massive Water Cave -> Linked Alternate Exit!
     const dBridgeA = pointToSegmentDist(wx, wy, e.x, e.y, e.waterCaveX, e.waterCaveY);
     if (dBridgeA < 230) {
       openness = Math.max(openness, 0.78 * (1 - dBridgeA / 230));
@@ -501,7 +548,7 @@ export function sampleCaveFieldAt(
       openness = Math.max(openness, 0.78 * (1 - dBridgeB / 230));
     }
 
-    // 4. Guaranteed Massive Water Cave Basin with central Iron-Ore rocky islet
+    // 3. Guaranteed Massive Water Cave Basin with central Iron-Ore rocky islet
     const dWater = Math.hypot(wx - e.waterCaveX, wy - e.waterCaveY);
     const angW = Math.atan2(wy - e.waterCaveY, wx - e.waterCaveX);
     const orgWR = e.waterCaveRadius * (1 + Math.sin(angW * 3 + e.id) * 0.13 + Math.cos(angW * 5 - e.id) * 0.07);
@@ -514,16 +561,29 @@ export function sampleCaveFieldAt(
       }
     }
 
-    // 5. Linked Alternate Daylight Exit Hall & Tunnel
+    // 4. Linked Alternate Daylight Exit Hall
     const dLinkedHall = Math.hypot(wx - e.linkedExitEntryX, wy - e.linkedExitEntryY);
     if (dLinkedHall < 360) {
       openness = Math.max(openness, 0.85 * (1 - dLinkedHall / 360));
     }
-    const dLinkedSeg = pointToSegmentDist(wx, wy, e.linkedExitEntryX, e.linkedExitEntryY, e.linkedExitMouthX, e.linkedExitMouthY);
-    if (dLinkedSeg < 115) {
-      openness = Math.max(openness, 0.92 * (1 - dLinkedSeg / 115));
-      waterDepth = 0;
-    }
+
+    // 5. Sealed Horseshoe Rock Pockets behind & flanking both Return Entrance and Linked Far-Exit
+    const directRes = applySealedTunnelPocket(wx, wy, e.x, e.y, e.exitAngle, e.id, openness, waterDepth);
+    openness = directRes.openness;
+    waterDepth = directRes.waterDepth;
+
+    const linkedRes = applySealedTunnelPocket(
+      wx,
+      wy,
+      e.linkedExitEntryX,
+      e.linkedExitEntryY,
+      e.linkedExitAngle,
+      e.id * 31 + 7,
+      openness,
+      waterDepth
+    );
+    openness = linkedRes.openness;
+    waterDepth = linkedRes.waterDepth;
   }
 
   // Caves belong strictly to Oak landmasses and never connect to Snow biomes

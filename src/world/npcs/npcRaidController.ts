@@ -175,7 +175,7 @@ export class NpcRaidController {
     });
     ctx.emitPlayersEvent(onlineMemberIds, {
       type: 'ACTION_NOTICE',
-      message: `RAID ALERT: [${spec.tag}] ${spec.name} (${raiderIds.length} Raiders) encircling your Totem!`,
+      message: `[${spec.tag}] ${spec.name} is raiding your base.`,
       x: Math.round(totem.x),
       y: Math.round(totem.y)
     });
@@ -222,10 +222,10 @@ export class NpcRaidController {
           ctx.emitPlayersEvent(onlineMembers, {
             type: 'ACTION_NOTICE',
             message: defeated
-              ? `Raid Defended! [${raid.clanTag}] Warband defeated!`
+              ? `Raid defended - [${raid.clanTag}] retreated.`
               : !totemStillAlive
-                ? `[${raid.clanTag}] Raiders destroyed your Totem and retreated.`
-                : `[${raid.clanTag}] Raiders withdrew from your territory.`
+                ? `[${raid.clanTag}] destroyed your Totem.`
+                : `[${raid.clanTag}] withdrew.`
           });
         }
       }

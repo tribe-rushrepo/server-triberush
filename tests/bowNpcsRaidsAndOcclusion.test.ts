@@ -340,9 +340,18 @@ test('Phase 24: 10% Randomized Player Base Raid spawns 15-20 encircling raiders 
   assert.ok(raid.totalRaiders >= CONFIG.NPC_RAID_MIN_RAIDERS && raid.totalRaiders <= CONFIG.NPC_RAID_MAX_RAIDERS);
   assert.equal(raid.raiderIds.length, raid.totalRaiders);
 
-  // Verify RAID_ALERT event delivered to online Tribe member
+  // Verify RAID_ALERT event delivered to online Tribe member and minimalist notice hides raider count
   const alert = playerEvents.find((e) => e.playerId === chief.id && e.payload.type === 'RAID_ALERT');
   assert.ok(alert, 'Online Tribe member must receive RAID_ALERT');
+  const raidNotice = playerEvents.find(
+    (e) => e.playerId === chief.id && e.payload.type === 'ACTION_NOTICE' && typeof e.payload.message === 'string' && e.payload.message.includes('raiding your base')
+  );
+  assert.ok(raidNotice, 'Minimalist raid ACTION_NOTICE must be delivered');
+  assert.equal(
+    String(raidNotice!.payload.message).includes(String(raid.totalRaiders)),
+    false,
+    'Raid notice must not reveal raider count'
+  );
 
   // Verify stepping simulation moves raiders inward & lets nearby raiders spot/aggro the defending player
   const firstRaider = room.npcTribeService.npcsById.get(raid.raiderIds[0])!;
