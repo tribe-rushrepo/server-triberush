@@ -413,3 +413,83 @@ test('NPC Tribe totem spawn destroys all trees and stones inside camp perimeter 
     'Must emit ROCK_HIT destroyed event for cleared stones'
   );
 });
+
+test('Continental NPC tribe spawn rate (40%, up to 5/continent, >6/day), natural roaming, stone weapons, campfire fuel selection & beach wildlife density', () => {
+  const { room, ctx, clearX, clearY } = createCleanRoom(20262510);
+  assert.equal(CONFIG.NPC_TRIBE_SPAWN_CHANCE, 0.4);
+  assert.equal(CONFIG.NPC_TRIBE_MAX_MAINLAND_BASES, 5);
+  assert.equal(CONFIG.NPC_TRIBE_MAX_CONTINENT_BASES, 5);
+
+  const now = Date.now();
+  const spawned = room.npcTribeService.rollDailyNpcTribeSpawns(ctx, 1, now, CONFIG.NPC_TRIBE_SPAWN_CHANCE);
+  assert.ok(spawned.length >= 7, `Expected >6 tribes across continents on daily roll, got ${spawned.length}`);
+  const perIsland = new Map<number, number>();
+  for (const camp of spawned) {
+    perIsland.set(camp.islandIndex, (perIsland.get(camp.islandIndex) || 0) + 1);
+  }
+  for (const [islIdx, count] of perIsland.entries()) {
+    assert.ok(count <= CONFIG.NPC_TRIBE_MAX_CONTINENT_BASES, `Island ${islIdx} exceeded 5 NPC tribes (${count})`);
+  }
+
+  // Verify natural player-like roaming (pauses & resumes smoothly) and real spear/sword warrior roles
+  const testCamp = spawned[0];
+  const campNpcs = testCamp.npcIds.map((id) => room.npcTribeService.npcsById.get(id)!).filter(Boolean);
+  assert.ok(campNpcs.some((n) => n.role === 'spear' && n.roleCode === 0));
+  assert.ok(campNpcs.some((n) => n.role === 'sword' && n.roleCode === 1));
+  // Place a spawn-protected observer within camp sleep radius so camp AI wakes up cleanly without aggroing
+  const observer = room.joinPlayer({ id: 'camp-roam-observer', username: 'Observer', elo: 1500, isAdmin: false }).player!;
+  observer.x = testCamp.centerX + 950;
+  observer.y = testCamp.centerY;
+  observer.spawnProtectedUntil = now + 60_000;
+
+  const roamer = campNpcs[0];
+  roamer.roamWaitUntil = now + 1500;
+  const rx0 = roamer.x;
+  const ry0 = roamer.y;
+  room.npcTribeService.step(ctx, 0.05, now + 500);
+  assert.equal(roamer.isMoving, false, 'Roaming NPC should stand still naturally during idle pause');
+  assert.equal(Math.hypot(roamer.x - rx0, roamer.y - ry0) < 0.01, true);
+  room.npcTribeService.step(ctx, 0.1, now + 2200);
+  assert.equal(roamer.isMoving, true, 'Roaming NPC should smoothly resume walking after idle pause');
+
+  // Verify explicit Campfire modal fuel selection ('stick' = 18 sticks vs 'wood' = 3 wood logs for 20 min burn)
+  const camper = room.joinPlayer({ id: 'camp-fuel-tester', username: 'Camper', elo: 1500, isAdmin: false }).player!;
+  camper.spawnProtectedUntil = 0;
+  room.handleCreateTribe(camper.id, 'CampClan', 'CAMP', 'public');
+  const totX = snapGridLine(clearX);
+  const totY = snapGridLine(clearY);
+  camper.x = totX;
+  camper.y = totY;
+  camper.inventory[0] = { itemId: 'tribe_totem', count: 1 };
+  camper.activeSlot = 0;
+  assert.equal(room.handleUseOrPlaceItem(camper.id, totX, totY).ok, true);
+
+  camper.inventory[0] = { itemId: 'campfire', count: 1 };
+  camper.inventory[1] = { itemId: 'wood', count: 10 };
+  camper.inventory[2] = { itemId: 'stick', count: 24 };
+  camper.activeSlot = 0;
+  const cfRes = room.handleUseOrPlaceItem(camper.id, snapTileCenter(totX + 128), snapTileCenter(totY));
+  assert.equal(cfRes.ok, true, cfRes.error);
+  const campfire = cfRes.structure!;
+  assert.equal(campfire.litUntil, 0, 'Newly placed campfire must start unlit');
+
+  // Explicitly choose sticks even though player also carries wood logs
+  const stickFeed = room.handleFeedStructure(camper.id, campfire.id, 'stick');
+  assert.equal(stickFeed.ok, true, stickFeed.error);
+  assert.equal(camper.inventory[1]?.count, 10, 'Wood logs must stay untouched when feeding sticks');
+  assert.equal(camper.inventory[2]?.count, 6, '18 sticks must be consumed for 20-minute campfire burn');
+  assert.ok((campfire.litUntil || 0) >= Date.now() + 19 * 60_000);
+
+  // Explicitly choose wood logs to refuel
+  const woodFeed = room.handleFeedStructure(camper.id, campfire.id, 'wood');
+  assert.equal(woodFeed.ok, true, woodFeed.error);
+  assert.equal(camper.inventory[1]?.count, 7, '3 wood logs must be consumed when feeding wood');
+
+  // Verify boosted beach wildlife populations across continents
+  const beachKinds = new Set(['crab', 'starfish', 'urchin', 'turtle', 'seagull', 'sandpiper']);
+  let beachCount = 0;
+  for (const a of room.animalService.animalsById.values()) {
+    if (beachKinds.has(a.kind)) beachCount++;
+  }
+  assert.ok(beachCount >= 220, `Expected high continental beach wildlife density (>= 220), got ${beachCount}`);
+});

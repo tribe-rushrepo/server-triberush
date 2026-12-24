@@ -160,7 +160,8 @@ export const InteractBoatSchema = z.object({
 
 export const FeedStructureSchema = z.object({
   type: z.literal('FEED_STRUCTURE'),
-  structureId: z.number().int().positive()
+  structureId: z.number().int().positive(),
+  fuelType: z.enum(['wood', 'stick']).optional()
 });
 
 export const CookMeatSchema = z.object({

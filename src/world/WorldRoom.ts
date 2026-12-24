@@ -481,7 +481,7 @@ export class WorldRoom {
 
   public handleSwing(playerId: string, angle?: number, clayRollOverride?: number) { return handleSwingCore(this.ctx, playerId, angle, clayRollOverride); }
   public handleBowAction(playerId: string, action: 'start' | 'release' | 'cancel', angle?: number) { return handleBowActionCore(this.ctx, playerId, action, angle); }
-  public handleFeedStructure(playerId: string, structureId: number) { return handleFeedStructureCore(this.ctx, playerId, structureId); }
+  public handleFeedStructure(playerId: string, structureId: number, fuelType?: 'wood' | 'stick') { return handleFeedStructureCore(this.ctx, playerId, structureId, fuelType); }
   public handleCookMeat(playerId: string, structureId: number, rawItemId: ItemId, cookAll = false) { return handleCookMeatCore(this.ctx, playerId, structureId, rawItemId, cookAll); }
   public handleCollectCooked(playerId: string, structureId: number, cookedItemId?: ItemId) { return handleCollectCookedCore(this.ctx, playerId, structureId, cookedItemId); }
   public handleFarmHarvest(playerId: string, x: number, y: number) {

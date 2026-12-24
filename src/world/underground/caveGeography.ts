@@ -2,7 +2,6 @@ import type { RockSizeTier, WorldRockNode } from '../../models/types.js';
 import {
   ARCHIPELAGO_ISLANDS,
   BEACH_BAND_PX,
-  classifyArchipelagoPoint,
   getIslandSignedDistance
 } from '../terrain/islandArchipelago.js';
 import { isPointInMainlandRiver } from '../terrain/mainlandRiver.js';
@@ -222,8 +221,9 @@ export function getSurfaceCaveEntrances(worldSeed: number, worldSize: number): r
       );
     }
   } else {
-    // Full 520k Archipelago World: place cave entrances across EVERY continent & island
-    const minSpacing = 4400;
+    // Full 520k Archipelago World: dense Oak continent cave network (~15% continent presence)
+    // Strictly EXCLUDING all Snow biomes so ZERO caves spawn on or link to Snow continents/islands!
+    const minSpacing = 2600;
     const isClearOfExisting = (x: number, y: number): boolean => {
       for (let i = 0; i < rawList.length; i++) {
         if (Math.hypot(rawList[i].x - x, rawList[i].y - y) < minSpacing) return false;
@@ -231,7 +231,7 @@ export function getSurfaceCaveEntrances(worldSeed: number, worldSize: number): r
       return true;
     };
 
-    // Guaranteed approachable starter cave on Mainland Heartland near Spawn (260k, 260k)
+    // Guaranteed approachable starter caves on Mainland Heartland near Spawn (260k, 260k)
     const mainIsl = ARCHIPELAGO_ISLANDS[0];
     const starterCandidates: ReadonlyArray<[number, number, string]> = [
       [258420, 258520, 'Heartland West Cavern'],
@@ -262,22 +262,23 @@ export function getSurfaceCaveEntrances(worldSeed: number, worldSize: number): r
       );
     }
 
-    // Populate cave mouths on every continent and outer island (cycling all 4 distinct looks)
+    // Populate abundant cave mouths strictly across Oak continents & Oak islands (0 on Snow biomes!)
     for (let idx = 0; idx < ARCHIPELAGO_ISLANDS.length; idx++) {
       const isl = ARCHIPELAGO_ISLANDS[idx];
+      if (isl.biome === 'snow') continue;
       const areaM = isl.areaPxSq / 1_000_000;
       const desired = isl.isMain
-        ? 5
+        ? 16
         : isl.isContinent
-          ? Math.max(3, Math.min(6, Math.round(areaM * 0.0018)))
-          : Math.max(1, Math.min(3, Math.round(areaM * 0.0025)));
+          ? Math.max(12, Math.min(20, Math.round(areaM * 0.0085)))
+          : Math.max(2, Math.min(5, Math.round(areaM * 0.011)));
       const bb = isl.bbox;
       let placed = 0;
-      for (let attempt = 0; attempt < desired * 24 && placed < desired; attempt++) {
+      for (let attempt = 0; attempt < desired * 28 && placed < desired; attempt++) {
         const px = bb.minX + rng() * (bb.maxX - bb.minX);
         const py = bb.minY + rng() * (bb.maxY - bb.minY);
-        if (getIslandSignedDistance(isl, px, py) > -(BEACH_BAND_PX + 920)) continue;
-        if (isl.biome === 'oak' && isPointInMainlandRiver(px, py, worldSize, 520)) continue;
+        if (getIslandSignedDistance(isl, px, py) > -(BEACH_BAND_PX + 860)) continue;
+        if (isPointInMainlandRiver(px, py, worldSize, 520)) continue;
         if (!isClearOfExisting(px, py)) continue;
         const look = ((nextId - 1) & 3) as CaveEntranceLook;
         const exA = (rng() * 2 - 1) * Math.PI;
@@ -290,7 +291,7 @@ export function getSurfaceCaveEntrances(worldSeed: number, worldSize: number): r
             y: py,
             islandId: isl.id,
             regionName: `${isl.name} ${suffix}`,
-            isSnow: isl.biome === 'snow',
+            isSnow: false,
             look,
             exitAngle: exA,
             waterAngle: wA,
@@ -503,17 +504,12 @@ export function sampleCaveFieldAt(
     }
   }
 
-  let isSnowCave = false;
-  if (worldSize >= 50000) {
-    const info = classifyArchipelagoPoint(wx, wy, worldSize);
-    isSnowCave = Boolean(info.island && info.island.biome === 'snow');
-  }
-
+  // Caves belong strictly to Oak landmasses and never connect to Snow biomes
   return {
     openness,
     walkable: openness >= 0,
     waterDepth,
-    isSnowCave
+    isSnowCave: false
   };
 }
 

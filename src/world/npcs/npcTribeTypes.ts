@@ -104,6 +104,12 @@ export interface WorldNpcEntity {
   patrolAngle: number;
   patrolRadius: number;
   patrolSpeed: number;
+  roamTargetX?: number;
+  roamTargetY?: number;
+  roamWaitUntil?: number;
+  roamGlanceUntil?: number;
+  roamLookAngle?: number;
+  roamStuckSec?: number;
   hp: number;
   maxHp: number;
   isDead: boolean;

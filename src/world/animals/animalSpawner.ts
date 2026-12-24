@@ -254,12 +254,20 @@ export function spawnInitialWildlifeEntities(
     }
   }
 
-  // 4. PHASE 15 BEACH & ARCHIPELAGO WILDLIFE (Dry beach sand only — strictly out of seawater!)
+  // 4. BEACH & ARCHIPELAGO WILDLIFE (Dry beach sand only — scaled evenly across full continent coastlines!)
   if (isArch) {
-    const pickSandySpot = (islIdx: number, radius: number): { x: number; y: number } | null => {
+    const pickSandySpot = (
+      islIdx: number,
+      radius: number,
+      sectorIndex?: number,
+      sectorTotal?: number
+    ): { x: number; y: number } | null => {
       const isl = ARCHIPELAGO_ISLANDS[islIdx];
       for (let tries = 0; tries < 18; tries++) {
-        const ang = rng() * Math.PI * 2;
+        const ang =
+          typeof sectorIndex === 'number' && typeof sectorTotal === 'number' && sectorTotal > 0 && tries < 10
+            ? ((sectorIndex + rng()) / sectorTotal) * Math.PI * 2
+            : rng() * Math.PI * 2;
         const frac = isl.greenRatio + 0.02 + rng() * Math.max(0.02, 0.96 - isl.greenRatio - 0.025);
         const pt = getIslandPointAt(isl, ang, frac);
         const info = classifyArchipelagoPoint(pt.x, pt.y, world.size);
@@ -271,30 +279,33 @@ export function spawnInitialWildlifeEntities(
     };
 
     for (let islIdx = 0; islIdx < ARCHIPELAGO_ISLANDS.length; islIdx++) {
-      if (ARCHIPELAGO_ISLANDS[islIdx].biome === 'snow') continue;
-      const isMain = ARCHIPELAGO_ISLANDS[islIdx].isMain;
-      const crabCount = isMain ? 10 : 5;
+      const beachIsl = ARCHIPELAGO_ISLANDS[islIdx];
+      if (beachIsl.biome === 'snow') continue;
+      const isMain = beachIsl.isMain;
+      const coastScale = Math.min(9.5, Math.max(1.4, Math.sqrt(beachIsl.areaPxSq / 120_000_000)));
+
+      const crabCount = Math.max(isMain ? 48 : 12, Math.round(7.5 * coastScale));
       for (let c = 0; c < crabCount; c++) {
-        const pt = pickSandySpot(islIdx, ANIMAL_SPECIES.crab.radius);
+        const pt = pickSandySpot(islIdx, ANIMAL_SPECIES.crab.radius, c, crabCount);
         if (pt) createAnimal('crab', pt.x, pt.y, pt.x, pt.y, 480, rng);
       }
 
-      const starCount = isMain ? 8 : 4;
+      const starCount = Math.max(isMain ? 38 : 10, Math.round(6.0 * coastScale));
       for (let s = 0; s < starCount; s++) {
-        const pt = pickSandySpot(islIdx, ANIMAL_SPECIES.starfish.radius);
+        const pt = pickSandySpot(islIdx, ANIMAL_SPECIES.starfish.radius, s, starCount);
         if (pt) createAnimal('starfish', pt.x, pt.y, pt.x, pt.y, 220, rng);
       }
 
-      const urchinCount = isMain ? 10 : 5;
+      const urchinCount = Math.max(isMain ? 36 : 10, Math.round(5.6 * coastScale));
       for (let u = 0; u < urchinCount; u++) {
-        const pt = pickSandySpot(islIdx, ANIMAL_SPECIES.urchin.radius);
+        const pt = pickSandySpot(islIdx, ANIMAL_SPECIES.urchin.radius, u, urchinCount);
         if (pt) createAnimal('urchin', pt.x, pt.y, pt.x, pt.y, 60, rng);
       }
 
       // Land Turtle Pods of 3, 4, or 5 with distinct carapace sizes (0=1.0x, 1=0.72x, 2=1.28x)!
-      const podCount = isMain ? 3 : 2;
+      const podCount = Math.max(isMain ? 10 : 3, Math.round(1.6 * coastScale));
       for (let p = 0; p < podCount; p++) {
-        const podCenter = pickSandySpot(islIdx, 34);
+        const podCenter = pickSandySpot(islIdx, 34, p, podCount);
         if (!podCenter) continue;
         const podSize = 3 + Math.floor(rng() * 3); // Strictly 3, 4, or 5 turtles per pod!
         for (let m = 0; m < podSize; m++) {
@@ -315,9 +326,9 @@ export function spawnInitialWildlifeEntities(
         }
       }
 
-      const gullCount = isMain ? 6 : 3;
+      const gullCount = Math.max(isMain ? 28 : 8, Math.round(4.4 * coastScale));
       for (let g = 0; g < gullCount; g++) {
-        const pt = pickSandySpot(islIdx, ANIMAL_SPECIES.seagull.radius);
+        const pt = pickSandySpot(islIdx, ANIMAL_SPECIES.seagull.radius, g, gullCount);
         if (pt) {
           const gull = createAnimal('seagull', pt.x, pt.y, pt.x, pt.y, 850, rng);
           gull.isAirborne = g % 2 === 0;
@@ -325,9 +336,9 @@ export function spawnInitialWildlifeEntities(
         }
       }
 
-      const piperCount = isMain ? 6 : 3;
+      const piperCount = Math.max(isMain ? 28 : 8, Math.round(4.4 * coastScale));
       for (let sp = 0; sp < piperCount; sp++) {
-        const pt = pickSandySpot(islIdx, ANIMAL_SPECIES.sandpiper.radius);
+        const pt = pickSandySpot(islIdx, ANIMAL_SPECIES.sandpiper.radius, sp, piperCount);
         if (pt) {
           const piper = createAnimal('sandpiper', pt.x, pt.y, pt.x, pt.y, 680, rng);
           piper.isAirborne = sp % 3 === 0;

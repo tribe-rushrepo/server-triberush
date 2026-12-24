@@ -30,7 +30,8 @@ function pickNextCookableRawId(s: WorldPlacedStructure): ItemId | null {
 export function handleFeedStructureCore(
   ctx: WorldRoomContext,
   playerId: string,
-  structureId: number
+  structureId: number,
+  preferredFuel?: 'wood' | 'stick'
 ): { ok: boolean; litUntil?: number; fuelUsed?: 'wood' | 'stick'; error?: string } {
   const player = ctx.playersById.get(playerId);
   if (!player || player.isDead) return { ok: false, error: 'Player not available.' };
@@ -65,10 +66,17 @@ export function handleFeedStructureCore(
     const heldId = player.inventory[player.activeSlot]?.itemId;
 
     const useSticks =
-      (heldId === 'stick' && stickOwned >= stickCost) ||
-      (woodOwned < woodCost && stickOwned >= stickCost);
+      preferredFuel === 'stick'
+        ? true
+        : preferredFuel === 'wood'
+          ? false
+          : (heldId === 'stick' && stickOwned >= stickCost) ||
+            (woodOwned < woodCost && stickOwned >= stickCost);
 
     if (useSticks) {
+      if (stickOwned < stickCost) {
+        return { ok: false, error: `Need ${stickCost} Sticks to light Campfire for 20 minutes.` };
+      }
       ctx.deductPlayerItem(player, 'stick', stickCost);
       s.litUntil = now + CONFIG.CAMPFIRE_BURN_DURATION_MS;
       ctx.syncPlayerInventory(player);

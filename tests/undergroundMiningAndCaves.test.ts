@@ -449,4 +449,21 @@ describe('Iron Ore Rocks, Ruined Mineshafts & Massive 520k World Cave System', (
       }
     }
   });
+
+  it('populates abundant caves across Oak continents (~15% landmass density) with zero Snow biome caves or connections', () => {
+    const room = new WorldRoom(20264107);
+    const entrances = getSurfaceCaveEntrances(room.world.seed, room.world.size);
+    const exits = getCaveUndergroundExits(room.world.seed, room.world.size);
+
+    assert.ok(entrances.length >= 60, `Expected high Oak continent cave coverage (>= 60), got ${entrances.length}`);
+    for (const e of entrances) {
+      assert.equal(e.isSnow, false, `Cave #${e.id} (${e.regionName}) must not spawn on a Snow biome`);
+    }
+    for (const ex of exits) {
+      assert.equal(ex.targetIsSnow, false, `Cave exit targeting ${ex.targetRegionName} must not connect to a Snow biome`);
+    }
+    // Mainland (island 0) alone should have rich cave density (>= 16 entrances)
+    const mainlandCaves = entrances.filter((e) => e.islandId === 0);
+    assert.ok(mainlandCaves.length >= 16, `Expected >= 16 Mainland Oak caves, got ${mainlandCaves.length}`);
+  });
 });

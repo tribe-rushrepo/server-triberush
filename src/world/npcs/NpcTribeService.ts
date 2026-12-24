@@ -111,27 +111,30 @@ export class NpcTribeService {
       return chosen;
     };
 
-    // 1. Mainland (Colossal Hearthland) — up to CONFIG.NPC_TRIBE_MAX_MAINLAND_BASES camps
-    for (let slot = 0; slot < CONFIG.NPC_TRIBE_MAX_MAINLAND_BASES + 1; slot++) {
+    // 1. Mainland (Colossal Hearthland) — 40%/day rolls up to 5 NPC Tribes per continent
+    const maxMainland = CONFIG.NPC_TRIBE_MAX_MAINLAND_BASES;
+    for (let slot = 0; slot < maxMainland + 3; slot++) {
       if (this.campsById.size >= CONFIG.NPC_TRIBE_MAX_WORLD_BASES) break;
-      if (countOnIsland(0) >= CONFIG.NPC_TRIBE_MAX_MAINLAND_BASES) break;
+      if (countOnIsland(0) >= maxMainland) break;
       if (Math.random() >= chance) continue;
       const pt = this.findRandomValidCampSpot(ctx, 0);
       if (pt) spawned.push(this.spawnCampAt(ctx, pickClan(), pt.x, pt.y, 0, dayNumber, now));
     }
-    if (chance > 0 && countOnIsland(0) === 0 && this.campsById.size < CONFIG.NPC_TRIBE_MAX_WORLD_BASES) {
+    if (chance > 0 && countOnIsland(0) < 2 && this.campsById.size < CONFIG.NPC_TRIBE_MAX_WORLD_BASES) {
       const pt = this.findRandomValidCampSpot(ctx, 0);
       if (pt) spawned.push(this.spawnCampAt(ctx, pickClan(), pt.x, pt.y, 0, dayNumber, now));
     }
 
-    // 2. Outer Oak Continents — up to 3 camps each across their wide interior peninsulas
+    // 2. Outer Oak Continents — 40%/day rolls up to 5 NPC Tribes per continent
+    const maxPerContinent = CONFIG.NPC_TRIBE_MAX_CONTINENT_BASES;
+    const oakContinentIndices: number[] = [];
     for (let i = 1; i < ARCHIPELAGO_ISLANDS.length; i++) {
       const isl = ARCHIPELAGO_ISLANDS[i];
       if (!isl.isContinent || isl.biome !== 'oak') continue;
-      const maxForContinent = 3;
-      for (let slot = 0; slot < maxForContinent + 1; slot++) {
+      oakContinentIndices.push(i);
+      for (let slot = 0; slot < maxPerContinent + 3; slot++) {
         if (this.campsById.size >= CONFIG.NPC_TRIBE_MAX_WORLD_BASES) break;
-        if (countOnIsland(i) >= maxForContinent) break;
+        if (countOnIsland(i) >= maxPerContinent) break;
         if (Math.random() >= chance) continue;
         const pt = this.findRandomValidCampSpot(ctx, i);
         if (pt) spawned.push(this.spawnCampAt(ctx, pickClan(), pt.x, pt.y, i, dayNumber, now));
@@ -158,6 +161,18 @@ export class NpcTribeService {
       if (Math.random() >= chance) continue;
       const pt = this.findRandomValidCampSpot(ctx, i);
       if (pt) spawned.push(this.spawnCampAt(ctx, pickClan(), pt.x, pt.y, i, dayNumber, now));
+    }
+
+    // 4. Guarantee healthy daily continent population (> 6 tribes across continents on normal 40% daily rolls)
+    if (chance >= 0.35 && this.campsById.size < 7) {
+      const continentPool = [0, ...oakContinentIndices];
+      for (let pass = 0; pass < 14 && this.campsById.size < 7 && this.campsById.size < CONFIG.NPC_TRIBE_MAX_WORLD_BASES; pass++) {
+        const targetIsl = continentPool[pass % continentPool.length];
+        const cap = targetIsl === 0 ? maxMainland : maxPerContinent;
+        if (countOnIsland(targetIsl) >= cap) continue;
+        const pt = this.findRandomValidCampSpot(ctx, targetIsl);
+        if (pt) spawned.push(this.spawnCampAt(ctx, pickClan(), pt.x, pt.y, targetIsl, dayNumber, now));
+      }
     }
 
     if (this.campsById.size === 0 && chance > 0) {
@@ -266,6 +281,10 @@ export class NpcTribeService {
         patrolAngle: ang,
         patrolRadius: orbitR,
         patrolSpeed: (i % 2 === 0 ? 1 : -1) * (0.28 + (i % 3) * 0.06),
+        roamWaitUntil: now + 900 + Math.floor(Math.random() * 2400),
+        roamGlanceUntil: now + 600 + Math.floor(Math.random() * 1400),
+        roamLookAngle: ang + Math.PI / 2,
+        roamStuckSec: 0,
         hp: role === 'bow' ? 85 : 110,
         maxHp: role === 'bow' ? 85 : 110,
         isDead: false,

@@ -5,6 +5,7 @@ import {
   getClosedWallGateHalfExtents,
   getWallHalfExtents
 } from '../handlers/building/StructureWallOcclusionHelper.js';
+import { isPointInsideEnclosedStructure } from '../handlers/building/BoxHutInteriorHelper.js';
 import { startBrokenTotemCollapseCore } from '../handlers/building/TotemLifecycleHandler.js';
 import type { WorldRoomContext } from '../handlers/roomContext.js';
 import {
@@ -14,6 +15,30 @@ import {
   type NpcTribeCamp,
   type WorldNpcEntity
 } from './npcTribeTypes.js';
+
+function turnAngleSmoothly(cur: number, target: number, maxStep: number): number {
+  let diff = target - cur;
+  while (diff > Math.PI) diff -= Math.PI * 2;
+  while (diff < -Math.PI) diff += Math.PI * 2;
+  if (Math.abs(diff) <= maxStep) return target;
+  return cur + Math.sign(diff) * maxStep;
+}
+
+function pickNaturalNpcRoamTarget(ctx: WorldRoomContext, npc: WorldNpcEntity): { x: number; y: number } {
+  const maxR = Math.max(260, Math.min(430, npc.patrolRadius + 140));
+  for (let tries = 0; tries < 10; tries++) {
+    const ang = Math.random() * Math.PI * 2;
+    const dist = 85 + Math.random() * (maxR - 85);
+    const candX = npc.homeX + Math.cos(ang) * dist;
+    const candY = npc.homeY + Math.sin(ang) * dist;
+    if (isInsidePlayerSafeSpawn(candX, candY, 170)) continue;
+    if (ctx.world.overlapsWaterOrMud(candX, candY, 34)) continue;
+    if (isPointInsideEnclosedStructure(ctx.placedStructures, candX, candY, 26)) continue;
+    if (ctx.world.overlapsAnySolid(candX, candY, 26)) continue;
+    return { x: candX, y: candY };
+  }
+  return { x: npc.x, y: npc.y };
+}
 
 export function isInsidePlayerSafeSpawn(x: number, y: number, extraBuffer = 180): boolean {
   return (
@@ -127,26 +152,68 @@ export function stepSingleNpcAi(
       if (now - npc.lastAttackAt >= 900) tryRaiderSiegeStrike(ctx, npc, totem, now);
     }
   } else {
+    // Natural player-like camp roaming: walk to a waypoint, pause & stand still, look around smoothly, then stroll on!
     npc.bowChargeStartedAt = 0;
-    npc.patrolAngle += npc.patrolSpeed * dt;
-    const tx = npc.homeX + Math.cos(npc.patrolAngle) * npc.patrolRadius;
-    const ty = npc.homeY + Math.sin(npc.patrolAngle) * npc.patrolRadius;
-    const dx = tx - npc.x;
-    const dy = ty - npc.y;
-    const d = Math.hypot(dx, dy);
-    if (d > 8) { moveX = dx / d; moveY = dy / d; speed = 92; npc.angle = Math.atan2(dy, dx); }
+    if (typeof npc.roamTargetX !== 'number' || typeof npc.roamTargetY !== 'number') {
+      const initPt = pickNaturalNpcRoamTarget(ctx, npc);
+      npc.roamTargetX = initPt.x;
+      npc.roamTargetY = initPt.y;
+      if (typeof npc.roamWaitUntil !== 'number') {
+        npc.roamWaitUntil = now + 800 + Math.floor(Math.random() * 1800);
+      }
+      npc.roamGlanceUntil = now + 700;
+      npc.roamLookAngle = npc.angle;
+      npc.roamStuckSec = 0;
+    }
+
+    const waitUntil = npc.roamWaitUntil ?? 0;
+    if (now < waitUntil) {
+      // Standing still like an idle player, occasionally glancing around smoothly
+      if (now >= (npc.roamGlanceUntil ?? 0)) {
+        npc.roamGlanceUntil = now + 1100 + Math.floor(Math.random() * 1800);
+        const turnOffset = (Math.random() - 0.5) * 2.4;
+        npc.roamLookAngle = npc.angle + turnOffset;
+      }
+      npc.angle = turnAngleSmoothly(npc.angle, npc.roamLookAngle ?? npc.angle, dt * 3.8);
+    } else {
+      const dx = npc.roamTargetX - npc.x;
+      const dy = npc.roamTargetY - npc.y;
+      const d = Math.hypot(dx, dy);
+      if (d <= 22 || (npc.roamStuckSec ?? 0) >= 0.75) {
+        // Reached destination (or bumped an obstacle) -> stop naturally for 1.5 - 4.4 seconds!
+        npc.roamWaitUntil = now + 1500 + Math.floor(Math.random() * 2900);
+        npc.roamGlanceUntil = now + 650 + Math.floor(Math.random() * 900);
+        npc.roamLookAngle = npc.angle + (Math.random() - 0.5) * 1.6;
+        npc.roamStuckSec = 0;
+        const nextPt = pickNaturalNpcRoamTarget(ctx, npc);
+        npc.roamTargetX = nextPt.x;
+        npc.roamTargetY = nextPt.y;
+      } else {
+        moveX = dx / d;
+        moveY = dy / d;
+        speed = npc.role === 'bow' ? 112 : 126;
+        npc.angle = turnAngleSmoothly(npc.angle, Math.atan2(dy, dx), dt * 6.8);
+      }
+    }
   }
 
   const totalVx = moveX * speed + npc.kbVx;
   const totalVy = moveY * speed + npc.kbVy;
   npc.isMoving = Math.hypot(moveX, moveY) > 0.08;
   if (totalVx !== 0 || totalVy !== 0) {
+    const prevX = npc.x;
+    const prevY = npc.y;
     const nextX = npc.x + totalVx * dt;
     const nextY = npc.y + totalVy * dt;
     if (!isInsidePlayerSafeSpawn(nextX, nextY, 160)) {
       const res = ctx.world.resolvePlayerPosition(nextX, nextY, npc.radius);
       npc.x = res.x;
       npc.y = res.y;
+    }
+    if (!targetPlayer && npc.isMoving) {
+      const movedDist = Math.hypot(npc.x - prevX, npc.y - prevY);
+      if (movedDist < speed * dt * 0.25) npc.roamStuckSec = (npc.roamStuckSec ?? 0) + dt;
+      else npc.roamStuckSec = 0;
     }
   }
 }
@@ -188,7 +255,7 @@ function applyNpcMeleeHitPlayer(
     maxHp: victim.maxHp,
     dirX: Number((dx / d).toFixed(3)),
     dirY: Number((dy / d).toFixed(3)),
-    weaponId: npc.role === 'sword' ? 'wooden_sword' : 'wooden_spear',
+    weaponId: npc.role === 'sword' ? 'stone_sword' : 'stone_spear',
     attackerCombatRemainingMs: 0,
     targetCombatRemainingMs: CONFIG.COMBAT_MODE_MS
   });

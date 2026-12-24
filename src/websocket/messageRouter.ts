@@ -381,7 +381,7 @@ export async function dispatchClientMessage(
       return;
     }
     case 'FEED_STRUCTURE': {
-      sendNoticeIfError(ctx, worldRoom.handleFeedStructure(playerId, msg.structureId));
+      sendNoticeIfError(ctx, worldRoom.handleFeedStructure(playerId, msg.structureId, msg.fuelType));
       return;
     }
     case 'COOK_MEAT': {
