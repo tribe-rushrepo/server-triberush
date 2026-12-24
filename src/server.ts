@@ -9,7 +9,7 @@ import { CONFIG } from './config/index.js';
 dns.setDefaultResultOrder('ipv4first');
 import { getClientCatalogPayload } from './data/items/index.js';
 import { tribeRushAuthService } from './services/AuthService.js';
-import { playerSaveService, sanitizeTouchHudLayout } from './services/PlayerSaveService.js';
+import { playerSaveService, sanitizeGameSettings, sanitizeTouchHudLayout } from './services/PlayerSaveService.js';
 import { worldPersistenceService } from './services/WorldPersistenceService.js';
 import { webSocketManager } from './websocket/WebSocketManager.js';
 import { SsoExchangeSchema } from './websocket/schemas.js';
@@ -98,7 +98,8 @@ async function main() {
     const saved = await playerSaveService.loadPlayerSave(playerId);
     return {
       tribeTag,
-      touchLayout: saved?.touchLayout ?? null
+      touchLayout: saved?.touchLayout ?? null,
+      gameSettings: saved?.gameSettings ?? null
     };
   };
 
@@ -123,7 +124,8 @@ async function main() {
         player: {
           ...result.player,
           tribeTag: meta.tribeTag,
-          touchLayout: meta.touchLayout
+          touchLayout: meta.touchLayout,
+          gameSettings: meta.gameSettings
         }
       });
     } catch (err: any) {
@@ -161,7 +163,7 @@ async function main() {
     }
 
     const meta = isReadOnly
-      ? { tribeTag: null, touchLayout: null }
+      ? { tribeTag: null, touchLayout: null, gameSettings: null }
       : await resolveLobbyAccountMeta(player.id);
 
     return reply.send({
@@ -170,7 +172,8 @@ async function main() {
         wins: 0,
         losses: 0,
         tribeTag: meta.tribeTag,
-        touchLayout: meta.touchLayout
+        touchLayout: meta.touchLayout,
+        gameSettings: meta.gameSettings
       }
     });
   });
@@ -202,6 +205,36 @@ async function main() {
       }
       const saved = await playerSaveService.saveTouchHudLayout(verified.playerId, clean);
       return reply.send({ ok: true, touchLayout: saved });
+    }
+  );
+
+  // Account-Synced Audio & Keybind Game Settings Persistence (JWT-authenticated)
+  fastify.put(
+    '/api/player/settings',
+    { config: { rateLimit: { max: 20, timeWindow: '1 minute' } } },
+    async (req: any, reply) => {
+      const authHeader = req.headers.authorization;
+      if (!authHeader || !authHeader.startsWith('Bearer ')) {
+        return reply.status(401).send({ error: 'Missing Authorization header.' });
+      }
+      const verified = tribeRushAuthService.verifyToken(authHeader.slice(7));
+      if (!verified) {
+        return reply.status(401).send({ error: 'Invalid or expired token.' });
+      }
+      const body = req.body as { settings?: unknown } | null | undefined;
+      if (!body || typeof body !== 'object' || !('settings' in body)) {
+        return reply.status(400).send({ error: 'Missing settings field.' });
+      }
+      if (body.settings === null) {
+        await playerSaveService.saveGameSettings(verified.playerId, null);
+        return reply.send({ ok: true, gameSettings: null });
+      }
+      const clean = sanitizeGameSettings(body.settings);
+      if (!clean) {
+        return reply.status(400).send({ error: 'Invalid game settings payload.' });
+      }
+      const saved = await playerSaveService.saveGameSettings(verified.playerId, clean);
+      return reply.send({ ok: true, gameSettings: saved });
     }
   );
 

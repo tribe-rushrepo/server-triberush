@@ -16,13 +16,16 @@ import {
 } from '../world/handlers/player/ToolDurabilityHelper.js';
 import {
   encodePlayerStateColumn,
+  extractGameSettingsFromColumn,
   extractTouchHudLayoutFromColumn,
+  sanitizeGameSettings,
   sanitizeTouchHudLayout,
+  type SavedGameSettings,
   type SavedTouchHudLayout
 } from './touchHudLayoutHelper.js';
 
-export type { SavedTouchHudLayout };
-export { sanitizeTouchHudLayout };
+export type { SavedGameSettings, SavedTouchHudLayout };
+export { sanitizeGameSettings, sanitizeTouchHudLayout };
 
 export type PersistenceMode = 'supabase_service_role' | 'supabase_anon_warning' | 'ram_only';
 
@@ -67,6 +70,7 @@ export interface LoadedPlayerSave {
   lastBlueprintDeployAt: number;
   playerState: SavedPlayerWorldState | null;
   touchLayout?: SavedTouchHudLayout | null;
+  gameSettings?: SavedGameSettings | null;
 }
 
 export interface LoadPlayerSaveResult {
@@ -364,7 +368,8 @@ export class PlayerSaveService {
         storedBuilds: {},
         lastBlueprintDeployAt: 0,
         playerState: null,
-        touchLayout: null
+        touchLayout: null,
+        gameSettings: null
       };
       this.memorySaves.set(ownerId, entry);
     }
@@ -382,7 +387,8 @@ export class PlayerSaveService {
       !hasStoredBuilds &&
       !cooldownActive &&
       !entry.playerState &&
-      !entry.touchLayout
+      !entry.touchLayout &&
+      !entry.gameSettings
     );
   }
 
@@ -419,7 +425,7 @@ export class PlayerSaveService {
       updated_at: new Date(now).toISOString()
     };
     if (this.supportsPlayerStateCol) {
-      baseRow.player_state = encodePlayerStateColumn(entry.playerState, entry.touchLayout ?? null);
+      baseRow.player_state = encodePlayerStateColumn(entry.playerState, entry.touchLayout ?? null, entry.gameSettings ?? null);
     }
 
     try {
@@ -526,7 +532,8 @@ export class PlayerSaveService {
             storedBuilds: decodedBp.storedBuilds,
             lastBlueprintDeployAt: Number(data.last_blueprint_deploy_at || 0),
             playerState: sanitizePlayerWorldState(data.player_state),
-            touchLayout: extractTouchHudLayoutFromColumn(data.player_state)
+            touchLayout: extractTouchHudLayoutFromColumn(data.player_state),
+            gameSettings: extractGameSettingsFromColumn(data.player_state)
           };
           this.memorySaves.set(ownerId, loaded);
           return { ok: true, save: loaded, attempts: attempt };
@@ -636,6 +643,25 @@ export class PlayerSaveService {
       }
       if (!entry) entry = this.getOrCreateMem(ownerId);
       entry.touchLayout = clean;
+      await this.persistRow(ownerId, entry);
+    });
+    return clean;
+  }
+
+  public async saveGameSettings(
+    ownerId: string,
+    settings: SavedGameSettings | null
+  ): Promise<SavedGameSettings | null> {
+    const clean = settings === null ? null : sanitizeGameSettings(settings);
+    if (!isPersistableAccount(ownerId)) return clean;
+    await this.enqueueWrite(ownerId, async () => {
+      let entry = this.memorySaves.get(ownerId);
+      if (!entry && this.supabase) {
+        const fetched = await this.loadPlayerSaveStrict(ownerId, 1, 0, true);
+        if (fetched.ok && fetched.save) entry = fetched.save;
+      }
+      if (!entry) entry = this.getOrCreateMem(ownerId);
+      entry.gameSettings = clean;
       await this.persistRow(ownerId, entry);
     });
     return clean;

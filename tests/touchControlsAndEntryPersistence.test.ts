@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
   PlayerSaveService,
+  sanitizeGameSettings,
   sanitizeTouchHudLayout,
   type SavedPlayerWorldState
 } from '../src/services/PlayerSaveService.js';
@@ -135,5 +136,48 @@ describe('Account-Synced Mobile Touch Controls & Entry Lobby Clan Tag Persistenc
     assert.ok(chiefTribeId);
     assert.equal(room.tribeManager.getTribeMeta(chiefTribeId)?.tag, 'IRON');
     assert.equal(room.tribeManager.findTribeIdForMember(solo.id), null);
+  });
+
+  it('sanitizes movable mobile hotbar and account-synced audio + keybind settings across death clears', async () => {
+    const cleanLayout = sanitizeTouchHudLayout({
+      atk: { x: 0.89, y: 0.78, scale: 1.0, opacity: 0.92 },
+      sprint: { x: 0.79, y: 0.84, scale: 1.0, opacity: 0.88 },
+      joystick: { x: 0.14, y: 0.76, scale: 1.0, opacity: 0.85 },
+      pickup: { x: 0.87, y: 0.56, scale: 1.0, opacity: 0.94 },
+      hotbar: { x: 0.02, y: 0.88, scale: 2.1, opacity: 0.96 }
+    });
+    assert.ok(cleanLayout?.hotbar);
+    assert.deepEqual(cleanLayout.hotbar, { x: 0.1, y: 0.88, scale: 1.25, opacity: 0.96 });
+
+    const cleanSettings = sanitizeGameSettings({
+      mainVolume: 145,
+      ambienceVolume: -10,
+      keybinds: {
+        moveUp: 'KeyI',
+        moveLeft: 'MetaLeft', // Blocked OS key must fall back cleanly to default KeyA
+        pickup: 'KeyH',
+        evilAction: 'KeyZ'
+      }
+    });
+    assert.ok(cleanSettings);
+    assert.equal(cleanSettings.mainVolume, 100);
+    assert.equal(cleanSettings.ambienceVolume, 0);
+    assert.equal(cleanSettings.keybinds.moveUp, 'KeyI');
+    assert.equal(cleanSettings.keybinds.moveLeft, 'KeyA');
+    assert.equal(cleanSettings.keybinds.pickup, 'KeyH');
+
+    const ownerId = 'account-settings-uuid';
+    const fake = createFakeSupabase();
+    const saveSvc = new PlayerSaveService(true, fake.client);
+    await saveSvc.saveTouchHudLayout(ownerId, cleanLayout);
+    await saveSvc.saveGameSettings(ownerId, cleanSettings);
+
+    // Simulate death inventory clear -> both touchLayout (with hotbar) and gameSettings survive
+    await saveSvc.clearPlayerInventory(ownerId, true);
+    const fresh = new PlayerSaveService(true, fake.client);
+    const loaded = await fresh.loadPlayerSaveStrict(ownerId, 1, 0);
+    assert.equal(loaded.ok, true);
+    assert.deepEqual(loaded.save?.touchLayout?.hotbar, cleanLayout.hotbar);
+    assert.deepEqual(loaded.save?.gameSettings, cleanSettings);
   });
 });
