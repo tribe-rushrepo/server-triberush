@@ -1,5 +1,5 @@
 import { CONFIG } from '../config/index.js';
-import type { ActiveWorldPlayer } from '../models/types.js';
+import type { ActiveWorldPlayer, WorldLayerKind } from '../models/types.js';
 import { ANIMAL_SPECIES } from './animals/animalConfig.js';
 import { isDeerProtectedFromAttacker } from './animals/biomeWildlifeCatalog.js';
 import {
@@ -9,6 +9,8 @@ import {
 } from './handlers/building/StructureWallOcclusionHelper.js';
 import type { WorldRoomContext } from './handlers/roomContext.js';
 import { getEffectiveStructureTiles } from './handlers/building/BenchAndFloorHandler.js';
+import { sampleCaveFieldAt } from './underground/caveGeography.js';
+import { getPlayerWorldLayer } from './underground/UndergroundService.js';
 
 export interface ActiveArrowProjectile {
   id: number;
@@ -29,6 +31,8 @@ export interface ActiveArrowProjectile {
   remainingRange: number;
   bornAt: number;
   elevatedWatchtowerId: number | null;
+  worldLayer: WorldLayerKind;
+  worldLayerInstanceId: number;
 }
 
 function segmentToCircleT(
@@ -75,6 +79,8 @@ export class ProjectileService {
       angle: number;
       charge: number;
       elevatedWatchtowerId?: number | null;
+      worldLayer?: WorldLayerKind;
+      worldLayerInstanceId?: number;
     },
     now: number = Date.now()
   ): ActiveArrowProjectile {
@@ -94,6 +100,8 @@ export class ProjectileService {
       if (typeof oldest === 'number') this.arrows.delete(oldest);
     }
 
+    const arrowLayer: WorldLayerKind = params.worldLayer || 'surface';
+    const arrowInst = arrowLayer === 'mineshaft' ? (params.worldLayerInstanceId || 0) : 0;
     const arrow: ActiveArrowProjectile = {
       id: this.nextArrowId++,
       ownerId: params.ownerId,
@@ -112,11 +120,13 @@ export class ProjectileService {
       knockback,
       remainingRange: range,
       bornAt: now,
-      elevatedWatchtowerId: params.elevatedWatchtowerId ?? null
+      elevatedWatchtowerId: arrowLayer === 'surface' ? (params.elevatedWatchtowerId ?? null) : null,
+      worldLayer: arrowLayer,
+      worldLayerInstanceId: arrowInst
     };
     this.arrows.set(arrow.id, arrow);
 
-    ctx.broadcastProximityEvent(arrow.x, arrow.y, {
+    const firedPayload = {
       type: 'ARROW_FIRED',
       id: arrow.id,
       ownerShortId: arrow.ownerShortId,
@@ -128,7 +138,12 @@ export class ProjectileService {
       angle: Number(arrow.angle.toFixed(4)),
       charge: Number(c.toFixed(2)),
       maxRange: range
-    });
+    };
+    if (arrowLayer === 'surface') {
+      ctx.broadcastProximityEvent(arrow.x, arrow.y, firedPayload);
+    } else {
+      ctx.undergroundService.broadcastToLayer(ctx, arrowLayer, arrowInst, firedPayload, { x: arrow.x, y: arrow.y, maxDist: 2800 });
+    }
     return arrow;
   }
 
@@ -201,6 +216,64 @@ export class ProjectileService {
     const midX = (ax + bx) * 0.5;
     const midY = (ay + by) * 0.5;
     const segHalf = Math.hypot(bx - ax, by - ay) * 0.5 + 80;
+
+    // Underground arrow isolation: collide ONLY against cave/mineshaft walls, underground boulders, and same-layer players!
+    if (arrow.worldLayer !== 'surface') {
+      const currentDay = ctx.getDayCycleSnapshot().dayNumber;
+      // 1. Subterranean solid wall check along arrow step
+      const samples = 4;
+      for (let s = 1; s <= samples; s++) {
+        const frac = s / samples;
+        const sx = ax + (bx - ax) * frac;
+        const sy = ay + (by - ay) * frac;
+        let hitWall = false;
+        if (arrow.worldLayer === 'cave') {
+          hitWall = !sampleCaveFieldAt(sx, sy, ctx.undergroundService.worldSeed, ctx.undergroundService.worldSize).walkable;
+        } else if (arrow.worldLayerInstanceId > 0) {
+          const inst = ctx.undergroundService.getOrCreateMineshaftInstance(arrow.worldLayerInstanceId, currentDay);
+          const col = Math.floor(sx / inst.tileSize);
+          const row = Math.floor(sy / inst.tileSize);
+          hitWall = col < 0 || col >= inst.cols || row < 0 || row >= inst.rows || inst.grid[row * inst.cols + col] === 0;
+        }
+        if (hitWall && frac < bestT) {
+          bestT = frac;
+          best = { kind: 'obstacle', t: frac, x: sx, y: sy };
+          break;
+        }
+      }
+
+      // 2. Underground boulders
+      const uRocks = ctx.undergroundService.queryNearbyUndergroundRocks(
+        { worldLayer: arrow.worldLayer, worldLayerInstanceId: arrow.worldLayerInstanceId, x: midX, y: midY },
+        now,
+        currentDay
+      );
+      for (let i = 0; i < uRocks.length; i++) {
+        const rk = uRocks[i];
+        const t = segmentToCircleT(ax, ay, bx, by, rk.x, rk.y, rk.radius * 0.88 + 3);
+        if (t !== null && t < bestT) {
+          bestT = t;
+          best = { kind: 'obstacle', t, x: ax + (bx - ax) * t, y: ay + (by - ay) * t };
+        }
+      }
+
+      // 3. Same-layer underground players
+      const nearPlayers = ctx.spatialGrid.queryNearby(midX, midY, segHalf + 40);
+      for (let i = 0; i < nearPlayers.length; i++) {
+        const p = nearPlayers[i];
+        if (p.isDead) continue;
+        const pl = getPlayerWorldLayer(p);
+        if (pl.layer !== arrow.worldLayer || pl.instanceId !== arrow.worldLayerInstanceId) continue;
+        if (!arrow.isNpc && p.id === arrow.ownerId) continue;
+        if (!arrow.isNpc && arrow.ownerTribeId && p.tribeId === arrow.ownerTribeId) continue;
+        const t = segmentToCircleT(ax, ay, bx, by, p.x, p.y, CONFIG.PLAYER_RADIUS + 4);
+        if (t !== null && t < bestT) {
+          bestT = t;
+          best = { kind: 'player', t, x: ax + (bx - ax) * t, y: ay + (by - ay) * t, player: p };
+        }
+      }
+      return best;
+    }
 
     const isElevated = arrow.elevatedWatchtowerId !== null;
 
@@ -276,11 +349,12 @@ export class ProjectileService {
       }
     }
 
-    // 4. Players (Friendly Fire OFF!)
+    // 4. Players (Friendly Fire OFF! Surface layer only)
     const nearPlayers = ctx.spatialGrid.queryNearby(midX, midY, segHalf + 40);
     for (let i = 0; i < nearPlayers.length; i++) {
       const p = nearPlayers[i];
       if (p.isDead || p.isAirborneInViper) continue;
+      if (getPlayerWorldLayer(p).layer !== 'surface') continue;
       if (!arrow.isNpc && p.id === arrow.ownerId) continue;
       if (!arrow.isNpc && arrow.ownerTribeId && p.tribeId === arrow.ownerTribeId) continue;
       const t = segmentToCircleT(ax, ay, bx, by, p.x, p.y, CONFIG.PLAYER_RADIUS + 4);
@@ -454,8 +528,12 @@ export class ProjectileService {
           ? `Shot down by ${arrow.ownerName}`
           : `Eliminated by ${arrow.ownerName} with Hunting Bow`;
         ctx.combatService.handlePlayerDeath(target, attackerPlayer, cause, {
-          onSpawnDrop: (itemId, count, ox, oy, dur) => ctx.spawnGroundDrop(itemId, count, ox, oy, undefined, undefined, false, dur),
-          onBroadcastProximityEvent: (x, y, payload) => ctx.broadcastProximityEvent(x, y, payload),
+          onSpawnDrop: (itemId, count, ox, oy, dur) =>
+            ctx.spawnGroundDrop(itemId, count, ox, oy, undefined, undefined, false, dur, arrow.worldLayer, arrow.worldLayerInstanceId),
+          onBroadcastProximityEvent: (x, y, payload) =>
+            arrow.worldLayer === 'surface'
+              ? ctx.broadcastProximityEvent(x, y, payload)
+              : ctx.undergroundService.broadcastToLayer(ctx, arrow.worldLayer, arrow.worldLayerInstanceId, payload, { x, y, maxDist: 2800 }),
           onBroadcastGlobalEvent: (payload) => ctx.emitRosterEvent(payload),
           onSendPlayerEvent: (pid, payload) => ctx.emitPlayerEvent(pid, payload),
           onSyncInventory: (v) => ctx.syncPlayerInventory(v),
@@ -541,7 +619,7 @@ export class ProjectileService {
     lodge: boolean,
     damage = 0
   ): void {
-    ctx.broadcastProximityEvent(x, y, {
+    const payload = {
       type: 'ARROW_HIT',
       id: arrow.id,
       x: Math.round(x * 10) / 10,
@@ -551,6 +629,11 @@ export class ProjectileService {
       targetKind,
       lodge,
       damage
-    });
+    };
+    if (arrow.worldLayer === 'surface') {
+      ctx.broadcastProximityEvent(x, y, payload);
+    } else {
+      ctx.undergroundService.broadcastToLayer(ctx, arrow.worldLayer, arrow.worldLayerInstanceId, payload, { x, y, maxDist: 2800 });
+    }
   }
 }

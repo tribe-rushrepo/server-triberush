@@ -364,6 +364,11 @@ export class UndergroundService {
       }
     }
 
+    // Re-clamp against solid cave walls so boulders near wall rims can never push players into bedrock
+    if (layer === 'cave') {
+      pos = resolveCaveWallCollision(pos.x, pos.y, radius, this.worldSeed, this.worldSize);
+    }
+
     if (layer === 'mineshaft' && instanceId > 0) {
       const inst = this.getOrCreateMineshaftInstance(instanceId, currentDay);
       for (const ch of inst.chestsById.values()) {

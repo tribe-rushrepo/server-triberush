@@ -304,12 +304,6 @@ export function generateMineshaftInstance(
       setCell(c, r, 1, baseDepth + s);
       if (s % 2 === 1) beams.push({ col: c, row: r, horiz: dc !== 0 });
       if (rng() < 0.72) rails.push({ col: c, row: r, horiz: dc !== 0, broken: rng() < 0.28 });
-      if (s % 3 === 1 && rng() < 0.7) {
-        torches.push({
-          x: Math.round((c + 0.5) * tileSize),
-          y: Math.round((r + 0.5) * tileSize)
-        });
-      }
       c += dc;
       r += dr;
     }
@@ -327,7 +321,6 @@ export function generateMineshaftInstance(
       setCell(mid.c + dc, mid.r + dr, 2, mainLen);
     }
   }
-  torches.push({ x: Math.round((mid.c + 0.5) * tileSize), y: Math.round((mid.r + 0.5) * tileSize) });
 
   // 2. North branching corridor -> Deep North-East Ore Chamber
   const nLen = 2 + Math.floor(rng() * 2);

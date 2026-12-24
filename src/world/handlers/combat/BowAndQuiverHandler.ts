@@ -2,6 +2,7 @@ import { CONFIG } from '../../../config/index.js';
 import { getItemDef, getMaxStack } from '../../../data/items/index.js';
 import type { ActiveWorldPlayer, InventorySlotItem, WorldPlacedChest } from '../../../models/types.js';
 import { findElevatedWatchtowerForPoint } from '../building/StructureWallOcclusionHelper.js';
+import { getPlayerWorldLayer } from '../../underground/UndergroundService.js';
 import type { WorldRoomContext } from '../roomContext.js';
 
 export function ensureQuiverSlots(
@@ -258,9 +259,10 @@ export function handleDropQuiverSlotCore(
   slotItem.count -= dropCount;
   if (slotItem.count <= 0) qSlots[slotIdx] = null;
 
+  const { layer: dropLayer, instanceId: dropInst } = getPlayerWorldLayer(player);
   const targetX = player.x + Math.cos(player.angle) * 52;
   const targetY = player.y + Math.sin(player.angle) * 52;
-  ctx.spawnGroundDrop('arrow', dropCount, player.x, player.y, targetX, targetY, true);
+  ctx.spawnGroundDrop('arrow', dropCount, player.x, player.y, targetX, targetY, true, undefined, dropLayer, dropInst);
   player.urgentInventorySaveAt = Date.now() + 1500;
   ctx.syncPlayerInventory(player);
   return { ok: true };
@@ -337,11 +339,11 @@ export function handleBowActionCore(
   const muzzleX = player.x + Math.cos(player.angle) * (CONFIG.PLAYER_RADIUS + 18);
   const muzzleY = player.y + Math.sin(player.angle) * (CONFIG.PLAYER_RADIUS + 18);
   const ownerName = player.tribeTag ? `[${player.tribeTag}] ${player.username}` : player.username;
-  const shooterWatchtower = findElevatedWatchtowerForPoint(
-    ctx.placedStructures.values(),
-    player.x,
-    player.y
-  );
+  const { layer: arrowLayer, instanceId: arrowInst } = getPlayerWorldLayer(player);
+  const shooterWatchtower =
+    arrowLayer === 'surface'
+      ? findElevatedWatchtowerForPoint(ctx.placedStructures.values(), player.x, player.y)
+      : null;
 
   const arrow = ctx.projectileService.spawnArrow(
     ctx,
@@ -355,7 +357,9 @@ export function handleBowActionCore(
       y: muzzleY,
       angle: player.angle,
       charge,
-      elevatedWatchtowerId: shooterWatchtower ? shooterWatchtower.id : null
+      elevatedWatchtowerId: shooterWatchtower ? shooterWatchtower.id : null,
+      worldLayer: arrowLayer,
+      worldLayerInstanceId: arrowInst
     },
     now
   );

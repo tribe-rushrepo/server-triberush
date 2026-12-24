@@ -1,4 +1,4 @@
-import type { RockSizeTier, WorldRockNode } from '../../models/types.js';
+import type { RockSizeTier } from '../../models/types.js';
 import {
   ARCHIPELAGO_ISLANDS,
   BEACH_BAND_PX,
@@ -6,6 +6,8 @@ import {
 } from '../terrain/islandArchipelago.js';
 import { isPointInMainlandRiver } from '../terrain/mainlandRiver.js';
 import { createSeededRng } from '../terrain/terrainContours.js';
+
+export { generateCaveChunkRocks } from './caveRockGenerator.js';
 
 export type CaveEntranceLook = 0 | 1 | 2 | 3;
 
@@ -304,11 +306,20 @@ export function getSurfaceCaveEntrances(worldSeed: number, worldSize: number): r
     }
   }
 
-  // Wire each entrance's linked alternate exit cleanly to a DIFFERENT real Surface Cave Entrance
+  // Wire each entrance's linked alternate exit cleanly as true 1:1 symmetric bidirectional pairs (2k <-> 2k+1)
   const total = rawList.length;
   const finalList: SurfaceCaveEntrance[] = rawList.map((entry, idx) => {
-    const shift = total > 3 ? (idx % 2 === 0 ? 1 : 2) : 1;
-    const targetIdx = total > 1 ? (idx + shift) % total : idx;
+    let targetIdx = idx;
+    if (total === 2) {
+      targetIdx = idx === 0 ? 1 : 0;
+    } else if (total > 2) {
+      if (total % 2 === 1 && idx >= total - 3) {
+        // Clean 3-cycle for odd tail so every entrance has a distinct valid exit target
+        targetIdx = idx === total - 1 ? total - 3 : idx + 1;
+      } else {
+        targetIdx = idx % 2 === 0 ? idx + 1 : idx - 1;
+      }
+    }
     return {
       ...entry,
       linkedTargetEntranceId: rawList[targetIdx].id
@@ -371,7 +382,7 @@ export function getCaveUndergroundExits(
   return exits;
 }
 
-function pointToSegmentDist(
+export function pointToSegmentDist(
   px: number,
   py: number,
   ax: number,
@@ -385,6 +396,17 @@ function pointToSegmentDist(
   if (lenSq <= 0.0001) return Math.hypot(px - ax, py - ay);
   const t = Math.max(0, Math.min(1, ((px - ax) * abx + (py - ay) * aby) / lenSq));
   return Math.hypot(px - (ax + abx * t), py - (ay + aby * t));
+}
+
+export type CaveSubBiomeKind = 0 | 1 | 2; // 0: Mossy Root Cavern, 1: Deep Basalt & Iron Vein, 2: Crystal Grotto
+
+export function sampleCaveSubBiomeAt(wx: number, wy: number, worldSeed: number): CaveSubBiomeKind {
+  const bx = wx * 0.00024 + (worldSeed % 521) * 0.031;
+  const by = wy * 0.00024 + ((worldSeed >>> 7) % 509) * 0.037;
+  const v = Math.sin(bx + Math.cos(by * 1.1) * 0.6) + Math.cos(by - Math.sin(bx * 0.9) * 0.6);
+  if (v < -0.45) return 0;
+  if (v > 0.45) return 2;
+  return 1;
 }
 
 /**
@@ -452,7 +474,7 @@ export function sampleCaveFieldAt(
     const e = entrances[i];
     const quickDx = Math.abs(wx - e.waterCaveX);
     const quickDy = Math.abs(wy - e.waterCaveY);
-    if (quickDx > 2900 && quickDy > 2900 && Math.abs(wx - e.x) > 1200 && Math.abs(wy - e.y) > 1200) {
+    if ((quickDx > 2900 || quickDy > 2900) && (Math.abs(wx - e.x) > 1200 || Math.abs(wy - e.y) > 1200)) {
       continue;
     }
 
@@ -565,105 +587,4 @@ export function resolveCaveWallCollision(
     ry += (gy / gLen) * push;
   }
   return { x: rx, y: ry };
-}
-
-/**
- * Deterministic 2048x2048 Cave Chunk Rock Generator (Lazy-loaded on Server, mirrored for rendering).
- * Ratio: Stone & Coal dominant (~60% combined: 36% Stone + 24% Coal), Iron Ore rich (~40%, 50%+ of ore veins!).
- */
-export function generateCaveChunkRocks(
-  worldSeed: number,
-  chunkX: number,
-  chunkY: number,
-  worldSize: number
-): WorldRockNode[] {
-  const rocks: WorldRockNode[] = [];
-  const startCellX = chunkX * (CAVE_CHUNK_SIZE / CAVE_ROCK_CELL_SIZE);
-  const startCellY = chunkY * (CAVE_CHUNK_SIZE / CAVE_ROCK_CELL_SIZE);
-  const cellsPerAxis = CAVE_CHUNK_SIZE / CAVE_ROCK_CELL_SIZE;
-  const exits = getCaveUndergroundExits(worldSeed, worldSize);
-
-  for (let ly = 0; ly < cellsPerAxis; ly++) {
-    for (let lx = 0; lx < cellsPerAxis; lx++) {
-      const gx = startCellX + lx;
-      const gy = startCellY + ly;
-      const spawnRoll = hashCave2D(gx, gy, worldSeed ^ 0x243f6a88);
-      if (spawnRoll > 0.34) continue; // ~18-22 rocks per 2048px chunk -> crisp, rich, zero FPS drop
-
-      const rx = Math.round((gx + 0.18 + hashCave2D(gx, gy, worldSeed ^ 0x85a308d3) * 0.64) * CAVE_ROCK_CELL_SIZE);
-      const ry = Math.round((gy + 0.18 + hashCave2D(gx, gy, worldSeed ^ 0x13198a2e) * 0.64) * CAVE_ROCK_CELL_SIZE);
-
-      const field = sampleCaveFieldAt(rx, ry, worldSeed, worldSize);
-      if (field.openness < 0.18 || field.waterDepth > 0.04) continue;
-
-      // Never block daylight exit tunnels or entry spawns
-      let nearExit = false;
-      for (let i = 0; i < exits.length; i++) {
-        const ex = exits[i];
-        if (pointToSegmentDist(rx, ry, ex.entryX, ex.entryY, ex.mouthX, ex.mouthY) < 235) {
-          nearExit = true;
-          break;
-        }
-      }
-      if (nearExit) continue;
-
-      // Size tier distribution (S 26%, M 40%, L 24%, XL 10%)
-      const tierRoll = hashCave2D(gx, gy, worldSeed ^ 0x03707344);
-      const sizeTier: RockSizeTier =
-        tierRoll < 0.26 ? 'S' : tierRoll < 0.66 ? 'M' : tierRoll < 0.90 ? 'L' : 'XL';
-      const radius = CAVE_ROCK_RADIUS_BY_TIER[sizeTier];
-      if (sizeTier === 'XL' && field.openness < 0.38) continue;
-
-      // Ore composition: Stone (36%) + Coal (24%) dominant (60%), Iron Ore 40% (rich 50% mineral-vein share!)
-      const oreRoll = hashCave2D(gx, gy, worldSeed ^ 0xa4093822);
-      const isIron = oreRoll >= 0.60;
-      const isCoal = !isIron && oreRoll >= 0.36;
-
-      // Deterministic unique rock ID from chunk/cell coordinates (positive int >= 10_000_000)
-      const rockId =
-        10_000_000 + ((((gx & 0x1fff) << 13) | (gy & 0x1fff)) >>> 0);
-      const variant = (Math.floor(hashCave2D(gx, gy, worldSeed ^ 0x299f31d0) * 4) & 3) as 0 | 1 | 2 | 3;
-
-      let maxHp: number;
-      let dropItemId: 'stone' | 'coal' | 'iron_ore';
-      let dropCount: number;
-      let bonusStoneDrops: number | undefined;
-      if (isIron) {
-        maxHp = IRON_ROCK_HP_BY_TIER[sizeTier];
-        dropItemId = 'iron_ore';
-        const [dMin, dMax] = IRON_ROCK_DROP_RANGE_BY_TIER[sizeTier];
-        dropCount = dMin + Math.floor(hashCave2D(gx, gy, worldSeed ^ 0x082efa98) * (dMax - dMin + 1));
-        bonusStoneDrops = IRON_ROCK_BONUS_STONE_BY_TIER[sizeTier];
-      } else if (isCoal) {
-        maxHp = CAVE_COAL_HP_BY_TIER[sizeTier];
-        dropItemId = 'coal';
-        dropCount = CAVE_BASE_DROP_BY_TIER[sizeTier];
-      } else {
-        maxHp = CAVE_STONE_HP_BY_TIER[sizeTier];
-        dropItemId = 'stone';
-        dropCount = CAVE_BASE_DROP_BY_TIER[sizeTier];
-      }
-
-      rocks.push({
-        id: rockId,
-        kind: variant,
-        sizeTier,
-        x: rx,
-        y: ry,
-        radius,
-        rotation: 0,
-        hasCoal: isCoal,
-        hasIron: isIron,
-        dropItemId,
-        dropCount,
-        ...(bonusStoneDrops ? { bonusStoneDrops } : {}),
-        hp: maxHp,
-        maxHp,
-        destroyedAt: null,
-        isSnow: false
-      });
-    }
-  }
-
-  return rocks;
 }

@@ -260,20 +260,26 @@ export function handlePickupOrHarvestCore(
     });
   }
 
+  const emitPickedDropEv = (drop: WorldGroundDrop, payload: Record<string, unknown>) => {
+    const dl = drop.worldLayer || 'surface';
+    if (dl === 'surface') ctx.emitRosterEvent(payload);
+    else ctx.undergroundService.broadcastToLayer(ctx, dl, dl === 'mineshaft' ? (drop.worldLayerInstanceId || 0) : 0, payload);
+  };
+
   for (const drop of ctx.groundDrops.values()) {
     if (!isDropOnPlayerLayer(drop, player)) continue;
     const dist = Math.hypot(drop.x - player.x, drop.y - player.y);
     if (dist > CONFIG.PICKUP_RADIUS) continue;
 
     const dropDef = getItemDef(drop.itemId);
-    if (dropDef?.adminOnlyWeapon) { ctx.groundDrops.delete(drop.id); ctx.emitRosterEvent({ type: 'DROP_COLLECTED', dropId: drop.id, collectorShortId: 0 }); continue; }
+    if (dropDef?.adminOnlyWeapon) { ctx.groundDrops.delete(drop.id); emitPickedDropEv(drop, { type: 'DROP_COLLECTED', dropId: drop.id, collectorShortId: 0 }); continue; }
     if (isBlueprintOnlyPlaceable(dropDef)) {
       ctx.groundDrops.delete(drop.id);
       if (dropDef.id !== 'tribe_totem') {
         ctx.blueprintService.addStoredBuild(player.tribeId || player.id, dropDef.id, drop.count);
       }
       pickedCount += drop.count;
-      ctx.emitRosterEvent({
+      emitPickedDropEv(drop, {
         type: 'DROP_COLLECTED',
         dropId: drop.id,
         collectorShortId: player.shortId
@@ -286,10 +292,10 @@ export function handlePickupOrHarvestCore(
 
     if (leftover === 0) {
       ctx.groundDrops.delete(drop.id); pickedCount += drop.count;
-      ctx.emitRosterEvent({ type: 'DROP_COLLECTED', dropId: drop.id, collectorShortId: player.shortId });
+      emitPickedDropEv(drop, { type: 'DROP_COLLECTED', dropId: drop.id, collectorShortId: player.shortId });
     } else if (leftover < drop.count) {
       pickedCount += drop.count - leftover; drop.count = leftover;
-      ctx.emitRosterEvent({ type: 'DROP_UPDATED', drop });
+      emitPickedDropEv(drop, { type: 'DROP_UPDATED', drop });
     }
   }
 

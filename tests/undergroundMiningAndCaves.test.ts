@@ -4,6 +4,7 @@ import { CONFIG } from '../src/config/index.js';
 import { getItemDef } from '../src/data/items/index.js';
 import type { PlayerProfileData } from '../src/models/types.js';
 import { WorldRoom } from '../src/world/WorldRoom.js';
+import { buildSavedPlayerWorldState } from '../src/world/handlers/player/SnapshotHandler.js';
 import {
   CAVE_CHUNK_SIZE,
   generateCaveChunkRocks,
@@ -465,5 +466,66 @@ describe('Iron Ore Rocks, Ruined Mineshafts & Massive 520k World Cave System', (
     // Mainland (island 0) alone should have rich cave density (>= 16 entrances)
     const mainlandCaves = entrances.filter((e) => e.islandId === 0);
     assert.ok(mainlandCaves.length >= 16, `Expected >= 16 Mainland Oak caves, got ${mainlandCaves.length}`);
+  });
+
+  it('enforces 1:1 symmetric bidirectional linked exits, guaranteed Water Cave Iron-Ore islets, torch-free mineshafts, cave arrow isolation, and cave disconnect surfaceReturn', () => {
+    const room = new WorldRoom(20264108);
+    const entrances = getSurfaceCaveEntrances(room.world.seed, room.world.size);
+    const byId = new Map(entrances.map((e) => [e.id, e]));
+
+    // 1. True symmetric 1:1 pairing for pairs 0 <-> 1, 2 <-> 3
+    const e0 = entrances[0];
+    const partner0 = byId.get(e0.linkedTargetEntranceId)!;
+    assert.notEqual(partner0.id, e0.id);
+    assert.equal(partner0.linkedTargetEntranceId, e0.id, 'Linked exit pairs must be symmetric 1:1 bidirectional');
+
+    // 2. Guaranteed L/XL Iron Ore motherlode on e0 Water Cave central islet
+    const ix = e0.waterCaveX - 18;
+    const iy = e0.waterCaveY + 12;
+    const icx = Math.floor(ix / CAVE_CHUNK_SIZE);
+    const icy = Math.floor(iy / CAVE_CHUNK_SIZE);
+    const isletChunkRocks = generateCaveChunkRocks(room.world.seed, icx, icy, room.world.size);
+    const isletIron = isletChunkRocks.find(
+      (r) => r.hasIron && (r.sizeTier === 'L' || r.sizeTier === 'XL') && Math.hypot(r.x - ix, r.y - iy) < 4
+    );
+    assert.ok(isletIron, 'Every Water Cave central dry islet must guarantee a rich L or XL Iron Ore boulder');
+
+    // 3. Mineshafts are 100% torch-free
+    const msInst = generateMineshaftInstance(1, 551199, 1);
+    assert.equal(msInst.torches.length, 0, 'Mineshafts must generate zero wall torches');
+
+    // 4. Arrows fired inside caves NEVER hit surface players at identical (x, y)
+    const pSurface = room.joinPlayer(makeAcct('arr-surf', 'ArrSurf')).player!;
+    const pCave = room.joinPlayer(makeAcct('arr-cave', 'ArrCave')).player!;
+    pSurface.spawnProtectedUntil = 0;
+    pCave.spawnProtectedUntil = 0;
+    pCave.x = e0.x;
+    pCave.y = e0.y + 30;
+    assert.equal(room.handleUndergroundPortal(pCave.id, 'enter_cave', e0.id).ok, true);
+    pSurface.x = pCave.x + 80;
+    pSurface.y = pCave.y;
+    room.getRoomContext().spatialGrid.insert(pSurface);
+    room.getRoomContext().spatialGrid.insert(pCave);
+
+    pCave.inventory[0] = { itemId: 'wooden_bow', count: 1, durability: 60 };
+    pCave.inventory[1] = { itemId: 'arrow', count: 5 };
+    pCave.activeSlot = 0;
+    const hpBefore = pSurface.hp;
+    assert.equal(room.handleBowAction(pCave.id, 'start', 0).ok, true);
+    pCave.bowChargeStartedAt = Date.now() - 800;
+    assert.equal(room.handleBowAction(pCave.id, 'release', 0).ok, true);
+    for (let step = 0; step < 10; step++) {
+      room.stepSimulation(0.05);
+    }
+    assert.equal(pSurface.hp, hpBefore, 'Arrow fired underground must NEVER injure a surface player');
+
+    // 5. Disconnecting inside a cave saves safe surfaceReturnX/Y instead of raw underground coordinates
+    pCave.x = e0.waterCaveX + 40;
+    pCave.y = e0.waterCaveY + 40;
+    const saved = buildSavedPlayerWorldState(room.getRoomContext(), pCave, Date.now());
+    assert.ok(
+      Math.hypot(saved.x - e0.x, saved.y - (e0.y + 135)) < 10,
+      'Cave disconnect snapshot must store surfaceReturnX/Y'
+    );
   });
 });

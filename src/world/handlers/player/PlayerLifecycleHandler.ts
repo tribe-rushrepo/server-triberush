@@ -633,7 +633,7 @@ export function stepPlayersAndWorldCore(
       continue;
     }
 
-    const stepRes = stepActivePlayerMovementCore(ctx, p, dt, now, shelterFn);
+    const stepRes = stepActivePlayerMovementCore(ctx, p, dt, now, isSurface ? shelterFn : () => ({ nearCampfire: false, insideHut: false }));
     if (stepRes.damageEvent) {
       ctx.combatService.applyEnvironmentalDamage(stepRes.damageEvent.player, stepRes.damageEvent.damage, stepRes.damageEvent.cause, envCb);
     } else if (stepRes.vitalsChanged && serverTick % 8 === 0) { ctx.syncPlayerVitals(p); }

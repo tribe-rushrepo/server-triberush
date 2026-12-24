@@ -215,8 +215,9 @@ export function buildSavedPlayerWorldState(
   p: ActiveWorldPlayer,
   now: number
 ): SavedPlayerWorldState {
-  const saveX = p.worldLayer === 'mineshaft' && typeof p.surfaceReturnX === 'number' ? p.surfaceReturnX : p.x;
-  const saveY = p.worldLayer === 'mineshaft' && typeof p.surfaceReturnY === 'number' ? p.surfaceReturnY : p.y;
+  const isUndergroundSave = p.worldLayer === 'mineshaft' || p.worldLayer === 'cave';
+  const saveX = isUndergroundSave && typeof p.surfaceReturnX === 'number' ? p.surfaceReturnX : p.x;
+  const saveY = isUndergroundSave && typeof p.surfaceReturnY === 'number' ? p.surfaceReturnY : p.y;
   return {
     x: Math.round(saveX * 10) / 10,
     y: Math.round(saveY * 10) / 10,
