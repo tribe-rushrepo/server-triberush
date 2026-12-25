@@ -52,9 +52,9 @@ export interface MainlandOuterRimTarget {
   overlapsAnySolid(x: number, y: number, minGapRadius: number): boolean;
 }
 
-const TRUNK_BY_KIND = [30, 38, 24, 30, 27, 25, 24, 27, 29, 36] as const;
-const CANOPY_BY_KIND = [120, 144, 106, 118, 112, 112, 108, 104, 116, 138] as const;
-const HP_BY_KIND = [84, 120, 64, 84, 72, 78, 74, 76, 84, 112] as const;
+const TRUNK_BY_KIND = [30, 38, 24, 30, 27, 25, 24, 29, 30, 38] as const;
+const CANOPY_BY_KIND = [120, 144, 106, 118, 112, 122, 118, 124, 126, 144] as const;
+const HP_BY_KIND = [84, 120, 64, 84, 72, 78, 74, 84, 88, 118] as const;
 const RADIUS_BY_TIER: Record<RockSizeTier, number> = { S: 34, M: 62, L: 106, XL: 148 };
 const DROPS_BY_TIER: Record<RockSizeTier, 3 | 4 | 5 | 8> = { S: 3, M: 4, L: 5, XL: 8 };
 const STONE_HP_BY_TIER: Record<RockSizeTier, number> = { S: 52, M: 145, L: 340, XL: 620 };
@@ -207,10 +207,10 @@ export function populateMainlandOuterRim(target: MainlandOuterRimTarget): void {
   });
 
   // 3. Mossy Fallen Logs
-  const targetLogs = 320;
+  const targetLogs = 480;
   let placedLogs = 0;
   for (let attempt = 0; attempt < targetLogs * 10 && placedLogs < targetLogs; attempt++) {
-    const pt = sampleRimPt(0.86);
+    const pt = sampleRimPt(0.92);
     if (!pt) continue;
     if (target.overlapsWaterOrMud(pt.x, pt.y, 68)) continue;
     if (target.isPointInTallgrass(pt.x, pt.y, 64)) continue;
@@ -232,33 +232,35 @@ export function populateMainlandOuterRim(target: MainlandOuterRimTarget): void {
     placedLogs++;
   }
 
-  // 4. Mainland Rim Trees (Dense Oak/Beech/Birch/Pine inland + Coastal Palms & Island Trees on rim & groves)
-  const targetTrees = 16200;
+  // 4. Amazon Rainforest Mainland Rim Trees (uniform full scale & density all the way to the beach treeline)
+  const targetTrees = 28500;
   let placedTrees = 0;
   for (let attempt = 0; attempt < targetTrees * 6 && placedTrees < targetTrees; attempt++) {
-    const pt = sampleRimPt(0.945);
+    const pt = sampleRimPt(0.962);
     if (!pt) continue;
-    if (target.overlapsWaterOrMud(pt.x, pt.y, 46)) continue;
-    if (target.isPointInTallgrass(pt.x, pt.y, 56)) continue;
+    if (target.overlapsWaterOrMud(pt.x, pt.y, 42)) continue;
+    if (target.isPointInTallgrass(pt.x, pt.y, 52)) continue;
     const spRoll = rng();
     const kind: TreeKind =
-      pt.ratio >= 0.815
-        ? spRoll < 0.45
-          ? 6
-          : spRoll < 0.70
-            ? 5
-            : spRoll < 0.85
+      pt.ratio >= 0.82
+        ? spRoll < 0.30
+          ? 5
+          : spRoll < 0.50
+            ? 6
+            : spRoll < 0.65
               ? 7
-              : spRoll < 0.93
+              : spRoll < 0.78
                 ? 8
-                : 9
-        : spRoll < 0.78
-          ? (Math.floor((spRoll / 0.78) * 5) as TreeKind)
-          : ((5 + Math.floor(((spRoll - 0.78) / 0.22) * 5)) as TreeKind);
-    const scale = Number((0.88 + rng() * 0.34).toFixed(3));
+                : spRoll < 0.88
+                  ? 9
+                  : (Math.floor(((spRoll - 0.88) / 0.12) * 5) as TreeKind)
+        : spRoll < 0.60
+          ? (Math.floor((spRoll / 0.60) * 5) as TreeKind)
+          : ((5 + Math.floor(((spRoll - 0.60) / 0.40) * 5)) as TreeKind);
+    const scale = Number((1.04 + rng() * 0.36).toFixed(3));
     const trunkRadius = Math.round(TRUNK_BY_KIND[kind] * scale);
     const canopyRadius = Math.round(CANOPY_BY_KIND[kind] * scale);
-    if (target.overlapsAnySolid(pt.x, pt.y, canopyRadius * 0.76)) continue;
+    if (target.overlapsAnySolid(pt.x, pt.y, canopyRadius * 0.48)) continue;
     const rotation = Number((rng() * Math.PI * 2).toFixed(3));
     const maxHp = HP_BY_KIND[kind];
     const logDrops: 3 | 4 = rng() < 0.5 ? 3 : 4;
@@ -283,11 +285,11 @@ export function populateMainlandOuterRim(target: MainlandOuterRimTarget): void {
     placedTrees++;
   }
 
-  // 5. Sculpted Oak & Island Stone/Coal Rocks (S, M, L, XL)
-  const targetRocks = 8200;
+  // 5. Sculpted Oak & Island Stone/Coal Rocks (S, M, L, XL — equal density coast-to-core)
+  const targetRocks = 10500;
   let placedRocks = 0;
   for (let attempt = 0; attempt < targetRocks * 6 && placedRocks < targetRocks; attempt++) {
-    const pt = sampleRimPt(0.94);
+    const pt = sampleRimPt(0.955);
     if (!pt) continue;
     const rockRoll = rng();
     const kind = (
@@ -302,7 +304,7 @@ export function populateMainlandOuterRim(target: MainlandOuterRimTarget): void {
     const hasCoal = kind === 4 || rng() < 0.48;
     if (target.overlapsWaterOrMud(pt.x, pt.y, radius + 18)) continue;
     if (target.isPointInTallgrass(pt.x, pt.y, radius + 28)) continue;
-    if (target.overlapsAnySolid(pt.x, pt.y, radius + 44)) continue;
+    if (target.overlapsAnySolid(pt.x, pt.y, radius + 34)) continue;
     const rotation = Number((rng() * Math.PI * 2).toFixed(3));
     const maxHp = hasCoal ? COAL_HP_BY_TIER[sizeTier] : STONE_HP_BY_TIER[sizeTier];
     const node: WorldRockNode = {
@@ -327,11 +329,11 @@ export function populateMainlandOuterRim(target: MainlandOuterRimTarget): void {
     placedRocks++;
   }
 
-  // 6. Fruit & Berry Bushes (Kinds 0..4)
-  const targetBushes = 9800;
+  // 6. Fruit & Berry Bushes (Kinds 0..4 — uniform up to beach edge)
+  const targetBushes = 12800;
   let placedBushes = 0;
   for (let attempt = 0; attempt < targetBushes * 5 && placedBushes < targetBushes; attempt++) {
-    const pt = sampleRimPt(0.9);
+    const pt = sampleRimPt(0.955);
     if (!pt) continue;
     const kind = Math.floor(rng() * 5) as BushKind;
     const radius = Math.round(33 + rng() * 14);

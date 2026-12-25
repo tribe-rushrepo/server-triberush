@@ -81,6 +81,7 @@ interface CachedTickHelpers {
     groundDrops: WorldRoomContext['groundDrops'];
     farmlandTiles: WorldRoomContext['farmingService']['tiles'];
     placedStructures: WorldRoomContext['placedStructures'];
+    placedTotems: WorldRoomContext['placedTotems'];
     callbacks: AnimalStepCallbacks;
   };
   boatStepArg: {
@@ -119,7 +120,7 @@ function getOrCreateTickHelpers(ctx: WorldRoomContext): CachedTickHelpers {
       playersById: ctx.playersById,
       groundDrops: ctx.groundDrops,
       farmlandTiles: ctx.farmingService.tiles,
-      placedStructures: ctx.placedStructures,
+      placedStructures: ctx.placedStructures, placedTotems: ctx.placedTotems,
       callbacks: {
         onPredatorAttackPlayer: (predator, victim, damage, causeText) => {
           if (victim.limitlessActive && victim.infinityActive && !victim.isDead) {
@@ -135,6 +136,7 @@ function getOrCreateTickHelpers(ctx: WorldRoomContext): CachedTickHelpers {
           ctx.combatService.applyWildlifeAttackDamage(predator, victim, damage, causeText, envDamageCallbacks);
         },
         onCrowStealDrop: (_crow, drop) => {
+          if (!canSeagullStealItem(drop.itemId)) return false;
           if (ctx.groundDrops.delete(drop.id)) {
             ctx.emitRosterEvent({ type: 'DROP_COLLECTED', dropId: drop.id, collectorShortId: 0 });
             return true;

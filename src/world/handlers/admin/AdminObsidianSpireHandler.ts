@@ -67,6 +67,7 @@ export function revokeAdminSpireState(
       ctx.adminObsidianSpireService.removeSpireEntity(ctx, sp);
     }
   }
+  ctx.syncStandingBaseAutosave(player.tribeId || player.id);
   ctx.syncPlayerInventory(player);
   console.warn(
     `[TRIBERUSH-SECURITY-ALERT] ${getSpireDisplayName(variant)} denied/revoked player=${player.id}(${player.username}) reason=${reason}`
@@ -108,6 +109,9 @@ export async function handleAdminSummonSpireAsync(params: {
         ctx.adminObsidianSpireService.removeSpireEntity(ctx, sp);
         recalled += 1;
       }
+    }
+    if (recalled > 0) {
+      ctx.syncStandingBaseAutosave(actor.tribeId || actor.id);
     }
     const avail = ctx.adminObsidianSpireService.grantAdminBlueprint(ctx, actor.id, variant);
     ctx.syncPlayerInventory(actor);
@@ -234,6 +238,7 @@ export async function handlePlaceAdminSpireAsync(params: {
 
   ctx.placedObsidianSpires.set(spire.id, spire);
   ctx.adminObsidianSpireService.registerSpireCollider(ctx, spire);
+  ctx.syncStandingBaseAutosave(player.tribeId || player.id, now);
   ctx.markWorldStateDirty();
   ctx.syncPlayerInventory(player);
   ctx.emitRosterEvent({

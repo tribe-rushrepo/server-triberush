@@ -239,7 +239,7 @@ export function populateOakBiome(target: BiomeGeneratorTarget): void {
     target.addSpeedZone({ x, y, radius: mossRadius, multiplier: 0.78 });
   }
 
-  // FEATURE 6: Grove-Clustered Mainland Trees + Coastal Beach-Rim Palms & Screw Pines (3-4 Wood Logs)
+  // FEATURE 6: Lush Rainforest Mainland Core Trees (preserves exact spawn-zone colliders with fuller canopies)
   const trunkByKind = [30, 38, 24, 30, 27, 25, 24, 27, 29, 36] as const;
   const canopyByKind = [120, 144, 106, 118, 112, 112, 108, 104, 116, 138] as const;
   const hpByKind = [84, 120, 64, 84, 72, 78, 74, 76, 84, 112] as const;
@@ -270,12 +270,14 @@ export function populateOakBiome(target: BiomeGeneratorTarget): void {
             ? 5
             : 7
         : (Math.floor(spRoll * 5) as TreeKind);
-    const scale = Number((0.88 + rng() * 0.34).toFixed(3));
-    const trunkRadius = Math.round(trunkByKind[kind] * scale);
+    const baseScale = Number((0.88 + rng() * 0.34).toFixed(3));
+    const trunkRadius = Math.round(trunkByKind[kind] * baseScale);
+    const baseCanopy = Math.round(canopyByKind[kind] * baseScale);
+
+    if (target.overlapsAnySolid(x, y, baseCanopy * 0.76)) continue;
+
+    const scale = isArchipelago ? Number((baseScale + 0.16).toFixed(3)) : baseScale;
     const canopyRadius = Math.round(canopyByKind[kind] * scale);
-
-    if (target.overlapsAnySolid(x, y, canopyRadius * 0.76)) continue;
-
     const rotation = Number((rng() * Math.PI * 2).toFixed(3));
     const maxHp = hpByKind[kind];
     const logDrops: 3 | 4 = isArchipelago ? (rng() < 0.5 ? 3 : 4) : logsByKind[kind];
@@ -317,7 +319,7 @@ export function populateOakBiome(target: BiomeGeneratorTarget): void {
     const hasCoal = rng() < 0.6;
 
     if (Math.hypot(x - center, y - center) < 340) continue;
-    if (isArchipelago && getNormalizedIslandRadialRatio(mainIsl, x, y) > 0.94) continue;
+    if (isArchipelago && getNormalizedIslandRadialRatio(mainIsl, x, y) > 0.955) continue;
     if (target.overlapsWaterOrMud(x, y, radius + 18)) continue;
     if (target.isPointInTallgrass(x, y, radius + 28)) continue;
     if (target.overlapsAnySolid(x, y, radius + 44)) continue;
@@ -356,7 +358,7 @@ export function populateOakBiome(target: BiomeGeneratorTarget): void {
     const spawnsFruit = rng() < 0.6;
     const stickDrops = (2 + Math.floor(rng() * 3)) as 2 | 3 | 4;
 
-    if (isArchipelago && getNormalizedIslandRadialRatio(mainIsl, x, y) > 0.9) continue;
+    if (isArchipelago && getNormalizedIslandRadialRatio(mainIsl, x, y) > 0.955) continue;
     if (target.overlapsWaterOrMud(x, y, radius + 10)) continue;
     if (target.isPointInTallgrass(x, y, radius + 20)) continue;
     if (target.overlapsAnySolid(x, y, radius + 16)) continue;

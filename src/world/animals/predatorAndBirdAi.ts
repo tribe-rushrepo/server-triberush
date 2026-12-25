@@ -11,6 +11,7 @@ import type { SeededWorld } from '../SeededWorld.js';
 import { isPointInsideEnclosedStructure } from '../handlers/building/BoxHutInteriorHelper.js';
 import { isStrictLandGrassPoint } from '../terrain/islandArchipelago.js';
 import type { AnimalStepCallbacks } from './animalConfig.js';
+import { canSeagullStealItem } from './beachWildlifeAi.js';
 import { tryStepCrowCropRaiding } from './crowCropTheftAi.js';
 
 export const PREDATOR_CHASE_SPEED = 242; // Faster than human walk (215), slower than sprint (335)
@@ -429,12 +430,12 @@ export function stepPredatorOrBirdEntity(params: {
     ) {
       let targetDrop: WorldGroundDrop | undefined =
         typeof a.targetDropId === 'number' ? groundDrops.get(a.targetDropId) : undefined;
-      if (!targetDrop || !targetDrop.droppedByPlayer) {
+      if (!targetDrop || !targetDrop.droppedByPlayer || !canSeagullStealItem(targetDrop.itemId)) {
         a.targetDropId = null;
         targetDrop = undefined;
         let bestDist = CROW_STEAL_DETECT_RADIUS;
         for (const d of groundDrops.values()) {
-          if (!d.droppedByPlayer) continue;
+          if (!d.droppedByPlayer || !canSeagullStealItem(d.itemId)) continue;
           if (claimedDropIds?.has(d.id)) continue;
           if (isPointInsideEnclosedStructure(placedStructures, d.x, d.y, 12)) continue;
           const dist = Math.hypot(d.x - a.x, d.y - a.y);

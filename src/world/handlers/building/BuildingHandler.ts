@@ -361,6 +361,7 @@ export function placeBuildableEntityCore(
       });
     }
 
+    ctx.animalService.expelFromPlayerBases(ctx.placedTotems, ctx.placedStructures);
     ctx.syncStandingBaseAutosave(myTribe.id, now);
     ctx.emitRosterEvent({
       type: 'TOTEM_PLACED',

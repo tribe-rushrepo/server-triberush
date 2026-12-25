@@ -1,5 +1,5 @@
 import type { AnimalKind, WorldAnimalEntity } from '../../models/types.js';
-import { createSeededRng, type SeededWorld } from '../SeededWorld.js';
+import type { SeededWorld } from '../SeededWorld.js';
 import {
   ARCHIPELAGO_ISLANDS,
   getIslandPointAt,
@@ -8,23 +8,31 @@ import {
 } from '../terrain/islandArchipelago.js';
 import { ANIMAL_SPECIES } from './animalConfig.js';
 import type { CreateAnimalFn } from './animalSpawner.js';
+import {
+  createRandomizedWildlifeRng,
+  isPointBlockedByPlayerBase,
+  type WildlifeExclusionZones
+} from './wildlifePlacementHelper.js';
 
 /**
- * Deterministic Phase 28 Wildlife Spawner across all 18 Archipelago Islands:
- * - 7 Snow Biome Islands: Polar Bear + Cub pairs, Snow Leopard, 10% Rare Arctic Owl on snowy tree tops,
+ * Randomized Biome Wildlife Spawner across all Archipelago Continents & Islands:
+ * - Snow Biome Islands: Polar Bear + Cub pairs, Snow Leopard, 10% Rare Arctic Owl on snowy tree tops,
  *   Arctic Fox, Penguins (on Frozen Lakes AND Snowy Sand with Walrus), Arctic Rabbit, Arctic Tern,
  *   Wolverine (near snowy trees), Reindeer herds, and Walrus (on Snowy Sand with Penguins).
- * - 11 Oak Biome Islands (Mainland + 10 Outer Oak): Crocodiles strictly in Crocodile Lakes (zero ducks),
+ * - Oak Biome Continents: Crocodiles strictly in Crocodile Lakes (zero ducks),
  *   Ant Colonies (mound + foraging workers), Venomous Cobras (hiding under trees & roaming),
  *   Rabbits, Horses, Peacocks, Tigers, Deer, Night Panthers (hidden until night), and Grizzly Bears.
  */
 export function spawnBiomeWildlifeEntities(
   world: SeededWorld,
-  createAnimal: CreateAnimalFn
+  createAnimal: CreateAnimalFn,
+  exclusionZones?: WildlifeExclusionZones
 ): void {
-  const rng = createSeededRng((world.seed ^ 0x28a4f913) >>> 0);
+  const rng = createRandomizedWildlifeRng(0x28a4f913);
   const now = Date.now();
   const isArch = world.size >= 50000;
+  const blocked = (x: number, y: number, pad = 64): boolean =>
+    isPointBlockedByPlayerBase(x, y, pad, exclusionZones);
 
   const sampleIslandTurf = (
     isl: IslandSpec,
@@ -38,6 +46,7 @@ export function spawnBiomeWildlifeEntities(
       const x = Math.round(bb.minX + rng() * bbW);
       const y = Math.round(bb.minY + rng() * bbH);
       if (getNormalizedIslandRadialRatio(isl, x, y) > limitRatio) continue;
+      if (blocked(x, y, 64)) continue;
       if (world.overlapsWaterOrMud(x, y, 42)) continue;
       if (world.overlapsAnySolid(x, y, 36)) continue;
       return { x, y };
@@ -173,7 +182,7 @@ export function spawnBiomeWildlifeEntities(
       for (let c = 0; c < owlCandidates && owlsSpawned < 8; c++) {
         if (rng() >= 0.1) continue; // Strict 10% rarity roll!
         const tree = snowTrees[Math.floor(rng() * snowTrees.length)];
-        if (!tree) continue;
+        if (!tree || blocked(tree.x, tree.y, 48)) continue;
         const owl = createAnimal('arctic_owl', tree.x, tree.y, tree.x, tree.y, 900, rng);
         owl.islandId = isl.id;
         owl.perchTreeId = tree.id;
@@ -195,6 +204,7 @@ export function spawnBiomeWildlifeEntities(
         const ang = (b / beachPairs) * Math.PI * 2 + rng() * 0.55;
         const shoreRatio = isl.greenRatio + (1.0 - isl.greenRatio) * (0.28 + rng() * 0.52);
         const pt = getIslandPointAt(isl, ang, shoreRatio);
+        if (blocked(pt.x, pt.y, 64)) continue;
         if (world.overlapsAnySolid(pt.x, pt.y, ANIMAL_SPECIES.walrus.radius + 14)) continue;
         const walrus = createAnimal('walrus', pt.x, pt.y, pt.x, pt.y, 720, rng);
         walrus.islandId = isl.id;
@@ -239,6 +249,7 @@ export function spawnBiomeWildlifeEntities(
         const tree = oakTrees[Math.floor(rng() * oakTrees.length)];
         const sx = tree.x + Math.round((rng() - 0.5) * 52);
         const sy = tree.y + Math.round((rng() - 0.5) * 52);
+        if (blocked(sx, sy, 64)) continue;
         const cobra = createAnimal('cobra', sx, sy, tree.x, tree.y, 520, rng);
         cobra.islandId = isl.id;
         cobra.perchTreeId = tree.id;
@@ -276,7 +287,7 @@ export function spawnBiomeWildlifeEntities(
               const dist = minR + rng() * (maxR - minR);
               const px = Math.round(spawnX + Math.cos(ang) * dist);
               const py = Math.round(spawnY + Math.sin(ang) * dist);
-              if (world.overlapsWaterOrMud(px, py, 42) || world.overlapsAnySolid(px, py, 36)) continue;
+              if (blocked(px, py, 64) || world.overlapsWaterOrMud(px, py, 42) || world.overlapsAnySolid(px, py, 36)) continue;
               const ent = createAnimal(kind, px, py, px, py, kind === 'ant_mound' ? 40 : 1250, rng);
               ent.islandId = isl.id;
               if (kind === 'panther') ent.isHiddenByCycle = true;

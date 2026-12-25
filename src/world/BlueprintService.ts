@@ -9,6 +9,7 @@ import type {
   WorldFarmlandTile,
   WorldFloorTile,
   WorldPlacedChest,
+  WorldPlacedObsidianSpire,
   WorldPlacedStructure,
   WorldPlacedTorch,
   WorldPlacedTotem,
@@ -101,11 +102,7 @@ export class BlueprintService {
     );
   }
 
-  /**
-   * One-time automatic migration: moves any pre-Phase-14 personal Host `blueprint_save`
-   * + `storedBuilds` (keyed by `ownerId`) directly into the Tribe's Totem Vault (`tribeId`),
-   * then wipes the personal Host key so it can never duplicate.
-   */
+  /** Moves any legacy personal Host blueprint save & stored builds into the Tribe Totem Vault. */
   public migrateLegacyOwnerToTribe(ownerId: string, tribeId: string): boolean {
     if (!ownerId || !tribeId || ownerId === tribeId) return false;
     const legacySlot = this.slotsByOwnerId.get(ownerId) || null;
@@ -148,9 +145,7 @@ export class BlueprintService {
     }
   }
 
-  /**
-   * Hydrates a player's saved Blueprint slot, stored removed builds, and deploy cooldown from Supabase on JOIN_WORLD.
-   */
+  /** Hydrates a player's saved Blueprint slot, stored removed builds, and deploy cooldown from Supabase. */
   public hydrateOwnerState(
     ownerId: string,
     slot: SavedBaseBlueprintSlot | null,
@@ -286,10 +281,7 @@ export class BlueprintService {
     return JSON.stringify(payload);
   }
 
-  /**
-   * Non-blocking debounced async disk persistence so live 20Hz gameplay
-   * ticks NEVER stall on fs.writeFileSync / fs.renameSync.
-   */
+  /** Non-blocking debounced async disk persistence so live 20Hz ticks never stall on fs sync calls. */
   private persistToDisk(): void {
     if (!this.storageFilePath) return;
     this.diskDirty = true;
@@ -488,12 +480,7 @@ export class BlueprintService {
     };
   }
 
-  /**
-   * Anti-Abuse Gate 1: Verify player is allowed to pack up their live Tribe Totem + builds.
-   * Checks: Leader-only, not in Combat Mode, no Tribe member in Combat Mode,
-   * zero raid damage within 60s on Totem/Walls/Structures, no enemy player within 900u,
-   * and all Wooden Chests inside territory are empty (zero loot cloning/teleporting).
-   */
+  /** Verifies player is allowed to pack up their live Tribe Totem + builds. */
   public validatePackUp(params: {
     player: ActiveWorldPlayer;
     tribeLeaderId: string;
@@ -584,7 +571,6 @@ export class BlueprintService {
     for (const c of params.chests) {
       if (c.ownerTribeId !== totem.tribeId && c.ownerId !== player.id) continue;
       if (!totemService.isPointInsideTotem(totem, c.x, c.y, -2)) continue;
-      // Phase 7: Chest contents are compactly packed and restored with Save & Pack / Load Base!
       capturedChests.push(c);
     }
 
@@ -613,9 +599,10 @@ export class BlueprintService {
     torches: WorldPlacedTorch[];
     farmland?: WorldFarmlandTile[];
     floorTiles?: WorldFloorTile[];
+    obsidianSpires?: WorldPlacedObsidianSpire[];
     now: number;
   }): SavedBaseBlueprintSlot {
-    const { ownerId, totem, walls, structures, chests, torches, farmland, floorTiles, now } = params;
+    const { ownerId, totem, walls, structures, chests, torches, farmland, floorTiles, obsidianSpires, now } = params;
     const anchorX = typeof totem.claimX === 'number' ? totem.claimX : totem.x;
     const anchorY = typeof totem.claimY === 'number' ? totem.claimY : totem.y;
     const slot: SavedBaseBlueprintSlot = {
@@ -679,6 +666,15 @@ export class BlueprintService {
       ...(floorTiles && floorTiles.length > 0
         ? { floorTiles: floorTiles.map((ft) => ({ dx: ft.gx - anchorX, dy: ft.gy - anchorY, kind: ft.kind })) }
         : {}),
+      ...(obsidianSpires && obsidianSpires.length > 0
+        ? {
+            obsidianSpires: obsidianSpires.map((sp) => ({
+              variant: sp.variant, dx: sp.x - anchorX, dy: sp.y - anchorY,
+              ...(sp.hp < sp.maxHp ? { hp: Math.max(1, Math.round(sp.hp)) } : {}),
+              ownerId: sp.ownerId, ...(sp.ownerUsername ? { ownerUsername: sp.ownerUsername } : {})
+            }))
+          }
+        : {}),
       savedAt: now
     };
     this.slotsByOwnerId.set(ownerId, slot);
@@ -686,9 +682,7 @@ export class BlueprintService {
     return slot;
   }
 
-  /**
-   * Consumes the 1 saved slot on successful deployment so a base (and its packed chest loot) can NEVER be cloned twice!
-   */
+  /** Consumes the 1 saved slot on successful deployment so a base can never be cloned twice. */
   public consumeSlot(ownerId: string): SavedBaseBlueprintSlot | null {
     const slot = this.slotsByOwnerId.get(ownerId) || null;
     if (slot) {

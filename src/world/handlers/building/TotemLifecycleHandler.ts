@@ -6,6 +6,7 @@ import type {
   WorldFloorTile,
   WorldPirateBoat,
   WorldPlacedChest,
+  WorldPlacedObsidianSpire,
   WorldPlacedStructure,
   WorldPlacedTorch,
   WorldPlacedTotem,
@@ -323,6 +324,13 @@ export function syncStandingBaseAutosaveCore(
     floorTiles.push(ft);
   }
 
+  const obsidianSpires: WorldPlacedObsidianSpire[] = [];
+  for (const sp of ctx.placedObsidianSpires.values()) {
+    if (!matchOwnerOrTribe(sp.ownerId, sp.tribeId)) continue;
+    if (!ctx.totemService.isPointInsideTotem(totem, sp.x, sp.y, -16)) continue;
+    obsidianSpires.push(sp);
+  }
+
   ctx.blueprintService.saveSlot({
     ownerId: vaultKey,
     totem,
@@ -332,6 +340,7 @@ export function syncStandingBaseAutosaveCore(
     torches,
     farmland,
     floorTiles,
+    obsidianSpires,
     now
   });
 
@@ -390,6 +399,9 @@ export function findTerritoryObstructionCore(
   for (const t of ctx.placedTotems.values()) {
     if (circleIntersectsSquare(t.x, t.y, t.radius, cx, cy, halfPx)) return 'another Totem';
   }
+  for (const sp of ctx.placedObsidianSpires.values()) {
+    if (Math.abs(sp.x - cx) < halfPx + 64 && Math.abs(sp.y - cy) < halfPx + 64) return 'existing builds';
+  }
   return null;
 }
 
@@ -444,6 +456,11 @@ export function packAndVanishTribeBaseCore(
     }
   }
   packFloorTilesInTotemCore(ctx, totem, tribeId);
+  for (const sp of Array.from(ctx.placedObsidianSpires.values())) {
+    if (sp.tribeId === tribeId && ctx.totemService.isPointInsideTotem(totem, sp.x, sp.y, -16)) {
+      ctx.adminObsidianSpireService.removeSpireEntity(ctx, sp);
+    }
+  }
   if (
     ctx.farmingService.purgeInTotem(
       (_ownerId, entTribeId) => entTribeId === tribeId,
@@ -551,6 +568,11 @@ export function stepDormantTotemsAndCollapseZonesCore(
         syncStandingBaseAutosaveCore(ctx, ownerId, now);
         ctx.placedTotems.delete(totem.id);
         ctx.world.removeSolidCollider('totem', totem.id, totem.x, totem.y, totem.radius);
+        for (const sp of Array.from(ctx.placedObsidianSpires.values())) {
+          if (!sp.tribeId && sp.ownerId === ownerId && ctx.totemService.isPointInsideTotem(totem, sp.x, sp.y, -16)) {
+            ctx.adminObsidianSpireService.removeSpireEntity(ctx, sp);
+          }
+        }
         if (
           ctx.farmingService.purgeInTotem(
             (entOwnerId, entTribeId) => !entTribeId && entOwnerId === ownerId,

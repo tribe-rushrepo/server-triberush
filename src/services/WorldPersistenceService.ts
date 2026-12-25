@@ -382,6 +382,7 @@ export function hydrateWorldRoomFromRow(
   hydrateObsidianSpiresFromPersistence(room, state.obsidianSpires, shiftPt, bootNow);
   // Relocate any procedural trees/rocks that had been cleared where structures now stand
   clearOverlappingNaturalNodesForHydratedBase(room);
+  room.animalService.expelFromPlayerBases(room.placedTotems, room.placedStructures);
 
   // Register all solid & box colliders for hydrated entities
   for (const totem of room.placedTotems.values()) {

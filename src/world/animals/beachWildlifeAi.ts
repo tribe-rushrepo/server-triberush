@@ -1,4 +1,5 @@
 import { CONFIG } from '../../config/index.js';
+import { getItemDef } from '../../data/items/index.js';
 import type {
   ActiveWorldPlayer,
   ItemId,
@@ -22,9 +23,16 @@ const SANDPIPER_FLY_SPEED = 185;
 const PROTECTED_NON_STEALABLE_ITEMS = new Set<ItemId>([
   'blueprint',
   'tribe_totem',
+  'pole_banner',
   'dock_hut',
   'pirate_boat',
-  'backpack'
+  'backpack',
+  'arrow_quiver',
+  'barrett_m82a1',
+  'm1_abrams_tank',
+  'ah1z_viper',
+  'admin_magma_spire',
+  'admin_electric_spire'
 ]);
 
 export function isBeachWildlifeSpecies(kind: WorldAnimalEntity['kind']): boolean {
@@ -39,7 +47,12 @@ export function isBeachWildlifeSpecies(kind: WorldAnimalEntity['kind']): boolean
 }
 
 export function canSeagullStealItem(itemId: ItemId): boolean {
-  return !PROTECTED_NON_STEALABLE_ITEMS.has(itemId);
+  if (PROTECTED_NON_STEALABLE_ITEMS.has(itemId)) return false;
+  const def = getItemDef(itemId);
+  if (def && (def.adminOnlyWeapon || def.adminOnlyCosmetic || def.adminOnlyVehicle)) {
+    return false;
+  }
+  return true;
 }
 
 const shorePosScratch = { x: 0, y: 0 };

@@ -118,6 +118,7 @@ export function placePoleBannerCore(
   player.structuresBuilt += 1;
   player.score += 35;
 
+  ctx.animalService.expelFromPlayerBases(ctx.placedTotems, ctx.placedStructures);
   ctx.markWorldStateDirty();
   ctx.emitRosterEvent({
     type: 'TOTEM_PLACED',
@@ -189,6 +190,7 @@ export function removePoleBannerCore(
     };
   }
   ctx.removeTotemFromWorld(totem);
+  ctx.animalService.expelFromPlayerBases(ctx.placedTotems, ctx.placedStructures);
   ctx.markWorldStateDirty();
   return { ok: true, x: totem.x, y: totem.y, hp: totem.hp, maxHp: totem.maxHp };
 }

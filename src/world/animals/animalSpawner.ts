@@ -1,5 +1,5 @@
 import type { AnimalKind, WorldAnimalEntity } from '../../models/types.js';
-import { createSeededRng, type SeededWorld } from '../SeededWorld.js';
+import type { SeededWorld } from '../SeededWorld.js';
 import {
   ARCHIPELAGO_ISLANDS,
   MAINLAND_LEGACY_OFFSET,
@@ -15,6 +15,11 @@ import {
   PIG_SPAWN_RATE
 } from './animalConfig.js';
 import { spawnBiomeWildlifeEntities } from './biomeWildlifeSpawner.js';
+import {
+  createRandomizedWildlifeRng,
+  isPointBlockedByPlayerBase,
+  type WildlifeExclusionZones
+} from './wildlifePlacementHelper.js';
 
 export type CreateAnimalFn = (
   kind: AnimalKind,
@@ -29,12 +34,15 @@ export type CreateAnimalFn = (
 
 export function spawnInitialWildlifeEntities(
   world: SeededWorld,
-  createAnimal: CreateAnimalFn
+  createAnimal: CreateAnimalFn,
+  exclusionZones?: WildlifeExclusionZones
 ): void {
-  const rng = createSeededRng((world.seed ^ 0x517cc1b7) >>> 0);
+  const rng = createRandomizedWildlifeRng(0x517cc1b7);
   const pad = 260;
+  const blocked = (x: number, y: number, margin = 64): boolean =>
+    isPointBlockedByPlayerBase(x, y, margin, exclusionZones);
 
-  // 1. MUDLAND PIGS: Spawn rate per Muddy Bog Patch (scaled cleanly for dense continent mud networks)
+  // 1. MUDLAND PIGS: Spawn rate per Muddy Bog Patch (randomized across all continents)
   const effectivePigRate =
     world.mudPatches.length > 180
       ? Math.max(0.26, (PIG_SPAWN_RATE * 190) / world.mudPatches.length)
@@ -42,6 +50,7 @@ export function spawnInitialWildlifeEntities(
   for (let i = 0; i < world.mudPatches.length; i++) {
     const mud = world.mudPatches[i];
     if (!isStrictLandGrassPoint(mud.x, mud.y, world.size, 0.015)) continue;
+    if (blocked(mud.x, mud.y, 48)) continue;
     if (rng() >= effectivePigRate) continue;
 
     const herdSize = rng() < 0.5 ? 2 : 3;
@@ -55,6 +64,7 @@ export function spawnInitialWildlifeEntities(
         const cx = Math.max(pad, Math.min(world.size - pad, mud.x + Math.cos(a) * d));
         const cy = Math.max(pad, Math.min(world.size - pad, mud.y + Math.sin(a) * d));
         if (!isStrictLandGrassPoint(cx, cy, world.size, 0.025)) continue;
+        if (blocked(cx, cy, 64)) continue;
         if (!world.overlapsAnySolid(cx, cy, ANIMAL_SPECIES.pig.radius + 10)) {
           sx = cx;
           sy = cy;
@@ -141,12 +151,10 @@ export function spawnInitialWildlifeEntities(
     }
   }
 
-  // 3. COW (40%), CHICKEN (45%), SHEEP (40%): Roaming meadows on Center Mainland
+  // 3. RANDOMIZED MEADOW WILDLIFE (Small-world full scatter; Archipelago scatters across ALL Oak continents below)
   const isArch = world.size >= 50000;
   const mainOrigin = isArch ? MAINLAND_LEGACY_OFFSET : 0;
   const mainSpan = isArch ? 25600 : world.size;
-  const sectorsPerAxis = 12;
-  const sectorSpan = (mainSpan - pad * 2) / sectorsPerAxis;
 
   const trySpawnMeadowAnimal = (
     kind: 'cow' | 'chicken' | 'sheep' | 'wolf' | 'lion' | 'sparrow' | 'crow',
@@ -156,10 +164,11 @@ export function spawnInitialWildlifeEntities(
     spanY: number
   ): WorldAnimalEntity | null => {
     const spec = ANIMAL_SPECIES[kind];
-    for (let tries = 0; tries < 12; tries++) {
+    for (let tries = 0; tries < 16; tries++) {
       const cx = minX + rng() * spanX;
       const cy = minY + rng() * spanY;
       if (!isStrictLandGrassPoint(cx, cy, world.size, 0.025)) continue;
+      if (blocked(cx, cy, 64)) continue;
       if (world.overlapsWaterOrMud(cx, cy, spec.radius + 26)) continue;
       if (world.overlapsAnySolid(cx, cy, spec.radius + 14)) continue;
       const ent = createAnimal(kind, cx, cy, cx, cy, 1100, rng);
@@ -174,83 +183,50 @@ export function spawnInitialWildlifeEntities(
     return null;
   };
 
-  for (let gy = 0; gy < sectorsPerAxis; gy++) {
-    for (let gx = 0; gx < sectorsPerAxis; gx++) {
-      const minX = mainOrigin + pad + gx * sectorSpan;
-      const minY = mainOrigin + pad + gy * sectorSpan;
-      if (rng() < 0.58) {
-        trySpawnMeadowAnimal('cow', minX, minY, sectorSpan, sectorSpan);
-      }
-      if (rng() < 0.62) {
-        trySpawnMeadowAnimal('chicken', minX, minY, sectorSpan, sectorSpan);
-      }
-      if (rng() < 0.58) {
-        trySpawnMeadowAnimal('sheep', minX, minY, sectorSpan, sectorSpan);
-      }
-      if (rng() < 0.48) {
-        trySpawnMeadowAnimal('wolf', minX, minY, sectorSpan, sectorSpan);
-      }
-      if (rng() < 0.42) {
-        trySpawnMeadowAnimal('lion', minX, minY, sectorSpan, sectorSpan);
-      }
-      if (rng() < 0.50) {
-        trySpawnMeadowAnimal('sparrow', minX, minY, sectorSpan, sectorSpan);
-      }
-      if (rng() < 0.42) {
-        trySpawnMeadowAnimal('crow', minX, minY, sectorSpan, sectorSpan);
+  if (!isArch) {
+    const smallSpan = Math.max(400, world.size - pad * 2);
+    const smallRoster: ReadonlyArray<
+      readonly ['cow' | 'chicken' | 'sheep' | 'wolf' | 'lion' | 'sparrow' | 'crow', number]
+    > = [
+      ['cow', 42],
+      ['chicken', 46],
+      ['sheep', 42],
+      ['wolf', 34],
+      ['lion', 30],
+      ['sparrow', 34],
+      ['crow', 28]
+    ];
+    for (const [kind, count] of smallRoster) {
+      for (let i = 0; i < count; i++) {
+        trySpawnMeadowAnimal(kind, pad, pad, smallSpan, smallSpan);
       }
     }
-  }
-
-  // Seed starter meadow wildlife + birds + outer predators around Spawn Center
-  const center = mainOrigin + mainSpan / 2;
-  const starterKinds: Array<'cow' | 'chicken' | 'sheep' | 'sparrow' | 'crow'> = [
-    'cow',
-    'cow',
-    'chicken',
-    'chicken',
-    'sheep',
-    'sheep',
-    'sparrow',
-    'sparrow',
-    'crow',
-    'crow'
-  ];
-  for (let i = 0; i < starterKinds.length; i++) {
-    const kind = starterKinds[i];
-    const spec = ANIMAL_SPECIES[kind];
-    for (let tries = 0; tries < 14; tries++) {
-      const a = rng() * Math.PI * 2;
-      const d = 560 + rng() * 680;
-      const cx = center + Math.cos(a) * d;
-      const cy = center + Math.sin(a) * d;
-      if (!isStrictLandGrassPoint(cx, cy, world.size, 0.025)) continue;
-      if (world.overlapsWaterOrMud(cx, cy, spec.radius + 26)) continue;
-      if (world.overlapsAnySolid(cx, cy, spec.radius + 14)) continue;
-      const ent = createAnimal(kind, cx, cy, cx, cy, 900, rng);
-      if (kind === 'sparrow' || kind === 'crow') {
-        ent.isAirborne = i % 2 === 0;
-        ent.birdPhaseUntil = Date.now() + 3000 + Math.floor(rng() * 4000);
+  } else {
+    // Light randomized starter scatter outside spawn plaza so new players see ambient wildlife
+    const center = mainOrigin + mainSpan / 2;
+    const starterKinds: Array<'cow' | 'chicken' | 'sheep' | 'sparrow' | 'crow' | 'wolf' | 'lion'> = [
+      'cow', 'chicken', 'sheep', 'sparrow', 'crow', 'wolf', 'lion'
+    ];
+    for (let i = 0; i < starterKinds.length; i++) {
+      const kind = starterKinds[i];
+      const spec = ANIMAL_SPECIES[kind];
+      for (let tries = 0; tries < 18; tries++) {
+        const a = rng() * Math.PI * 2;
+        const d = (kind === 'wolf' || kind === 'lion' ? 1250 : 760) + rng() * 2400;
+        const cx = center + Math.cos(a) * d;
+        const cy = center + Math.sin(a) * d;
+        if (!isStrictLandGrassPoint(cx, cy, world.size, 0.025)) continue;
+        if (blocked(cx, cy, 64)) continue;
+        if (world.overlapsWaterOrMud(cx, cy, spec.radius + 26)) continue;
+        if (world.overlapsAnySolid(cx, cy, spec.radius + 14)) continue;
+        const ent = createAnimal(kind, cx, cy, cx, cy, 1100, rng);
+        if (kind === 'wolf') ent.isHiddenByCycle = true;
+        else if (kind === 'sparrow' || kind === 'crow') {
+          ent.isAirborne = rng() < 0.5;
+          ent.birdPhaseUntil = Date.now() + 3000 + Math.floor(rng() * 4000);
+        }
+        break;
       }
-      break;
-    }
-  }
-
-  const starterPredators: Array<'wolf' | 'lion'> = ['wolf', 'wolf', 'wolf', 'lion', 'lion', 'lion'];
-  for (let i = 0; i < starterPredators.length; i++) {
-    const kind = starterPredators[i];
-    const spec = ANIMAL_SPECIES[kind];
-    for (let tries = 0; tries < 14; tries++) {
-      const a = rng() * Math.PI * 2;
-      const d = 1050 + rng() * 850;
-      const cx = center + Math.cos(a) * d;
-      const cy = center + Math.sin(a) * d;
-      if (!isStrictLandGrassPoint(cx, cy, world.size, 0.025)) continue;
-      if (world.overlapsWaterOrMud(cx, cy, spec.radius + 26)) continue;
-      if (world.overlapsAnySolid(cx, cy, spec.radius + 14)) continue;
-      const ent = createAnimal(kind, cx, cy, cx, cy, 1200, rng);
-      if (kind === 'wolf') ent.isHiddenByCycle = true;
-      break;
     }
   }
 
@@ -272,6 +248,7 @@ export function spawnInitialWildlifeEntities(
         const pt = getIslandPointAt(isl, ang, frac);
         const info = classifyArchipelagoPoint(pt.x, pt.y, world.size);
         if (!info.isSandy || info.isSeawater || info.radialRatio > 0.975) continue;
+        if (blocked(pt.x, pt.y, 64)) continue;
         if (world.overlapsAnySolid(pt.x, pt.y, radius + 12)) continue;
         return pt;
       }
@@ -346,24 +323,22 @@ export function spawnInitialWildlifeEntities(
         }
       }
 
-      // 5. ALL-CONTINENT & ISLAND WILDLIFE: Populate land animals, birds & predators across EVERY Oak continent/island (including Mainland outer rim!)
+      // 5. ALL-CONTINENT & ISLAND WILDLIFE: Scatter land animals, birds & predators randomly across EVERY Oak continent (full Hearthland + Eurasia + West + Emerald Cone + Sunridge + outer islands)
       {
         const isl = ARCHIPELAGO_ISLANDS[islIdx];
-        const areaScale = Math.min(14, Math.max(0.95, isl.areaPxSq / 950_000_000));
+        const areaScale = Math.min(20, Math.max(1.0, isl.areaPxSq / 850_000_000));
         const bb = isl.bbox;
         const bbW = bb.maxX - bb.minX;
         const bbH = bb.maxY - bb.minY;
         const maxRatio = Math.max(0.25, isl.greenRatio - 0.035);
-        const innerMin = MAINLAND_LEGACY_OFFSET + 280;
-        const innerMax = MAINLAND_LEGACY_OFFSET + 25600 - 280;
 
         const pickIslandGrassSpot = (radius: number): { x: number; y: number } | null => {
           for (let tries = 0; tries < 28; tries++) {
             const x = Math.round(bb.minX + rng() * bbW);
             const y = Math.round(bb.minY + rng() * bbH);
-            if (isMain && x >= innerMin && x <= innerMax && y >= innerMin && y <= innerMax) continue;
             if (getNormalizedIslandRadialRatio(isl, x, y) > maxRatio) continue;
             if (!isStrictLandGrassPoint(x, y, world.size, 0.025)) continue;
+            if (blocked(x, y, 64)) continue;
             if (world.overlapsWaterOrMud(x, y, radius + 20)) continue;
             if (world.overlapsAnySolid(x, y, radius + 12)) continue;
             return { x, y };
@@ -375,13 +350,13 @@ export function spawnInitialWildlifeEntities(
           readonly ['pig' | 'cow' | 'chicken' | 'sheep' | 'wolf' | 'lion' | 'sparrow' | 'crow', number]
         > = [
           ['pig', Math.max(5, Math.round(6.5 * areaScale))],
-          ['cow', Math.max(6, Math.round(7.5 * areaScale))],
-          ['chicken', Math.max(7, Math.round(8.5 * areaScale))],
-          ['sheep', Math.max(6, Math.round(7.0 * areaScale))],
-          ['wolf', Math.max(4, Math.round(6.0 * areaScale))],
-          ['lion', Math.max(4, Math.round(5.0 * areaScale))],
-          ['sparrow', Math.max(4, Math.round(5.5 * areaScale))],
-          ['crow', Math.max(3, Math.round(4.5 * areaScale))]
+          ['cow', Math.max(7, Math.round(9.5 * areaScale))],
+          ['chicken', Math.max(8, Math.round(10.5 * areaScale))],
+          ['sheep', Math.max(7, Math.round(9.0 * areaScale))],
+          ['wolf', Math.max(5, Math.round(7.5 * areaScale))],
+          ['lion', Math.max(5, Math.round(6.5 * areaScale))],
+          ['sparrow', Math.max(5, Math.round(7.0 * areaScale))],
+          ['crow', Math.max(4, Math.round(6.0 * areaScale))]
         ];
 
         for (const [kind, targetCount] of islandLandRoster) {
@@ -390,6 +365,7 @@ export function spawnInitialWildlifeEntities(
             const pt = pickIslandGrassSpot(spec.radius);
             if (!pt) continue;
             const ent = createAnimal(kind, pt.x, pt.y, pt.x, pt.y, 1100, rng);
+            ent.islandId = isl.id;
             if (kind === 'wolf') {
               ent.isHiddenByCycle = true;
             } else if (kind === 'sparrow' || kind === 'crow') {
@@ -421,6 +397,6 @@ export function spawnInitialWildlifeEntities(
     }
   }
 
-  // 6. PHASE 28: 10 Snow Biome Species + 10 Server-Authoritative Oak Biome New Species
-  spawnBiomeWildlifeEntities(world, createAnimal);
+  // 6. Biome Wildlife across all Snow & Oak Archipelago continents
+  spawnBiomeWildlifeEntities(world, createAnimal, exclusionZones);
 }

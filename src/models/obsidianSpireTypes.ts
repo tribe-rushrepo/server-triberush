@@ -114,6 +114,15 @@ export interface WorldPlacedObsidianSpire {
   createdAt: number;
 }
 
+export interface SavedBlueprintObsidianSpireItem {
+  variant: ObsidianSpireVariant;
+  dx: number;
+  dy: number;
+  hp?: number;
+  ownerId: string;
+  ownerUsername?: string;
+}
+
 export interface SerializedWorldObsidianSpire {
   id: number;
   variant: ObsidianSpireVariant;

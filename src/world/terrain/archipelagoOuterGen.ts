@@ -51,9 +51,9 @@ export interface OuterIslandsPopulateTarget {
   overlapsAnySolid(x: number, y: number, minGapRadius: number): boolean;
 }
 
-const TREE_TRUNK_BY_KIND = [30, 38, 24, 30, 27, 25, 24, 27, 29, 36] as const;
-const TREE_CANOPY_BY_KIND = [120, 144, 106, 118, 112, 112, 108, 104, 116, 138] as const;
-const TREE_HP_BY_KIND = [84, 120, 64, 84, 72, 78, 74, 76, 84, 112] as const;
+const TREE_TRUNK_BY_KIND = [30, 38, 24, 30, 27, 25, 24, 29, 30, 38] as const;
+const TREE_CANOPY_BY_KIND = [120, 144, 106, 118, 112, 122, 118, 124, 126, 144] as const;
+const TREE_HP_BY_KIND = [84, 120, 64, 84, 72, 78, 74, 84, 88, 118] as const;
 
 const ROCK_RADIUS_BY_TIER: Record<RockSizeTier, number> = { S: 34, M: 62, L: 106, XL: 148 };
 const ROCK_DROPS_BY_TIER: Record<RockSizeTier, 3 | 4 | 5 | 8> = { S: 3, M: 4, L: 5, XL: 8 };
@@ -237,11 +237,11 @@ export function populateArchipelagoOuterIslands(target: OuterIslandsPopulateTarg
     );
 
     if (!isSnow) {
-      const desiredLogs = Math.max(10, Math.min(420, Math.round(areaM * 0.026)));
+      const desiredLogs = Math.max(14, Math.min(560, Math.round(areaM * 0.036)));
       let placedLogs = 0;
       for (let attempt = 0; attempt < desiredLogs * 10 && placedLogs < desiredLogs; attempt++) {
         const { x, y } = sampleIslandPt();
-        if (getNormalizedIslandRadialRatio(isl, x, y) > 0.86) continue;
+        if (getNormalizedIslandRadialRatio(isl, x, y) > 0.92) continue;
         if (target.overlapsWaterOrMud(x, y, 68)) continue;
         if (target.isPointInTallgrass(x, y, 64)) continue;
         if (target.overlapsAnySolid(x, y, 96)) continue;
@@ -263,15 +263,15 @@ export function populateArchipelagoOuterIslands(target: OuterIslandsPopulateTarg
       }
     }
 
-    // 1. Rocks (Snowy 4..6 on Snow; BOTH Oak 0..3 & Coastal Island 4..6 on Oak continents & islands)
+    // 1. Rocks (Snowy 4..6 on Snow; BOTH Oak 0..3 & Coastal Island 4..6 uniformly up to beach edge)
     const targetRocks = isSnow
       ? Math.max(200, Math.min(8500, Math.round(areaM * 0.50)))
-      : Math.max(210, Math.min(11500, Math.round(areaM * 0.68)));
+      : Math.max(280, Math.min(14500, Math.round(areaM * 0.85)));
     let placedRocks = 0;
     for (let attempt = 0; attempt < targetRocks * 6 && placedRocks < targetRocks; attempt++) {
       const { x, y } = sampleIslandPt();
       const ratio = getNormalizedIslandRadialRatio(isl, x, y);
-      if (ratio > 0.94) continue;
+      if (ratio > 0.955) continue;
 
       const tierRoll = rng();
       const sizeTier: RockSizeTier =
@@ -321,11 +321,11 @@ export function populateArchipelagoOuterIslands(target: OuterIslandsPopulateTarg
       placedRocks++;
     }
 
-    // 2. Trees (Snowy Oak 0..4 on Snow; BOTH Oak 0..4 & Coastal Island 5..9 on Oak continents & islands)
+    // 2. Trees (Amazon Rainforest density coast-to-core on Oak; dense Snowy Oak on Snow)
     const targetTrees = isSnow
       ? Math.max(1050, Math.min(18000, Math.round(areaM * 1.10)))
-      : Math.max(420, Math.min(22000, Math.round(areaM * 1.35)));
-    const treeMaxRad = isSnow ? Math.min(0.86, isl.greenRatio + 0.04) : 0.935;
+      : Math.max(680, Math.min(34000, Math.round(areaM * 2.25)));
+    const treeMaxRad = isSnow ? Math.min(0.86, isl.greenRatio + 0.04) : 0.962;
     const treeAttempts = targetTrees * 6;
     let placedTrees = 0;
     for (let attempt = 0; attempt < treeAttempts && placedTrees < targetTrees; attempt++) {
@@ -337,20 +337,31 @@ export function populateArchipelagoOuterIslands(target: OuterIslandsPopulateTarg
       let kind: TreeKind;
       if (isSnow) {
         kind = Math.floor(spRoll * 5) as TreeKind;
-      } else if (ratio >= 0.80) {
-        kind = (5 + Math.floor(spRoll * 5)) as TreeKind;
+      } else if (ratio >= 0.82) {
+        kind =
+          spRoll < 0.30
+            ? 5
+            : spRoll < 0.50
+              ? 6
+              : spRoll < 0.65
+                ? 7
+                : spRoll < 0.78
+                  ? 8
+                  : spRoll < 0.88
+                    ? 9
+                    : (Math.floor(((spRoll - 0.88) / 0.12) * 5) as TreeKind);
       } else if (spRoll < 0.58) {
         kind = Math.floor((spRoll / 0.58) * 5) as TreeKind;
       } else {
         kind = (5 + Math.floor(((spRoll - 0.58) / 0.42) * 5)) as TreeKind;
       }
-      const scale = Number((0.9 + rng() * 0.32).toFixed(3));
+      const scale = Number((isSnow ? 0.9 + rng() * 0.32 : 1.04 + rng() * 0.36).toFixed(3));
       const trunkRadius = Math.round(TREE_TRUNK_BY_KIND[kind] * scale);
       const canopyRadius = Math.round(TREE_CANOPY_BY_KIND[kind] * scale);
 
-      if (target.overlapsWaterOrMud(x, y, trunkRadius + 48)) continue;
-      if (target.isPointInTallgrass(x, y, trunkRadius + 46)) continue;
-      if (target.overlapsAnySolid(x, y, canopyRadius * (isSnow ? 0.44 : 0.58))) continue;
+      if (target.overlapsWaterOrMud(x, y, trunkRadius + 44)) continue;
+      if (target.isPointInTallgrass(x, y, trunkRadius + 44)) continue;
+      if (target.overlapsAnySolid(x, y, canopyRadius * (isSnow ? 0.44 : 0.48))) continue;
 
       const rotation = Number((rng() * Math.PI * 2).toFixed(3));
       const maxHp = TREE_HP_BY_KIND[kind];
@@ -378,15 +389,15 @@ export function populateArchipelagoOuterIslands(target: OuterIslandsPopulateTarg
       placedTrees++;
     }
 
-    // 3. Bushes (Snowy Blueberry & Bare on Snow; Unified Berry Bushes 0..4 on Oak continents & islands)
+    // 3. Bushes (Snowy Blueberry & Bare on Snow; Unified Berry Bushes 0..4 uniformly up to beach edge)
     const targetBushes = isSnow
       ? Math.max(280, Math.min(10500, Math.round(areaM * 0.62)))
-      : Math.max(260, Math.min(13500, Math.round(areaM * 0.82)));
+      : Math.max(340, Math.min(16500, Math.round(areaM * 1.02)));
     let placedBushes = 0;
     for (let attempt = 0; attempt < targetBushes * 5 && placedBushes < targetBushes; attempt++) {
       const { x, y } = sampleIslandPt();
       const ratio = getNormalizedIslandRadialRatio(isl, x, y);
-      if (ratio > (isSnow ? isl.greenRatio - 0.015 : 0.94)) continue;
+      if (ratio > (isSnow ? isl.greenRatio - 0.015 : 0.955)) continue;
 
       const kind = (isSnow ? 3 : Math.floor(rng() * 5)) as BushKind;
       const radius = Math.round(33 + rng() * 14);

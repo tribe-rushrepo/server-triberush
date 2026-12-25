@@ -181,7 +181,9 @@ export class AdminObsidianSpireService {
     sp.hp = Math.max(0, sp.hp - Math.round(damage));
     sp.lastDamagedAt = now;
     if (sp.hp <= 0) {
+      const saveKey = sp.tribeId || sp.ownerId;
       this.removeSpireEntity(ctx, sp);
+      ctx.syncStandingBaseAutosave(saveKey, now);
       return true;
     }
     ctx.emitRosterEvent({ type: 'SPIRE_UPDATED', spire: this.serializeSpire(sp, now) });

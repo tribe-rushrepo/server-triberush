@@ -8,6 +8,7 @@ import type {
   WorldFarmlandTile,
   WorldGroundDrop,
   WorldPlacedStructure,
+  WorldPlacedTotem,
   WorldPlacedWall
 } from '../models/types.js';
 import type { SeededWorld } from './SeededWorld.js';
@@ -27,7 +28,12 @@ import { applyLimitlessInfinityToAnimalStep } from './handlers/admin/AdminLimitl
 import { spawnInitialWildlifeEntities } from './animals/animalSpawner.js';
 import { resetWildlifeEntitiesInPlace } from './animals/animalResetHelper.js';
 import { AnimalSpatialGrid } from './animals/AnimalSpatialGrid.js';
-import { classifyArchipelagoPoint, isStrictLandGrassPoint } from './terrain/islandArchipelago.js';
+import {
+  expelAnimalsFromPlayerBases,
+  relocateAnimalForRespawn,
+  type WildlifeExclusionZones
+} from './animals/wildlifePlacementHelper.js';
+import { isStrictLandGrassPoint } from './terrain/islandArchipelago.js';
 import { findOccludingWallOrClosedGate } from './handlers/building/StructureWallOcclusionHelper.js';
 
 export {
@@ -68,6 +74,7 @@ export class AnimalService {
   private lastDayPhase: DayPhaseName | null = null;
   private lastRespawnSweepAt = 0;
   private nextAnimalId = 1;
+  private exclusionZones: WildlifeExclusionZones = {};
   public isSpawned = false;
 
   constructor(private readonly world: SeededWorld, deferSpawn = false) {
@@ -136,9 +143,20 @@ export class AnimalService {
     return entity;
   }
 
+  public expelFromPlayerBases(
+    totems?: ReadonlyMap<number, WorldPlacedTotem>,
+    structures?: ReadonlyMap<number, WorldPlacedStructure>
+  ): number {
+    this.exclusionZones = { totems, structures };
+    if (!this.isSpawned) return 0;
+    return expelAnimalsFromPlayerBases(this.world, this.animals, this.exclusionZones, (a) => this.syncAnimalCell(a));
+  }
+
   private spawnInitialWildlife(): void {
-    spawnInitialWildlifeEntities(this.world, (kind, x, y, hx, hy, hr, rng, waterMeta) =>
-      this.createAnimal(kind, x, y, hx, hy, hr, rng, waterMeta)
+    spawnInitialWildlifeEntities(
+      this.world,
+      (kind, x, y, hx, hy, hr, rng, waterMeta) => this.createAnimal(kind, x, y, hx, hy, hr, rng, waterMeta),
+      this.exclusionZones
     );
     this.rebuildSpatialGrid();
     this.isSpawned = true;
@@ -302,10 +320,13 @@ export class AnimalService {
       groundDrops?: ReadonlyMap<number, WorldGroundDrop>;
       farmlandTiles?: ReadonlyMap<string, WorldFarmlandTile>;
       placedStructures?: ReadonlyMap<number, WorldPlacedStructure>;
+      placedTotems?: ReadonlyMap<number, WorldPlacedTotem>;
       callbacks?: AnimalStepCallbacks;
     }
   ): void {
-    const wakeSq = ANIMAL_WAKE_RADIUS * ANIMAL_WAKE_RADIUS;
+    if (stepCtx?.placedTotems || stepCtx?.placedStructures) {
+      this.exclusionZones = { totems: stepCtx.placedTotems, structures: stepCtx.placedStructures };
+    }
     const kbDecay = Math.exp(-CONFIG.KNOCKBACK_DAMPING * dt);
     const dayPhase: DayPhaseName = stepCtx?.dayPhase ?? 'DAYTIME';
 
@@ -662,25 +683,7 @@ export class AnimalService {
     if (a.kind === 'tiger') a.lionSneakReady = true;
     a.grabTargetPlayerId = null; a.grabTargetAnimalId = null; a.grabCooldownUntil = 0;
     a.wanderWaitUntil = now + 1500;
-
-    const ang = Math.random() * Math.PI * 2;
-    const d = Math.random() * Math.min(180, a.homeRadius * 0.5);
-    const candX = a.homeX + Math.cos(ang) * d;
-    const candY = a.homeY + Math.sin(ang) * d;
-    if (a.kind === 'duck' && a.homeWaterKind && typeof a.homeWaterId === 'number') {
-      const ok = this.world.isPointInsideWaterBody(candX, candY, a.homeWaterKind, a.homeWaterId, 0.78);
-      a.x = ok ? candX : a.homeX; a.y = ok ? candY : a.homeY;
-    } else if (isBeachWildlifeSpecies(a.kind)) {
-      const res = this.world.resolvePlayerPosition(candX, candY, a.radius);
-      const info = classifyArchipelagoPoint(res.x, res.y, this.world.size);
-      const ok = !info.isSeawater && info.radialRatio <= 0.98;
-      a.x = ok ? res.x : a.homeX; a.y = ok ? res.y : a.homeY;
-    } else {
-      const res = this.world.resolvePlayerPosition(candX, candY, a.radius);
-      const ok = isStrictLandGrassPoint(res.x, res.y, this.world.size, 0.02);
-      a.x = ok ? res.x : a.homeX; a.y = ok ? res.y : a.homeY;
-    }
-    a.wanderTargetX = a.x; a.wanderTargetY = a.y;
+    relocateAnimalForRespawn(this.world, a, this.exclusionZones);
   }
 
   public encodeBinaryAnimalSnapshot(

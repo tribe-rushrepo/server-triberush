@@ -9,11 +9,17 @@ import { deployFloorTilesFromBlueprintCore, getEffectiveStructureTiles } from '.
 import type {
   InventorySlotItem,
   WorldPlacedChest,
+  WorldPlacedObsidianSpire,
   WorldPlacedStructure,
   WorldPlacedTorch,
   WorldPlacedTotem,
   WorldPlacedWall
 } from '../../../models/types.js';
+import {
+  OBSIDIAN_SPIRE_HALF_EXTENT,
+  OBSIDIAN_SPIRE_MAX_HP,
+  OBSIDIAN_SPIRE_MAX_PER_ADMIN
+} from '../../../models/obsidianSpireTypes.js';
 import {
   findActiveCollapseZoneForPlayer,
   findTerritoryObstructionCore
@@ -400,6 +406,56 @@ export function handleLoadBlueprintBuildCore(
     }
   }
   deployFloorTilesFromBlueprintCore(ctx, tribe, cx, cy, consumed.floorTiles, now);
+
+  if (Array.isArray(consumed.obsidianSpires) && consumed.obsidianSpires.length > 0) {
+    for (const sp of consumed.obsidianSpires) {
+      const variant = sp.variant === 'electric' ? 'electric' : 'magma';
+      const ownerId = typeof sp.ownerId === 'string' && sp.ownerId ? sp.ownerId : tribe.leaderId;
+      if (ctx.adminObsidianSpireService.countPlacedForOwner(ctx, ownerId, variant) >= OBSIDIAN_SPIRE_MAX_PER_ADMIN) {
+        continue;
+      }
+      const sx = snapGridLine(cx + sp.dx);
+      const sy = snapGridLine(cy + sp.dy);
+      clearCollidingResourcesInBox(ctx, sx, sy, OBSIDIAN_SPIRE_HALF_EXTENT, OBSIDIAN_SPIRE_HALF_EXTENT, now);
+      const spire: WorldPlacedObsidianSpire = {
+        id: ctx.adminObsidianSpireService.nextSpireId(),
+        variant,
+        x: sx,
+        y: sy,
+        hp:
+          typeof sp.hp === 'number' && sp.hp > 0
+            ? Math.min(OBSIDIAN_SPIRE_MAX_HP, Math.round(sp.hp))
+            : OBSIDIAN_SPIRE_MAX_HP,
+        maxHp: OBSIDIAN_SPIRE_MAX_HP,
+        ownerId,
+        ownerUsername: typeof sp.ownerUsername === 'string' && sp.ownerUsername ? sp.ownerUsername : tribe.leaderName,
+        tribeId: tribe.id,
+        tribeTag: tribe.tag,
+        stage: 'standby',
+        stageStartedAt: now,
+        stageEndsAt: now,
+        targets: [],
+        salvoFired: 0,
+        nextShotAt: 0,
+        lastPatternIdx: -1,
+        lastSyncAt: now,
+        lastDamagedAt: 0,
+        createdAt: now
+      };
+      ctx.placedObsidianSpires.set(spire.id, spire);
+      ctx.adminObsidianSpireService.registerSpireCollider(ctx, spire);
+      if (ctx.adminObsidianSpireService.getAdminBlueprintCount(ownerId, variant) > 0) {
+        ctx.adminObsidianSpireService.grantAdminBlueprint(ctx, ownerId, variant);
+      }
+      ctx.emitRosterEvent({
+        type: 'SPIRE_PLACED',
+        spire: ctx.adminObsidianSpireService.serializeSpire(spire, now)
+      });
+    }
+  }
+
+  ctx.animalService.expelFromPlayerBases(ctx.placedTotems, ctx.placedStructures);
+  ctx.markWorldStateDirty();
 
   ctx.emitRosterEvent({
     type: 'BLUEPRINT_BASE_DEPLOYED',

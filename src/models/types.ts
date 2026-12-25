@@ -3,6 +3,7 @@ export * from './viperTypes.js';
 export * from './obsidianSpireTypes.js';
 import type { TankSeatRole } from './tankTypes.js';
 import type { ViperSeatRole } from './viperTypes.js';
+import type { SavedBlueprintObsidianSpireItem } from './obsidianSpireTypes.js';
 
 export type MarblePaletteId =
   | 'crimson'
@@ -493,6 +494,7 @@ export interface SavedBaseBlueprintSlot {
   torches: SavedBlueprintPointItem[];
   farmland?: SavedBlueprintFarmlandItem[];
   floorTiles?: SavedBlueprintFloorTileItem[];
+  obsidianSpires?: SavedBlueprintObsidianSpireItem[];
   savedAt: number;
 }
 
