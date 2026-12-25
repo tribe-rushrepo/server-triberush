@@ -657,3 +657,17 @@ export const MASONRY_BUILDABLE_ITEMS: readonly Omit<ItemDefinition, 'netId'>[] =
     recipe: { costs: [{ itemId: 'wood', count: 3 }, { itemId: 'stone', count: 8 }], outputCount: 1, station: 'hand' }
   }
 ];
+
+/** Admin-only 2x2 Obsidian Crucible Spires appended strictly at tail of RAW_ALL_ITEMS. */
+export const ADMIN_SPIRE_ITEMS: readonly Omit<ItemDefinition, 'netId'>[] = [
+  {
+    id: 'admin_magma_spire', name: 'Obsidian Crucible Spire (Magma)', category: 'Build', maxStack: 4,
+    iconKey: 'admin_magma_spire', handStyle: 'held_item', adminOnlyVehicle: true,
+    placeable: { kind: 'admin_magma_spire', maxDistance: 460, tilesW: 2, tilesH: 2, maxHp: 50000, requiresTotem: false }
+  },
+  {
+    id: 'admin_electric_spire', name: 'Obsidian Crucible Spire (Electric)', category: 'Build', maxStack: 4,
+    iconKey: 'admin_electric_spire', handStyle: 'held_item', adminOnlyVehicle: true,
+    placeable: { kind: 'admin_electric_spire', maxDistance: 460, tilesW: 2, tilesH: 2, maxHp: 50000, requiresTotem: false }
+  }
+];

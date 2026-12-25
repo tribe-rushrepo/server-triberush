@@ -14,6 +14,7 @@ import { handleToggleLimitlessAsync } from './AdminLimitlessHandler.js';
 import { handleAdminGiveBarrettAsync, isBarrettAlias } from './AdminBarrettHandler.js';
 import { handleAdminSummonTankAsync, isTankSummonAlias } from './AdminTankHandler.js';
 import { handleAdminSummonViperAsync, isViperSummonAlias } from './AdminViperHandler.js';
+import { handleAdminSummonSpireAsync, resolveObsidianSpireSummonVariant } from './AdminObsidianSpireHandler.js';
 import type { WorldRoomContext } from '../roomContext.js';
 
 export type ForceDisconnectPlayerFn = (
@@ -278,6 +279,20 @@ export async function handleAdminSlashCommandCore(params: {
     }
     adminCmdCooldownByPlayer.set(actor.id, now);
     const res = await handleAdminSummonViperAsync({ ctx, actor, subArg: parsed.restArgs, authService, now });
+    return { handled: true, ok: res.ok, command: cmd, error: res.error };
+  }
+
+  // Admin 2x2 Obsidian Crucible Spires: /summon artillery [recall] | /summon lightning [recall] (limit 4 each)
+  const spireVariant = cmd === 'summon' ? resolveObsidianSpireSummonVariant(parsed.targetToken) : null;
+  if (spireVariant) {
+    if (!actor.isAdmin) return { handled: true, ok: false };
+    const lastCmdAtSpire = adminCmdCooldownByPlayer.get(actor.id) || 0;
+    if (now - lastCmdAtSpire < 1000) {
+      ctx.emitPlayerEvent(actor.id, { type: 'ACTION_NOTICE', message: 'Wait a moment before running another admin command.' });
+      return { handled: true, ok: false, command: cmd, error: 'Rate limited.' };
+    }
+    adminCmdCooldownByPlayer.set(actor.id, now);
+    const res = await handleAdminSummonSpireAsync({ ctx, actor, variant: spireVariant, subArg: parsed.restArgs, authService, now });
     return { handled: true, ok: res.ok, command: cmd, error: res.error };
   }
 

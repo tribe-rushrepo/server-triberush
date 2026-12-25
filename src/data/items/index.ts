@@ -1,4 +1,4 @@
-import { ADMIN_VEHICLE_ITEMS, BUILDABLE_ITEMS, MASONRY_BUILDABLE_ITEMS } from './buildables.js';
+import { ADMIN_SPIRE_ITEMS, ADMIN_VEHICLE_ITEMS, BUILDABLE_ITEMS, MASONRY_BUILDABLE_ITEMS } from './buildables.js';
 import { COOK_INPUT_COST_MAP, FOOD_ITEMS, RAW_TO_COOKED_MEAT, WILDLIFE_FOOD_ITEMS } from './food.js';
 import { GEAR_ITEMS } from './gear.js';
 import {
@@ -55,7 +55,8 @@ const RAW_ALL_ITEMS: readonly Omit<ItemDefinition, 'netId'>[] = [
   ...ADMIN_VEHICLE_ITEMS,
   ...SMELTED_RESOURCE_ITEMS,
   ...IRON_TOOL_ITEMS,
-  ...MASONRY_BUILDABLE_ITEMS
+  ...MASONRY_BUILDABLE_ITEMS,
+  ...ADMIN_SPIRE_ITEMS
 ];
 
 export const ALL_ITEMS: readonly ItemDefinition[] = RAW_ALL_ITEMS.map((item, idx) => ({

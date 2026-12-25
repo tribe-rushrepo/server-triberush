@@ -1,5 +1,6 @@
 export * from './tankTypes.js';
 export * from './viperTypes.js';
+export * from './obsidianSpireTypes.js';
 import type { TankSeatRole } from './tankTypes.js';
 import type { ViperSeatRole } from './viperTypes.js';
 
@@ -569,8 +570,8 @@ export interface PlayerProfileData {
   hasAdminKitsuneMask?: boolean;
   hasAdminBarrettM82?: boolean;
   hasDeerFriendGrant?: boolean;
-  hasAdminTank?: boolean;
-  hasAdminViper?: boolean;
+  hasAdminTank?: boolean; hasAdminViper?: boolean;
+  hasAdminMagmaSpire?: boolean; hasAdminElectricSpire?: boolean;
   isBanned: boolean;
   banReason?: string | null;
 }
@@ -596,8 +597,8 @@ export interface ActiveWorldPlayer {
   hasAdminKitsuneMask?: boolean;
   hasAdminBarrettM82?: boolean;
   hasDeerFriendGrant?: boolean;
-  hasAdminTank?: boolean;
-  hasAdminViper?: boolean;
+  hasAdminTank?: boolean; hasAdminViper?: boolean;
+  hasAdminMagmaSpire?: boolean; hasAdminElectricSpire?: boolean;
   equippedMaskId?: string | null;
   limitlessActive?: boolean;
   infinityActive?: boolean;
@@ -645,9 +646,8 @@ export interface ActiveWorldPlayer {
   m82LastShotAt?: number;
   grabbedByAnimalId?: number | null;
   grabImmunityUntil?: number;
-  venomUntil?: number;
-  venomNextTickAt?: number;
-  venomSourceName?: string | null;
+  venomUntil?: number; venomNextTickAt?: number; venomSourceName?: string | null;
+  electrifiedUntil?: number; electrifiedNextTickAt?: number;
   m82ReloadingUntil?: number;
   inventory: Array<InventorySlotItem | null>;
   hp: number;

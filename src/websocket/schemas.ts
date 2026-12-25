@@ -147,7 +147,9 @@ export const BlueprintPlaceBuildSchema = z.object({
     'dock_hut',
     'pirate_boat',
     'm1_abrams_tank',
-    'ah1z_viper'
+    'ah1z_viper',
+    'admin_magma_spire',
+    'admin_electric_spire'
   ]),
   targetX: z.number(),
   targetY: z.number(),

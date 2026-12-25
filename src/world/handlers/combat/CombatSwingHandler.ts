@@ -600,6 +600,24 @@ export function handleSwingCore(
     }
   }
 
+  if (!hitStructureEntity && ctx.placedObsidianSpires.size > 0) {
+    for (const sp of ctx.placedObsidianSpires.values()) {
+      if (sp.ownerId === player.id || (player.tribeId && sp.tribeId === player.tribeId)) continue;
+      const cx = Math.max(sp.x - 64, Math.min(player.x, sp.x + 64));
+      const cy = Math.max(sp.y - 64, Math.min(player.y, sp.y + 64));
+      const dx = cx - player.x;
+      const dy = cy - player.y;
+      const dist = Math.hypot(dx, dy);
+      if (dist > stats.reach + CONFIG.PLAYER_RADIUS + 14) continue;
+      const dot = dist > 0.001 ? (dx / dist) * dirX + (dy / dist) * dirY : 1;
+      if (dist > CONFIG.PLAYER_RADIUS + 16 && dot < 0.2) continue;
+      if (ctx.adminObsidianSpireService.damageSpire(ctx, sp.id, siegeDmg, player, now)) {
+        hitStructureEntity = true;
+        break;
+      }
+    }
+  }
+
   if (hitHarvestable || pvpHits > 0 || animalHits > 0 || npcHits > 0 || hitStructureEntity) {
     consumeEquippedToolDurabilityCore(ctx, player, 1);
   }

@@ -16,6 +16,7 @@ import type {
   WorldPirateBoat,
   WorldPlacedTank,
   WorldPlacedViper,
+  WorldPlacedObsidianSpire,
   WorldPlacedChest,
   WorldPlacedStructure,
   WorldPlacedTorch,
@@ -31,6 +32,7 @@ import type { FarmingService } from '../FarmingService.js';
 import type { PirateBoatService } from '../PirateBoatService.js';
 import type { AdminTankService } from '../AdminTankService.js';
 import type { AdminViperService } from '../AdminViperService.js';
+import type { AdminObsidianSpireService } from '../AdminObsidianSpireService.js';
 import type { ProjectileService } from '../ProjectileService.js';
 import type { SeashellService } from '../SeashellService.js';
 import type { NpcTribeService } from '../npcs/NpcTribeService.js';
@@ -77,6 +79,7 @@ export interface WorldRoomContext {
   readonly pirateBoatService: PirateBoatService;
   readonly adminTankService: AdminTankService;
   readonly adminViperService: AdminViperService;
+  readonly adminObsidianSpireService: AdminObsidianSpireService;
   readonly seashellService: SeashellService;
   readonly projectileService: ProjectileService;
   readonly npcTribeService: NpcTribeService;
@@ -94,6 +97,7 @@ export interface WorldRoomContext {
   readonly placedBoats: Map<number, WorldPirateBoat>;
   readonly placedTanks: Map<number, WorldPlacedTank>;
   readonly placedVipers: Map<number, WorldPlacedViper>;
+  readonly placedObsidianSpires: Map<number, WorldPlacedObsidianSpire>;
   readonly brokenTotemZones: Map<string, BrokenTotemCollapseZone>;
   readonly pendingTreeRespawns: Set<WorldTreeNode>;
   readonly pendingRockRespawns: Set<WorldRockNode>;

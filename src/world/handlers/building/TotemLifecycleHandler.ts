@@ -242,6 +242,18 @@ export function getBlueprintSummaryForPlayerCore(
       summary.storedBuilds = { ...summary.storedBuilds, ah1z_viper: viperCount };
     }
   }
+  if (player.isAdmin && player.hasAdminMagmaSpire) {
+    const magmaCount = ctx.adminObsidianSpireService.getAdminBlueprintCount(player.id, 'magma');
+    if (magmaCount > 0) {
+      summary.storedBuilds = { ...summary.storedBuilds, admin_magma_spire: magmaCount };
+    }
+  }
+  if (player.isAdmin && player.hasAdminElectricSpire) {
+    const elecCount = ctx.adminObsidianSpireService.getAdminBlueprintCount(player.id, 'electric');
+    if (elecCount > 0) {
+      summary.storedBuilds = { ...summary.storedBuilds, admin_electric_spire: elecCount };
+    }
+  }
   return summary;
 }
 

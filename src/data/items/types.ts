@@ -59,7 +59,9 @@ export interface ItemPlaceableConfig {
     | 'dock_hut'
     | 'pirate_boat'
     | 'm1_abrams_tank'
-    | 'ah1z_viper';
+    | 'ah1z_viper'
+    | 'admin_magma_spire'
+    | 'admin_electric_spire';
   variant?: 'chest' | 'barrel';
   floorVariant?: 'wooden_tile' | 'stone_tile';
   wallTier?: 'wood' | 'stone';

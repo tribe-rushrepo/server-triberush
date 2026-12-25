@@ -176,6 +176,9 @@ export function buildDynamicWorldStateSnapshot(ctx: WorldRoomContext) {
     vipers: Array.from(ctx.placedVipers.values()).map((v) =>
       ctx.adminViperService.serializeViper(v, ctx.playersById)
     ),
+    obsidianSpires: Array.from(ctx.placedObsidianSpires.values()).map((sp) =>
+      ctx.adminObsidianSpireService.serializeSpire(sp)
+    ),
     leaderboard: ctx.getLeaderboardEntries(),
     tribes: ctx.getTribeSummaries()
   };
@@ -194,16 +197,19 @@ export function buildAllPlayersMeta(ctx: WorldRoomContext): Array<{
   tribeId: string | null;
   tribeTag: string | null;
   equippedMaskId?: string | null;
+  electrified?: boolean;
 }> {
   const list: Array<{
     id: string; shortId: number; username: string; elo: number; title: string | null; isAdmin: boolean;
-    polearmActive?: boolean; colorIndex: number; color: string; tribeId: string | null; tribeTag: string | null; equippedMaskId?: string | null;
+    polearmActive?: boolean; colorIndex: number; color: string; tribeId: string | null; tribeTag: string | null; equippedMaskId?: string | null; electrified?: boolean;
   }> = [];
+  const nowMs = Date.now();
   for (const p of ctx.playersById.values()) {
     list.push({
       id: p.id, shortId: p.shortId, username: p.username, elo: p.elo, title: p.title, isAdmin: p.isAdmin,
       ...(p.polearmStanceActive ? { polearmActive: true } : {}),
       ...(p.equippedMaskId ? { equippedMaskId: p.equippedMaskId } : {}),
+      ...(p.electrifiedUntil && p.electrifiedUntil > nowMs ? { electrified: true } : {}),
       colorIndex: p.colorIndex, color: p.color, tribeId: p.tribeId, tribeTag: p.tribeTag
     });
   }

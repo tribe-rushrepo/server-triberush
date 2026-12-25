@@ -23,6 +23,7 @@ import {
   SLOW_WRITE_WARN_MS
 } from './worldPersistenceSyncHelper.js';
 import { migrateLegacyArchipelagoPoint } from '../world/terrain/islandArchipelago.js';
+import { hydrateObsidianSpiresFromPersistence, serializeObsidianSpiresForPersistence, type PersistedObsidianSpireRecord } from '../world/obsidianSpireCombatHelper.js';
 import type { PersistedTribeRecord } from '../world/TribeManager.js';
 import type { WorldRoom } from '../world/WorldRoom.js';
 
@@ -56,6 +57,7 @@ export interface PersistedWorldStateJson {
   farmland?: WorldFarmlandTile[];
   floorTiles?: WorldFloorTile[];
   storedBuildHps?: Record<string, Record<string, number[]>>;
+  obsidianSpires?: PersistedObsidianSpireRecord[];
 }
 
 export interface PersistedWorldRow {
@@ -122,6 +124,7 @@ export function serializeWorldRoom(
       farmland: room.farmingService.serializeAll(),
       floorTiles: Array.from(room.placedFloorTiles.values()).filter((ft) => !isNpcTag(ft.tribeId)).map((ft) => ({ ...ft })),
       storedBuildHps: room.blueprintService.exportAllStoredBuildHps(),
+      obsidianSpires: serializeObsidianSpiresForPersistence(room),
       boats: Array.from(room.placedBoats.values()).map((b) => ({
         ...b,
         helmPlayerId: null,
@@ -376,6 +379,7 @@ export function hydrateWorldRoomFromRow(
     );
   }
   const maxFloorTileId = hydrateFloorTilesCore(room.placedFloorTiles, state.floorTiles, shiftPt, (tid) => room.tribeManager.hasTribe(tid), bootNow);
+  hydrateObsidianSpiresFromPersistence(room, state.obsidianSpires, shiftPt, bootNow);
   // Relocate any procedural trees/rocks that had been cleared where structures now stand
   clearOverlappingNaturalNodesForHydratedBase(room);
 
@@ -436,6 +440,7 @@ export function hydrateWorldRoomFromRow(
     room.placedChests.size > 0 ||
     room.placedTorches.size > 0 ||
     room.placedBoats.size > 0 ||
+    room.placedObsidianSpires.size > 0 ||
     room.farmingService.tiles.size > 0 ||
     room.placedFloorTiles.size > 0 ||
     room.hasNonSeashellGroundDrops();

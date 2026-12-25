@@ -23,20 +23,12 @@ import {
   handleBarrettFireAsync,
   handleBarrettReloadAsync
 } from '../world/handlers/admin/AdminBarrettHandler.js';
-import {
-  handlePlaceAdminTankAsync,
-  handleTankFireAsync,
-  handleTankInputCore,
-  handleTankInteractAsync
-} from '../world/handlers/admin/AdminTankHandler.js';
+import { handlePlaceAdminTankAsync, handleTankFireAsync, handleTankInputCore, handleTankInteractAsync } from '../world/handlers/admin/AdminTankHandler.js';
 import { TANK_GRANT_KEY, TANK_ITEM_ID } from '../models/tankTypes.js';
-import {
-  handlePlaceAdminViperAsync,
-  handleViperFireAsync,
-  handleViperInputCore,
-  handleViperInteractAsync
-} from '../world/handlers/admin/AdminViperHandler.js';
+import { handlePlaceAdminViperAsync, handleViperFireAsync, handleViperInputCore, handleViperInteractAsync } from '../world/handlers/admin/AdminViperHandler.js';
 import { VIPER_GRANT_KEY, VIPER_ITEM_ID } from '../models/viperTypes.js';
+import { handlePlaceAdminSpireAsync } from '../world/handlers/admin/AdminObsidianSpireHandler.js';
+import { ELECTRIC_SPIRE_GRANT_KEY, ELECTRIC_SPIRE_ITEM_ID, MAGMA_SPIRE_GRANT_KEY, MAGMA_SPIRE_ITEM_ID } from '../models/obsidianSpireTypes.js';
 import { handleGrabStruggleCore } from '../world/handlers/combat/WildlifeStatusHandler.js';
 import { handleFurnaceActionCore } from '../world/handlers/building/FurnaceSmeltHandler.js';
 import { handleWallHammerActionCore } from '../world/handlers/building/WallHammerHandler.js';
@@ -116,27 +108,25 @@ export async function dispatchClientMessage(
         return;
       }
       if (profile.isAdmin) {
-        const [limitlessGrant, kitsuneGrant, barrettGrant, deerFriendGrant, tankGrant, viperGrant] = await Promise.all([
+        const [limitlessGrant, kitsuneGrant, barrettGrant, deerFriendGrant, tankGrant, viperGrant, magmaSpireGrant, electricSpireGrant] = await Promise.all([
           tribeRushAuthService.verifyAdminGrantAsync(playerId, LIMITLESS_GRANT_KEY, { forceFresh: true }),
           tribeRushAuthService.verifyAdminGrantAsync(playerId, KITSUNE_MASK_GRANT_KEY, { forceFresh: true }),
           tribeRushAuthService.verifyAdminGrantAsync(playerId, BARRETT_M82_GRANT_KEY, { forceFresh: true }),
           tribeRushAuthService.verifyAdminGrantAsync(playerId, 'deer_friend_hart', { forceFresh: true }),
           tribeRushAuthService.verifyAdminGrantAsync(playerId, TANK_GRANT_KEY, { forceFresh: true }),
-          tribeRushAuthService.verifyAdminGrantAsync(playerId, VIPER_GRANT_KEY, { forceFresh: true })
+          tribeRushAuthService.verifyAdminGrantAsync(playerId, VIPER_GRANT_KEY, { forceFresh: true }),
+          tribeRushAuthService.verifyAdminGrantAsync(playerId, MAGMA_SPIRE_GRANT_KEY, { forceFresh: true }),
+          tribeRushAuthService.verifyAdminGrantAsync(playerId, ELECTRIC_SPIRE_GRANT_KEY, { forceFresh: true })
         ]);
-        profile.hasLimitless = limitlessGrant.allowed;
-        profile.hasAdminKitsuneMask = kitsuneGrant.allowed;
-        profile.hasAdminBarrettM82 = barrettGrant.allowed;
-        profile.hasDeerFriendGrant = deerFriendGrant.allowed;
-        profile.hasAdminTank = tankGrant.allowed;
-        profile.hasAdminViper = viperGrant.allowed;
+        profile.hasLimitless = limitlessGrant.allowed; profile.hasAdminKitsuneMask = kitsuneGrant.allowed;
+        profile.hasAdminBarrettM82 = barrettGrant.allowed; profile.hasDeerFriendGrant = deerFriendGrant.allowed;
+        profile.hasAdminTank = tankGrant.allowed; profile.hasAdminViper = viperGrant.allowed;
+        profile.hasAdminMagmaSpire = magmaSpireGrant.allowed; profile.hasAdminElectricSpire = electricSpireGrant.allowed;
       } else {
-        profile.hasLimitless = false;
-        profile.hasAdminKitsuneMask = false;
-        profile.hasAdminBarrettM82 = false;
-        profile.hasDeerFriendGrant = false;
-        profile.hasAdminTank = false;
-        profile.hasAdminViper = false;
+        profile.hasLimitless = false; profile.hasAdminKitsuneMask = false;
+        profile.hasAdminBarrettM82 = false; profile.hasDeerFriendGrant = false;
+        profile.hasAdminTank = false; profile.hasAdminViper = false;
+        profile.hasAdminMagmaSpire = false; profile.hasAdminElectricSpire = false;
       }
       const alreadyInWorld = Boolean(worldRoom.getPlayer(playerId));
       if (
@@ -387,6 +377,10 @@ export async function dispatchClientMessage(
       }
       if (msg.itemId === VIPER_ITEM_ID) {
         sendNoticeIfError(ctx, await handlePlaceAdminViperAsync({ ctx: worldRoom.getRoomContext(), playerId, targetX: msg.targetX, targetY: msg.targetY, placementMode: msg.placementMode, authService: tribeRushAuthService }));
+        return;
+      }
+      if (msg.itemId === MAGMA_SPIRE_ITEM_ID || msg.itemId === ELECTRIC_SPIRE_ITEM_ID) {
+        sendNoticeIfError(ctx, await handlePlaceAdminSpireAsync({ ctx: worldRoom.getRoomContext(), playerId, itemId: msg.itemId, targetX: msg.targetX, targetY: msg.targetY, placementMode: msg.placementMode, authService: tribeRushAuthService }));
         return;
       }
       sendNoticeIfError(ctx, worldRoom.handleBlueprintPlaceBuild(playerId, msg.itemId, msg.targetX, msg.targetY, msg.orientation, msg.rotationQuarter as 0 | 1 | 2 | 3 | undefined, msg.placementMode));

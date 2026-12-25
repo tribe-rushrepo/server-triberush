@@ -219,7 +219,7 @@ export function joinPlayerCore(
     existing.hasAdminKitsuneMask = Boolean(profile.isAdmin && profile.hasAdminKitsuneMask);
     existing.hasAdminBarrettM82 = Boolean(profile.isAdmin && profile.hasAdminBarrettM82);
     existing.hasDeerFriendGrant = Boolean(profile.isAdmin && profile.hasDeerFriendGrant);
-    existing.hasAdminTank = Boolean(profile.isAdmin && profile.hasAdminTank); existing.hasAdminViper = Boolean(profile.isAdmin && profile.hasAdminViper);
+    existing.hasAdminTank = Boolean(profile.isAdmin && profile.hasAdminTank); existing.hasAdminViper = Boolean(profile.isAdmin && profile.hasAdminViper); existing.hasAdminMagmaSpire = Boolean(profile.isAdmin && profile.hasAdminMagmaSpire); existing.hasAdminElectricSpire = Boolean(profile.isAdmin && profile.hasAdminElectricSpire);
     existing.equippedMaskId = sanitizeRestoredMaskForPlayer(existing.equippedMaskId, existing.isAdmin, Boolean(existing.hasAdminKitsuneMask));
     stripUnauthorizedBarrettFromInventory(existing);
     hooks.setEmptySince(null);
@@ -319,8 +319,7 @@ export function joinPlayerCore(
     hasAdminKitsuneMask: Boolean(profile.isAdmin && profile.hasAdminKitsuneMask),
     hasAdminBarrettM82: Boolean(profile.isAdmin && profile.hasAdminBarrettM82),
     hasDeerFriendGrant: Boolean(profile.isAdmin && profile.hasDeerFriendGrant),
-    hasAdminTank: Boolean(profile.isAdmin && profile.hasAdminTank),
-    hasAdminViper: Boolean(profile.isAdmin && profile.hasAdminViper),
+    hasAdminTank: Boolean(profile.isAdmin && profile.hasAdminTank), hasAdminViper: Boolean(profile.isAdmin && profile.hasAdminViper), hasAdminMagmaSpire: Boolean(profile.isAdmin && profile.hasAdminMagmaSpire), hasAdminElectricSpire: Boolean(profile.isAdmin && profile.hasAdminElectricSpire),
     equippedMaskId: sanitizeRestoredMaskForPlayer(restoredInventory?.equippedMaskId, Boolean(profile.isAdmin), Boolean(profile.isAdmin && profile.hasAdminKitsuneMask)),
     limitlessActive: false,
     infinityActive: false,
@@ -688,7 +687,7 @@ export function stepPlayersAndWorldCore(
 
   ctx.projectileService.step(ctx, dt, now);
   ctx.npcTribeService.step(ctx, dt, now);
-  ctx.adminTankService.step(ctx, dt, now); ctx.adminViperService.step(ctx, dt, now);
+  ctx.adminTankService.step(ctx, dt, now); ctx.adminViperService.step(ctx, dt, now); ctx.adminObsidianSpireService.step(ctx, dt, now);
   stepAdminLimitlessWorldCore(ctx, dt, now);
 
   if (serverTick % 20 === 0 && hasPlayerEventCb) {
