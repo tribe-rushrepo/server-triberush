@@ -240,6 +240,7 @@ export function hydrateWorldRoomFromRow(
         x: wPos.x,
         y: wPos.y,
         orientation: ori,
+        ...(raw.wallTier === 'stone' ? { wallTier: 'stone' as const } : {}),
         length: Number(raw.length) || CONFIG.WALL_LENGTH,
         thickness: Number(raw.thickness) || CONFIG.WALL_THICKNESS,
         hp: Math.max(1, Number(raw.hp) || CONFIG.WALL_MAX_HP),
@@ -270,19 +271,16 @@ export function hydrateWorldRoomFromRow(
         ownerId: String(raw.ownerId || ''), tribeId: raw.tribeId ? String(raw.tribeId) : null,
         createdAt: Number(raw.createdAt) || bootNow, lastDamagedAt: 0,
         litUntil: typeof raw.litUntil === 'number' ? raw.litUntil : 0,
-        ...(kind === 'windmill' ? {
-          millHopperWheat: Math.max(0, Math.floor(Number(raw.millHopperWheat) || 0)),
-          millOutputRice: Math.max(0, Math.floor(Number(raw.millOutputRice) || 0)),
-          millOutputFlour: Math.max(0, Math.floor(Number(raw.millOutputFlour) || 0)),
-          millMode: raw.millMode === 'flour' ? 'flour' as const : 'rice' as const,
-          millNextBatchAt: typeof raw.millNextBatchAt === 'number' ? raw.millNextBatchAt : 0
-        } : {}),
-        ...(kind === 'cooking_pot' ? {
-          cookQueue: raw.cookQueue && typeof raw.cookQueue === 'object' ? { ...raw.cookQueue } : {},
-          cookOutput: raw.cookOutput && typeof raw.cookOutput === 'object' ? { ...raw.cookOutput } : {},
-          cookActiveRawId: typeof raw.cookActiveRawId === 'string' ? raw.cookActiveRawId : null,
-          cookNextBatchAt: typeof raw.cookNextBatchAt === 'number' ? raw.cookNextBatchAt : 0
-        } : {}),
+        ...(raw.fuelItemId === 'stick' || raw.fuelItemId === 'wood' || raw.fuelItemId === 'coal'
+          ? { fuelItemId: raw.fuelItemId }
+          : {}),
+        ...(typeof raw.fuelBurnCapMs === 'number' && raw.fuelBurnCapMs > 0
+          ? { fuelBurnCapMs: Math.floor(raw.fuelBurnCapMs) }
+          : {}),
+        ...(kind === 'furnace' ? { furnaceOreCount: Math.max(0, Math.floor(Number(raw.furnaceOreCount) || 0)), furnaceIngotCount: Math.max(0, Math.floor(Number(raw.furnaceIngotCount) || 0)), furnaceNextBatchAt: typeof raw.furnaceNextBatchAt === 'number' ? raw.furnaceNextBatchAt : 0 } : {}),
+        ...(kind === 'composter' ? { composterQueue: Math.max(0, Math.floor(Number(raw.composterQueue) || 0)), composterTarget: raw.composterTarget === 'potato_seed' ? 'potato_seed' as const : 'corn_seed' as const, composterOutput: raw.composterOutput && typeof raw.composterOutput === 'object' ? { ...raw.composterOutput } : {}, composterNextBatchAt: typeof raw.composterNextBatchAt === 'number' ? raw.composterNextBatchAt : 0 } : {}),
+        ...(kind === 'windmill' ? { millHopperWheat: Math.max(0, Math.floor(Number(raw.millHopperWheat) || 0)), millOutputRice: Math.max(0, Math.floor(Number(raw.millOutputRice) || 0)), millOutputFlour: Math.max(0, Math.floor(Number(raw.millOutputFlour) || 0)), millMode: raw.millMode === 'flour' ? 'flour' as const : 'rice' as const, millNextBatchAt: typeof raw.millNextBatchAt === 'number' ? raw.millNextBatchAt : 0 } : {}),
+        ...(kind === 'cooking_pot' ? { cookQueue: raw.cookQueue && typeof raw.cookQueue === 'object' ? { ...raw.cookQueue } : {}, cookOutput: raw.cookOutput && typeof raw.cookOutput === 'object' ? { ...raw.cookOutput } : {}, cookActiveRawId: typeof raw.cookActiveRawId === 'string' ? raw.cookActiveRawId : null, cookNextBatchAt: typeof raw.cookNextBatchAt === 'number' ? raw.cookNextBatchAt : 0 } : {}),
         ...(kind === 'wall_gate' ? { gateOpen: Boolean(raw.gateOpen) } : {})
       };
       room.placedStructures.set(structure.id, structure);
@@ -315,13 +313,8 @@ export function hydrateWorldRoomFromRow(
       if (raw.ownerTribeId && !room.tribeManager.hasTribe(raw.ownerTribeId)) continue;
       const tPos = shiftPt(Number(raw.x) || 0, Number(raw.y) || 0);
       const torch: WorldPlacedTorch = {
-        id: Math.floor(raw.id),
-        x: tPos.x,
-        y: tPos.y,
-        orientation: raw.orientation === 'v' ? 'v' : 'h',
-        ownerId: String(raw.ownerId || ''),
-        ownerTribeId: raw.ownerTribeId ? String(raw.ownerTribeId) : null,
-        createdAt: Number(raw.createdAt) || bootNow
+        id: Math.floor(raw.id), x: tPos.x, y: tPos.y, orientation: raw.orientation === 'v' ? 'v' : 'h',
+        ownerId: String(raw.ownerId || ''), ownerTribeId: raw.ownerTribeId ? String(raw.ownerTribeId) : null, createdAt: Number(raw.createdAt) || bootNow
       };
       room.placedTorches.set(torch.id, torch);
       if (torch.id > maxTorchId) maxTorchId = torch.id;

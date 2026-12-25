@@ -275,8 +275,11 @@ export type StructureKind =
   | 'watchtower'
   | 'campfire'
   | 'cooking_pot'
+  | 'furnace'
   | 'dock_hut';
 export type RotationQuarter = 0 | 1 | 2 | 3;
+export type WallTier = 'wood' | 'stone';
+export type StationFuelKind = 'stick' | 'wood' | 'coal';
 
 export interface WorldPirateBoat {
   id: number;
@@ -301,6 +304,7 @@ export interface WorldPlacedWall {
   x: number;
   y: number;
   orientation: WallOrientation;
+  wallTier?: WallTier;
   length: number;
   thickness: number;
   hp: number;
@@ -338,11 +342,20 @@ export interface WorldPlacedStructure {
   createdAt: number;
   lastDamagedAt: number;
   litUntil?: number;
+  fuelItemId?: StationFuelKind | null;
+  fuelBurnCapMs?: number;
   lastCookAt?: number;
   cookQueue?: Partial<Record<ItemId, number>>;
   cookOutput?: Partial<Record<ItemId, number>>;
   cookActiveRawId?: ItemId | null;
   cookNextBatchAt?: number;
+  furnaceOreCount?: number;
+  furnaceIngotCount?: number;
+  furnaceNextBatchAt?: number;
+  composterQueue?: number;
+  composterTarget?: 'corn_seed' | 'potato_seed';
+  composterOutput?: Partial<Record<'corn_seed' | 'potato_seed', number>>;
+  composterNextBatchAt?: number;
   millHopperWheat?: number;
   millOutputRice?: number;
   millOutputFlour?: number;
@@ -417,6 +430,7 @@ export interface SavedBlueprintWallItem {
   dx: number;
   dy: number;
   orientation: WallOrientation;
+  wallTier?: WallTier;
   length?: number;
   hp?: number;
 }
@@ -666,23 +680,11 @@ export interface ActiveWorldPlayer {
   inventoryDirty?: boolean;
   lastInventorySavedAt?: number;
   urgentInventorySaveAt?: number;
-  aboardBoatId?: number | null;
-  boatLocalX?: number;
-  boatLocalY?: number;
-  aboardTankId?: number | null;
-  aboardTankSeat?: TankSeatRole | null;
-  aboardViperId?: number | null;
-  aboardViperSeat?: ViperSeatRole | null;
-  isAirborneInViper?: boolean;
-  lastUrchinPrickAt?: number;
-  waterBucketCharges?: number;
-  lastHoeAt?: number;
-  lastShovelDigAt?: number;
-  seatedBenchId?: number | null;
-  seatedSeatIdx?: 0 | 1;
-  worldLayer?: WorldLayerKind;
-  worldLayerInstanceId?: number;
-  surfaceReturnX?: number;
-  surfaceReturnY?: number;
-  undergroundPortalCooldownUntil?: number;
+  aboardBoatId?: number | null; boatLocalX?: number; boatLocalY?: number;
+  aboardTankId?: number | null; aboardTankSeat?: TankSeatRole | null;
+  aboardViperId?: number | null; aboardViperSeat?: ViperSeatRole | null; isAirborneInViper?: boolean;
+  lastUrchinPrickAt?: number; waterBucketCharges?: number; lastHoeAt?: number; lastShovelDigAt?: number;
+  seatedBenchId?: number | null; seatedSeatIdx?: 0 | 1;
+  worldLayer?: WorldLayerKind; worldLayerInstanceId?: number;
+  surfaceReturnX?: number; surfaceReturnY?: number; undergroundPortalCooldownUntil?: number;
 }

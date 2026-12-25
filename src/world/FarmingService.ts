@@ -23,6 +23,7 @@ import {
 } from './handlers/farming/FarmingGrowthHelper.js';
 import { snapTileCenter, type WorldRoomContext } from './handlers/roomContext.js';
 import { stepCookingPotsCore } from './handlers/building/StructureFuelCookHandler.js';
+import { stepCompostersCore, stepFurnacesCore } from './handlers/building/FurnaceSmeltHandler.js';
 import { consumeEquippedToolDurabilityCore } from './handlers/player/ToolDurabilityHelper.js';
 import { isStrictLandGrassPoint } from './terrain/islandArchipelago.js';
 
@@ -608,9 +609,10 @@ export class FarmingService {
     ctx: WorldRoomContext,
     playerId: string,
     structureId: number,
-    action: 'load_2' | 'load_3' | 'load_all' | 'collect' | 'collect_flour' | 'set_mode_rice' | 'set_mode_flour'
+    action: 'load_2' | 'load_3' | 'load_all' | 'load_qty' | 'collect' | 'collect_flour' | 'set_mode_rice' | 'set_mode_flour',
+    count?: number
   ): { ok: boolean; structure?: WorldPlacedStructure; error?: string } {
-    return handleWindmillActionCore(ctx, playerId, structureId, action);
+    return handleWindmillActionCore(ctx, playerId, structureId, action, count);
   }
 
   public handleComposterConvert(
@@ -618,9 +620,11 @@ export class FarmingService {
     playerId: string,
     structureId: number,
     targetSeed: 'corn_seed' | 'potato_seed',
-    convertAll: boolean
-  ): { ok: boolean; converted?: number; error?: string } {
-    return handleComposterConvertCore(ctx, playerId, structureId, targetSeed, convertAll);
+    convertAll: boolean,
+    count?: number,
+    action?: 'convert' | 'load' | 'collect'
+  ): { ok: boolean; converted?: number; collected?: number; error?: string } {
+    return handleComposterConvertCore(ctx, playerId, structureId, targetSeed, convertAll, count, action);
   }
 
   public handleToggleWallGate(
@@ -668,6 +672,8 @@ export class FarmingService {
       }
     }
     stepCookingPotsCore(ctx, now);
+    stepFurnacesCore(ctx, now);
+    stepCompostersCore(ctx, now);
     this.lastGrowthTickAt = now;
   }
 }

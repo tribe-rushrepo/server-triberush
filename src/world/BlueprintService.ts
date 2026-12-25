@@ -49,8 +49,8 @@ interface PersistedBlueprintPayload {
 }
 
 const ALLOWED_STORED_BUILD_IDS = new Set<string>([
-  'tribe_totem', 'pole_banner', 'wooden_wall', 'wooden_wall_1x1', 'wall_gate',
-  'campfire', 'cooking_pot', 'wooden_chest', 'storage_barrel', 'torch',
+  'tribe_totem', 'pole_banner', 'wooden_wall', 'wooden_wall_1x1', 'stone_wall', 'stone_wall_1x1', 'wall_gate',
+  'campfire', 'cooking_pot', 'furnace', 'wooden_chest', 'storage_barrel', 'torch',
   'hut', 'hut_box', 'townhall', 'bench_chair', 'wooden_tile', 'stone_tile',
   'windmill', 'composter', 'water_wheel', 'well_water', 'watchtower', 'dock_hut', 'pirate_boat'
 ]);
@@ -631,6 +631,7 @@ export class BlueprintService {
         dx: w.x - anchorX,
         dy: w.y - anchorY,
         orientation: w.orientation,
+        ...(w.wallTier === 'stone' ? { wallTier: 'stone' as const } : {}),
         ...(w.length !== CONFIG.WALL_LENGTH ? { length: w.length } : {}),
         ...(w.hp < w.maxHp ? { hp: Math.max(1, Math.round(w.hp)) } : {})
       })),

@@ -481,15 +481,15 @@ export class WorldRoom {
 
   public handleSwing(playerId: string, angle?: number, clayRollOverride?: number) { return handleSwingCore(this.ctx, playerId, angle, clayRollOverride); }
   public handleBowAction(playerId: string, action: 'start' | 'release' | 'cancel', angle?: number) { return handleBowActionCore(this.ctx, playerId, action, angle); }
-  public handleFeedStructure(playerId: string, structureId: number, fuelType?: 'wood' | 'stick') { return handleFeedStructureCore(this.ctx, playerId, structureId, fuelType); }
-  public handleCookMeat(playerId: string, structureId: number, rawItemId: ItemId, cookAll = false) { return handleCookMeatCore(this.ctx, playerId, structureId, rawItemId, cookAll); }
+  public handleFeedStructure(playerId: string, structureId: number, fuelType?: 'wood' | 'stick' | 'coal', count?: number) { return handleFeedStructureCore(this.ctx, playerId, structureId, fuelType, count); }
+  public handleCookMeat(playerId: string, structureId: number, rawItemId: ItemId, cookAll = false, count?: number) { return handleCookMeatCore(this.ctx, playerId, structureId, rawItemId, cookAll, count); }
   public handleCollectCooked(playerId: string, structureId: number, cookedItemId?: ItemId) { return handleCollectCookedCore(this.ctx, playerId, structureId, cookedItemId); }
   public handleFarmHarvest(playerId: string, x: number, y: number) {
     const p = this.playersById.get(playerId);
     return p && !p.isDead ? this.dirtyIfOk(this.farmingService.handleHarvestTile(this.ctx, p, x, y)) : { ok: false };
   }
-  public handleWindmillAction(playerId: string, structureId: number, action: 'load_2' | 'load_3' | 'load_all' | 'collect' | 'collect_flour' | 'set_mode_rice' | 'set_mode_flour') { return this.farmingService.handleWindmillAction(this.ctx, playerId, structureId, action); }
-  public handleComposterConvert(playerId: string, structureId: number, targetSeed: 'corn_seed' | 'potato_seed', convertAll = false) { return this.farmingService.handleComposterConvert(this.ctx, playerId, structureId, targetSeed, convertAll); }
+  public handleWindmillAction(playerId: string, structureId: number, action: 'load_2' | 'load_3' | 'load_all' | 'load_qty' | 'collect' | 'collect_flour' | 'set_mode_rice' | 'set_mode_flour', count?: number) { return this.farmingService.handleWindmillAction(this.ctx, playerId, structureId, action, count); }
+  public handleComposterConvert(playerId: string, structureId: number, targetSeed: 'corn_seed' | 'potato_seed', convertAll = false, count?: number, action?: 'convert' | 'load' | 'collect') { return this.farmingService.handleComposterConvert(this.ctx, playerId, structureId, targetSeed, convertAll, count, action); }
   public handleToggleWallGate(playerId: string, structureId: number) { return this.dirtyIfOk(this.farmingService.handleToggleWallGate(this.ctx, playerId, structureId)); }
   public handleSitBench(playerId: string, structureId: number) { return handleSitBenchCore(this.ctx, playerId, structureId); }
   public handlePickupOrHarvest(playerId: string) { return handlePickupOrHarvestCore(this.ctx, playerId); }

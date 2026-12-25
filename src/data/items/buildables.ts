@@ -626,37 +626,34 @@ export const BUILDABLE_ITEMS: readonly Omit<ItemDefinition, 'netId'>[] = [
  */
 export const ADMIN_VEHICLE_ITEMS: readonly Omit<ItemDefinition, 'netId'>[] = [
   {
-    id: 'm1_abrams_tank',
-    name: 'M1A2 Abrams Tank',
-    category: 'Build',
-    maxStack: 1,
-    iconKey: 'm1_abrams_tank',
-    handStyle: 'held_item',
-    adminOnlyVehicle: true,
-    placeable: {
-      kind: 'm1_abrams_tank',
-      maxDistance: 380,
-      tilesW: 5,
-      tilesH: 3,
-      maxHp: 25000,
-      requiresTotem: false
-    }
+    id: 'm1_abrams_tank', name: 'M1A2 Abrams Tank', category: 'Build', maxStack: 1,
+    iconKey: 'm1_abrams_tank', handStyle: 'held_item', adminOnlyVehicle: true,
+    placeable: { kind: 'm1_abrams_tank', maxDistance: 380, tilesW: 5, tilesH: 3, maxHp: 25000, requiresTotem: false }
   },
   {
-    id: 'ah1z_viper',
-    name: 'AH-1Z Viper',
-    category: 'Build',
-    maxStack: 1,
-    iconKey: 'ah1z_viper',
-    handStyle: 'held_item',
-    adminOnlyVehicle: true,
-    placeable: {
-      kind: 'ah1z_viper',
-      maxDistance: 420,
-      tilesW: 5,
-      tilesH: 4,
-      maxHp: 18000,
-      requiresTotem: false
-    }
+    id: 'ah1z_viper', name: 'AH-1Z Viper', category: 'Build', maxStack: 1,
+    iconKey: 'ah1z_viper', handStyle: 'held_item', adminOnlyVehicle: true,
+    placeable: { kind: 'ah1z_viper', maxDistance: 420, tilesW: 5, tilesH: 4, maxHp: 18000, requiresTotem: false }
+  }
+];
+
+export const MASONRY_BUILDABLE_ITEMS: readonly Omit<ItemDefinition, 'netId'>[] = [
+  {
+    id: 'furnace', name: 'Stone Furnace', category: 'Build', maxStack: 4,
+    iconKey: 'furnace', handStyle: 'held_item',
+    placeable: { kind: 'furnace', maxDistance: 175, tilesW: 1, tilesH: 1, rotatable: false, maxHp: 480, requiresTotem: true, lightRadius: 360 },
+    recipe: { costs: [{ itemId: 'stone', count: 45 }], outputCount: 1, station: 'hand' }
+  },
+  {
+    id: 'stone_wall', name: 'Stone Wall', category: 'Build', maxStack: 32,
+    iconKey: 'stone_wall', handStyle: 'held_item',
+    placeable: { kind: 'wall', wallTier: 'stone', maxDistance: 175, length: 128, thickness: 16, rotatable: true, maxHp: 5500, requiresTotem: true },
+    recipe: { costs: [{ itemId: 'wood', count: 5 }, { itemId: 'stone', count: 15 }], outputCount: 1, station: 'hand' }
+  },
+  {
+    id: 'stone_wall_1x1', name: 'Stone Wall (1x1)', category: 'Build', maxStack: 32,
+    iconKey: 'stone_wall_1x1', handStyle: 'held_item',
+    placeable: { kind: 'wall', wallTier: 'stone', maxDistance: 175, length: 64, thickness: 16, rotatable: true, maxHp: 3000, requiresTotem: true },
+    recipe: { costs: [{ itemId: 'wood', count: 3 }, { itemId: 'stone', count: 8 }], outputCount: 1, station: 'hand' }
   }
 ];

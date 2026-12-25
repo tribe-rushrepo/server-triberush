@@ -298,3 +298,14 @@ export const MINING_RESOURCE_ITEMS: readonly Omit<ItemDefinition, 'netId'>[] = [
     handStyle: 'held_item'
   }
 ];
+
+export const SMELTED_RESOURCE_ITEMS: readonly Omit<ItemDefinition, 'netId'>[] = [
+  {
+    id: 'iron_ingot',
+    name: 'Iron Ingot',
+    category: 'Resources',
+    maxStack: 32,
+    iconKey: 'iron_ingot',
+    handStyle: 'held_item'
+  }
+];

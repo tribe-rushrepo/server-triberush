@@ -38,6 +38,8 @@ import {
 } from '../world/handlers/admin/AdminViperHandler.js';
 import { VIPER_GRANT_KEY, VIPER_ITEM_ID } from '../models/viperTypes.js';
 import { handleGrabStruggleCore } from '../world/handlers/combat/WildlifeStatusHandler.js';
+import { handleFurnaceActionCore } from '../world/handlers/building/FurnaceSmeltHandler.js';
+import { handleWallHammerActionCore } from '../world/handlers/building/WallHammerHandler.js';
 import { packetRateGuard } from './packetRateGuard.js';
 import type { ClientMessage } from './schemas.js';
 
@@ -395,7 +397,7 @@ export async function dispatchClientMessage(
       return;
     }
     case 'FEED_STRUCTURE': {
-      sendNoticeIfError(ctx, worldRoom.handleFeedStructure(playerId, msg.structureId, msg.fuelType));
+      sendNoticeIfError(ctx, worldRoom.handleFeedStructure(playerId, msg.structureId, msg.fuelType, msg.count));
       return;
     }
     case 'COOK_MEAT': {
@@ -405,7 +407,8 @@ export async function dispatchClientMessage(
           playerId,
           msg.structureId,
           msg.rawItemId,
-          Boolean(msg.cookAll)
+          Boolean(msg.cookAll),
+          msg.count
         )
       );
       return;
@@ -414,6 +417,27 @@ export async function dispatchClientMessage(
       sendNoticeIfError(
         ctx,
         worldRoom.handleCollectCooked(playerId, msg.structureId, msg.cookedItemId)
+      );
+      return;
+    }
+    case 'FURNACE_ACTION': {
+      sendNoticeIfError(
+        ctx,
+        handleFurnaceActionCore(
+          worldRoom.getRoomContext(),
+          playerId,
+          msg.structureId,
+          msg.action,
+          msg.fuelType,
+          msg.count
+        )
+      );
+      return;
+    }
+    case 'WALL_HAMMER_ACTION': {
+      sendNoticeIfError(
+        ctx,
+        handleWallHammerActionCore(worldRoom.getRoomContext(), playerId, msg.wallId)
       );
       return;
     }
@@ -427,7 +451,7 @@ export async function dispatchClientMessage(
     case 'WINDMILL_ACTION': {
       sendNoticeIfError(
         ctx,
-        worldRoom.handleWindmillAction(playerId, msg.structureId, msg.action)
+        worldRoom.handleWindmillAction(playerId, msg.structureId, msg.action, msg.count)
       );
       return;
     }
@@ -438,7 +462,9 @@ export async function dispatchClientMessage(
           playerId,
           msg.structureId,
           msg.targetSeed,
-          Boolean(msg.convertAll)
+          Boolean(msg.convertAll),
+          msg.count,
+          msg.action
         )
       );
       return;

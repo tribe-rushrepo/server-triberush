@@ -6,6 +6,7 @@ export type WindmillActionType =
   | 'load_2'
   | 'load_3'
   | 'load_all'
+  | 'load_qty'
   | 'collect'
   | 'collect_flour'
   | 'set_mode_rice'
@@ -15,7 +16,8 @@ export function handleWindmillActionCore(
   ctx: WorldRoomContext,
   playerId: string,
   structureId: number,
-  action: WindmillActionType
+  action: WindmillActionType,
+  count?: number
 ): { ok: boolean; structure?: WorldPlacedStructure; error?: string } {
   const player = ctx.playersById.get(playerId);
   if (!player || player.isDead) return { ok: false, error: 'Player not available.' };
@@ -104,23 +106,31 @@ export function handleWindmillActionCore(
   if (action === 'load_3') s.millMode = 'flour';
   const batchUnit = mode === 'flour' ? 3 : 2;
   const ownedWheat = ctx.countPlayerItem(player, 'wheat');
-  if (ownedWheat < batchUnit) {
-    return {
-      ok: false,
-      error: mode === 'flour'
-        ? 'Need at least 3 Harvested Wheat to mill 1 Wheat Flour.'
-        : 'Need at least 2 Harvested Wheat to mill Grain Rice.'
-    };
-  }
   const curHopper = s.millHopperWheat || 0;
   const room = Math.max(0, CONFIG.WINDMILL_MAX_HOPPER - curHopper);
-  const maxBatches = Math.floor(Math.min(ownedWheat, room) / batchUnit);
-  if (maxBatches <= 0) return { ok: false, error: 'Windmill hopper is full.' };
 
-  const take = action === 'load_all' ? maxBatches * batchUnit : batchUnit;
+  let take = 0;
+  if (action === 'load_qty') {
+    const req = Math.max(1, Math.min(32, Math.floor(typeof count === 'number' ? count : 1)));
+    take = Math.min(ownedWheat, room, req);
+    if (take < 1) return { ok: false, error: room <= 0 ? 'Windmill hopper is full.' : 'No Harvested Wheat in inventory.' };
+  } else {
+    if (ownedWheat < batchUnit) {
+      return {
+        ok: false,
+        error: mode === 'flour'
+          ? 'Need at least 3 Harvested Wheat to mill 1 Wheat Flour.'
+          : 'Need at least 2 Harvested Wheat to mill Grain Rice.'
+      };
+    }
+    const maxBatches = Math.floor(Math.min(ownedWheat, room) / batchUnit);
+    if (maxBatches <= 0) return { ok: false, error: 'Windmill hopper is full.' };
+    take = action === 'load_all' ? maxBatches * batchUnit : batchUnit;
+  }
+
   ctx.deductPlayerItem(player, 'wheat', take);
   s.millHopperWheat = curHopper + take;
-  if (!s.millNextBatchAt || s.millNextBatchAt <= now) {
+  if (s.millHopperWheat >= batchUnit && (!s.millNextBatchAt || s.millNextBatchAt <= now)) {
     s.millNextBatchAt = now + CONFIG.WINDMILL_BATCH_MS;
   }
 
@@ -135,8 +145,10 @@ export function handleComposterConvertCore(
   playerId: string,
   structureId: number,
   targetSeed: 'corn_seed' | 'potato_seed',
-  convertAll: boolean
-): { ok: boolean; converted?: number; error?: string } {
+  convertAll: boolean,
+  count?: number,
+  action: 'convert' | 'load' | 'collect' = 'convert'
+): { ok: boolean; converted?: number; collected?: number; error?: string } {
   const player = ctx.playersById.get(playerId);
   if (!player || player.isDead) return { ok: false, error: 'Player not available.' };
   const s = ctx.placedStructures.get(structureId);
@@ -153,6 +165,54 @@ export function handleComposterConvertCore(
     return { ok: false, error: 'This Composter belongs to another survivor.' };
   }
 
+  const now = Date.now();
+  if (action === 'load') {
+    const avail = ctx.countPlayerItem(player, 'random_seed');
+    if (avail < 1) return { ok: false, error: 'No Random Seeds in inventory.' };
+    const curQ = s.composterQueue || 0;
+    const room = Math.max(0, CONFIG.COMPOSTER_MAX_QUEUE - curQ);
+    if (room <= 0) return { ok: false, error: 'Composter input slot is full.' };
+    const req = Math.max(1, Math.min(32, Math.floor(typeof count === 'number' ? count : convertAll ? avail : 1)));
+    const take = Math.min(avail, room, req);
+    ctx.deductPlayerItem(player, 'random_seed', take);
+    s.composterQueue = curQ + take;
+    s.composterTarget = targetSeed;
+    if (!s.composterNextBatchAt || s.composterNextBatchAt <= now) {
+      s.composterNextBatchAt = now + CONFIG.COMPOSTER_BATCH_MS;
+    }
+    ctx.syncPlayerInventory(player);
+    ctx.markWorldStateDirty();
+    ctx.emitRosterEvent({ type: 'STRUCTURE_UPDATED', structure: s });
+    return { ok: true, converted: take };
+  }
+
+  if (action === 'collect') {
+    const out = s.composterOutput;
+    if (!out) return { ok: false, error: 'No converted seeds ready.' };
+    const keys: Array<'corn_seed' | 'potato_seed'> =
+      (out[targetSeed] || 0) > 0
+        ? [targetSeed]
+        : (['corn_seed', 'potato_seed'] as const).filter((k) => (out[k] || 0) > 0);
+    if (keys.length === 0) return { ok: false, error: 'No converted seeds ready.' };
+    let totalTaken = 0;
+    for (let i = 0; i < keys.length; i++) {
+      const k = keys[i];
+      const avail = out[k] || 0;
+      if (avail <= 0) continue;
+      const rem = ctx.addItemToSlots(player.inventory, player.unlockedSlots, k, avail);
+      const taken = avail - rem;
+      if (taken <= 0) continue;
+      if (avail - taken > 0) out[k] = avail - taken;
+      else delete out[k];
+      totalTaken += taken;
+    }
+    if (totalTaken <= 0) return { ok: false, error: 'Inventory is full.' };
+    ctx.syncPlayerInventory(player);
+    ctx.markWorldStateDirty();
+    ctx.emitRosterEvent({ type: 'STRUCTURE_UPDATED', structure: s });
+    return { ok: true, collected: totalTaken };
+  }
+
   const avail = ctx.countPlayerItem(player, 'random_seed');
   if (avail < 1) {
     return {
@@ -160,7 +220,7 @@ export function handleComposterConvertCore(
       error: 'Need at least 1 Random Seed (40% drop when tilling soil with a Hoe).'
     };
   }
-  const want = convertAll ? avail : 1;
+  const want = convertAll ? avail : Math.min(avail, Math.max(1, Math.floor(count || 1)));
 
   // Simulate slot swap before mutating so full bags never lose items
   const sim: Array<InventorySlotItem | null> = player.inventory

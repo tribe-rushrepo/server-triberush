@@ -1,8 +1,13 @@
-import { ADMIN_VEHICLE_ITEMS, BUILDABLE_ITEMS } from './buildables.js';
+import { ADMIN_VEHICLE_ITEMS, BUILDABLE_ITEMS, MASONRY_BUILDABLE_ITEMS } from './buildables.js';
 import { COOK_INPUT_COST_MAP, FOOD_ITEMS, RAW_TO_COOKED_MEAT, WILDLIFE_FOOD_ITEMS } from './food.js';
 import { GEAR_ITEMS } from './gear.js';
-import { MINING_RESOURCE_ITEMS, RESOURCE_ITEMS, WILDLIFE_RESOURCE_ITEMS } from './resources.js';
-import { TOOL_ITEMS } from './tools.js';
+import {
+  MINING_RESOURCE_ITEMS,
+  RESOURCE_ITEMS,
+  SMELTED_RESOURCE_ITEMS,
+  WILDLIFE_RESOURCE_ITEMS
+} from './resources.js';
+import { IRON_TOOL_ITEMS, TOOL_ITEMS } from './tools.js';
 import type { ClientCatalogItem, ItemDefinition } from './types.js';
 import { ADMIN_WEAPON_ITEMS, WEAPON_ITEMS, WILDLIFE_WEAPON_ITEMS } from './weapons.js';
 
@@ -47,7 +52,10 @@ const RAW_ALL_ITEMS: readonly Omit<ItemDefinition, 'netId'>[] = [
   ...WILDLIFE_FOOD_ITEMS,
   ...WILDLIFE_WEAPON_ITEMS,
   ...MINING_RESOURCE_ITEMS,
-  ...ADMIN_VEHICLE_ITEMS
+  ...ADMIN_VEHICLE_ITEMS,
+  ...SMELTED_RESOURCE_ITEMS,
+  ...IRON_TOOL_ITEMS,
+  ...MASONRY_BUILDABLE_ITEMS
 ];
 
 export const ALL_ITEMS: readonly ItemDefinition[] = RAW_ALL_ITEMS.map((item, idx) => ({

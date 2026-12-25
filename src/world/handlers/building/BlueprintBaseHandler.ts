@@ -215,7 +215,11 @@ export function handleLoadBlueprintBuildCore(
 
   for (const w of consumed.walls) {
     const wLen = typeof w.length === 'number' && w.length > 0 ? w.length : CONFIG.WALL_LENGTH;
-    const wMaxHp = wLen <= CONFIG.WALL_1X1_LENGTH + 4 ? CONFIG.WALL_1X1_MAX_HP : CONFIG.WALL_MAX_HP;
+    const is1x1 = wLen <= CONFIG.WALL_1X1_LENGTH + 4;
+    const isStone = w.wallTier === 'stone';
+    const wMaxHp = isStone
+      ? is1x1 ? CONFIG.STONE_WALL_1X1_MAX_HP : CONFIG.STONE_WALL_MAX_HP
+      : is1x1 ? CONFIG.WALL_1X1_MAX_HP : CONFIG.WALL_MAX_HP;
     const halfW = w.orientation === 'h' ? wLen / 2 : CONFIG.WALL_THICKNESS / 2;
     const halfH = w.orientation === 'h' ? CONFIG.WALL_THICKNESS / 2 : wLen / 2;
     const wall: WorldPlacedWall = {
@@ -223,6 +227,7 @@ export function handleLoadBlueprintBuildCore(
       x: cx + w.dx,
       y: cy + w.dy,
       orientation: w.orientation,
+      ...(isStone ? { wallTier: 'stone' as const } : {}),
       length: wLen,
       thickness: CONFIG.WALL_THICKNESS,
       hp: typeof w.hp === 'number' && w.hp > 0 ? Math.min(wMaxHp, Math.round(w.hp)) : wMaxHp,
@@ -264,6 +269,7 @@ export function handleLoadBlueprintBuildCore(
       createdAt: now,
       lastDamagedAt: 0,
       ...(spec.isFuelBurner ? { litUntil: 0 } : {}),
+      ...(s.kind === 'furnace' ? { furnaceOreCount: 0, furnaceIngotCount: 0, furnaceNextBatchAt: 0 } : {}),
       ...(spec.isWindmill ? { millHopperWheat: 0, millOutputRice: 0, millOutputFlour: 0, millMode: 'rice', millNextBatchAt: 0 } : {})
     };
     clearCollidingResourcesInBox(

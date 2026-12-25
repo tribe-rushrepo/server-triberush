@@ -55,12 +55,14 @@ export interface ItemPlaceableConfig {
     | 'watchtower'
     | 'campfire'
     | 'cooking_pot'
+    | 'furnace'
     | 'dock_hut'
     | 'pirate_boat'
     | 'm1_abrams_tank'
     | 'ah1z_viper';
   variant?: 'chest' | 'barrel';
   floorVariant?: 'wooden_tile' | 'stone_tile';
+  wallTier?: 'wood' | 'stone';
   maxDistance: number;
   radius?: number;
   chestSlots?: number;

@@ -565,6 +565,7 @@ export function placeBuildableEntityCore(
       x: placeX,
       y: placeY,
       orientation: wallOri,
+      ...(placeCfg.wallTier === 'stone' ? { wallTier: 'stone' as const } : {}),
       length,
       thickness,
       hp: typeof overrideWallHp === 'number' && overrideWallHp > 0 ? Math.min(wallMaxHp, Math.round(overrideWallHp)) : wallMaxHp,
@@ -679,6 +680,7 @@ export function placeBuildableEntityCore(
       createdAt: now,
       lastDamagedAt: 0,
       ...(spec.isFuelBurner ? { litUntil: 0 } : {}),
+      ...(sKind === 'furnace' ? { furnaceOreCount: 0, furnaceIngotCount: 0, furnaceNextBatchAt: 0 } : {}),
       ...(spec.isWindmill ? { millHopperWheat: 0, millOutputRice: 0, millOutputFlour: 0, millMode: 'rice' as const, millNextBatchAt: 0 } : {}),
       ...(sKind === 'wall_gate' ? { gateOpen: false } : {})
     };

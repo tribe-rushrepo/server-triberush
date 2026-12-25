@@ -239,3 +239,37 @@ export const TOOL_ITEMS: readonly Omit<ItemDefinition, 'netId'>[] = [
     }
   }
 ];
+
+export const IRON_TOOL_ITEMS: readonly Omit<ItemDefinition, 'netId'>[] = [
+  {
+    id: 'iron_hammer',
+    name: 'Iron Hammer',
+    category: 'Tools',
+    maxStack: 1,
+    iconKey: 'iron-hammer',
+    handStyle: 'heavy_swing',
+    trailTheme: 'stone',
+    toolTier: 3,
+    maxDurability: 260,
+    combat: {
+      cooldownMs: 520,
+      durationMs: 360,
+      reach: 108,
+      treeDmg: 0,
+      bushDmg: 0,
+      rockDmg: 0,
+      combatDmg: 15,
+      knockback: 310
+    },
+    recipe: {
+      costs: [
+        { itemId: 'iron_ingot', count: 15 },
+        { itemId: 'stick', count: 12 },
+        { itemId: 'wood', count: 1 },
+        { itemId: 'rope', count: 2 }
+      ],
+      outputCount: 1,
+      station: 'hand'
+    }
+  }
+];

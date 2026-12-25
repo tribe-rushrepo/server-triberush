@@ -11,6 +11,7 @@ export const HUT_BOX_INDOOR_STRUCTURE_KINDS: ReadonlySet<StructureKind> = new Se
   'haybale',
   'campfire',
   'cooking_pot',
+  'furnace',
   'bench_chair'
 ]);
 

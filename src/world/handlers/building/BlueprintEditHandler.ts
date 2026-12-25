@@ -201,11 +201,17 @@ export function handleBlueprintRemoveEntityCore(
       maxHp: wall.maxHp,
       destroyed: true
     });
-    mappedItemId = wall.length <= CONFIG.WALL_1X1_LENGTH + 4 ? 'wooden_wall_1x1' : 'wooden_wall';
+    const is1x1Wall = wall.length <= CONFIG.WALL_1X1_LENGTH + 4;
+    const isStoneWall = wall.wallTier === 'stone';
+    mappedItemId = isStoneWall
+      ? is1x1Wall ? 'stone_wall_1x1' : 'stone_wall'
+      : is1x1Wall ? 'wooden_wall_1x1' : 'wooden_wall';
     storedDamagedHp = { hp: wall.hp, maxHp: wall.maxHp };
     entityX = wall.x;
     entityY = wall.y;
-    label = wall.length <= CONFIG.WALL_1X1_LENGTH + 4 ? 'Wooden Wall (1x1)' : 'Wooden Wall';
+    label = isStoneWall
+      ? is1x1Wall ? 'Stone Wall (1x1)' : 'Stone Wall'
+      : is1x1Wall ? 'Wooden Wall (1x1)' : 'Wooden Wall';
   } else if (targetKind === 'structure') {
     const s = ctx.placedStructures.get(targetId);
     if (!s) return { ok: false, error: 'Structure not found.' };
@@ -243,6 +249,7 @@ export function handleBlueprintRemoveEntityCore(
         : s.kind === 'well_water' ? 'Well Water'
         : s.kind === 'haybale' ? 'Haybale'
         : s.kind === 'watchtower' ? 'Wooden Watchtower'
+        : s.kind === 'furnace' ? 'Stone Furnace'
         : s.kind === 'cooking_pot' ? 'Cooking Pot' : 'Campfire';
   } else if (targetKind === 'chest') {
     const chest = ctx.placedChests.get(targetId);

@@ -28,6 +28,7 @@ export const MULTI_TILE_STRUCTURE_KINDS: ReadonlySet<string> = new Set<Structure
   'watchtower',
   'campfire',
   'cooking_pot',
+  'furnace',
   'dock_hut'
 ]);
 
@@ -167,6 +168,17 @@ export function getStructurePlacementSpec(kind: StructureKind): StructurePlaceme
         worldCap: CONFIG.MAX_WORLD_COOKING_POTS,
         maxHp: CONFIG.COOKING_POT_MAX_HP,
         score: 30,
+        isFuelBurner: true
+      };
+    case 'furnace':
+      return {
+        tilesW: 1,
+        tilesH: 1,
+        rotatable: false,
+        perPlayerCap: CONFIG.MAX_FURNACES_PER_PLAYER,
+        worldCap: CONFIG.MAX_WORLD_FURNACES,
+        maxHp: CONFIG.FURNACE_MAX_HP,
+        score: 35,
         isFuelBurner: true
       };
     case 'campfire':

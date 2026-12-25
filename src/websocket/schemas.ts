@@ -124,9 +124,12 @@ export const BlueprintPlaceBuildSchema = z.object({
     'pole_banner',
     'wooden_wall',
     'wooden_wall_1x1',
+    'stone_wall',
+    'stone_wall_1x1',
     'wall_gate',
     'campfire',
     'cooking_pot',
+    'furnace',
     'wooden_chest',
     'storage_barrel',
     'torch',
@@ -162,7 +165,8 @@ export const InteractBoatSchema = z.object({
 export const FeedStructureSchema = z.object({
   type: z.literal('FEED_STRUCTURE'),
   structureId: z.number().int().positive(),
-  fuelType: z.enum(['wood', 'stick']).optional()
+  fuelType: z.enum(['wood', 'stick', 'coal']).optional(),
+  count: z.number().int().min(1).max(32).optional()
 });
 
 export const CookMeatSchema = z.object({
@@ -180,13 +184,27 @@ export const CookMeatSchema = z.object({
     'potato',
     'flour'
   ]),
-  cookAll: z.boolean().optional()
+  cookAll: z.boolean().optional(),
+  count: z.number().int().min(1).max(32).optional()
 });
 
 export const CollectCookedSchema = z.object({
   type: z.literal('COLLECT_COOKED'),
   structureId: z.number().int().positive(),
   cookedItemId: z.string().min(1).max(40).optional()
+});
+
+export const FurnaceActionSchema = z.object({
+  type: z.literal('FURNACE_ACTION'),
+  structureId: z.number().int().positive(),
+  action: z.enum(['load_ore', 'add_fuel', 'collect']),
+  fuelType: z.enum(['stick', 'wood', 'coal']).optional(),
+  count: z.number().int().min(1).max(32).optional()
+});
+
+export const WallHammerActionSchema = z.object({
+  type: z.literal('WALL_HAMMER_ACTION'),
+  wallId: z.number().int().positive()
 });
 
 export const BlueprintRemoveEntitySchema = z.object({
@@ -369,14 +387,17 @@ export const FarmHarvestSchema = z.object({
 export const WindmillActionSchema = z.object({
   type: z.literal('WINDMILL_ACTION'),
   structureId: z.number().int().positive(),
-  action: z.enum(['load_2', 'load_3', 'load_all', 'collect', 'collect_flour', 'set_mode_rice', 'set_mode_flour'])
+  action: z.enum(['load_2', 'load_3', 'load_all', 'load_qty', 'collect', 'collect_flour', 'set_mode_rice', 'set_mode_flour']),
+  count: z.number().int().min(1).max(32).optional()
 });
 
 export const ComposterConvertSchema = z.object({
   type: z.literal('COMPOSTER_CONVERT'),
   structureId: z.number().int().positive(),
   targetSeed: z.enum(['corn_seed', 'potato_seed']),
-  convertAll: z.boolean().optional()
+  convertAll: z.boolean().optional(),
+  count: z.number().int().min(1).max(32).optional(),
+  action: z.enum(['convert', 'load', 'collect']).optional()
 });
 
 export const ToggleWallGateSchema = z.object({
@@ -466,6 +487,8 @@ export const ClientMessageSchema = z.discriminatedUnion('type', [
   FeedStructureSchema,
   CookMeatSchema,
   CollectCookedSchema,
+  FurnaceActionSchema,
+  WallHammerActionSchema,
   BlueprintRemoveEntitySchema,
   BlueprintRetrieveBoatSchema,
   BlueprintRotateEntitySchema,
