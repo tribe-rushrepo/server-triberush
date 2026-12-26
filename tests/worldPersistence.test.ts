@@ -8,6 +8,7 @@ import {
 } from '../src/services/PlayerSaveService.js';
 import { WorldPersistenceService } from '../src/services/WorldPersistenceService.js';
 import { WorldRoom } from '../src/world/WorldRoom.js';
+import { clearCollidingResourcesAtCircle } from '../src/world/handlers/building/StructurePlacementMeta.js';
 
 const makeProfile = (id: string, username: string): PlayerProfileData => ({
   id,
@@ -31,20 +32,25 @@ function findClearTotemSpot(room: WorldRoom): { x: number; y: number } {
       if (cx - halfClaim < 256 || cx + halfClaim > room.world.size - 256) continue;
       if (cy - halfClaim < 256 || cy + halfClaim > room.world.size - 256) continue;
 
-      // Ensure a 7x7 tile inner area around the totem is free of water, mud, trees, and rocks
+      // Ensure a 7x7 tile inner area around the totem is free of water, mud, tallgrass, portals, and non-resource obstacles
       let blocked = false;
       for (let ox = -192; ox <= 192 && !blocked; ox += 64) {
         for (let oy = -192; oy <= 192; oy += 64) {
           if (
             room.world.overlapsWaterOrMud(cx + ox, cy + oy, 64) ||
-            room.world.overlapsAnySolid(cx + ox, cy + oy, 56)
+            room.world.isPointInTallgrass(cx + ox, cy + oy, 64) ||
+            room.world.overlapsUndergroundPortal(cx + ox, cy + oy, 64) ||
+            room.world.overlapsAnyNonResourceSolid(cx + ox, cy + oy, 56)
           ) {
             blocked = true;
             break;
           }
         }
       }
-      if (!blocked) return { x: cx, y: cy };
+      if (!blocked) {
+        clearCollidingResourcesAtCircle(room.getRoomContext(), cx, cy, 260, Date.now());
+        return { x: cx, y: cy };
+      }
     }
   }
   throw new Error('Could not find clear Totem test spot');

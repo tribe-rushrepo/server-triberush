@@ -28,7 +28,7 @@ export const MARBLE_PALETTE_ORDER: readonly MarblePaletteId[] = [
 
 export type RockSizeTier = 'S' | 'M' | 'L' | 'XL';
 export type TreeKind = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9;
-export type BushKind = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12;
+export type BushKind = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13;
 export type MushroomKind = 0 | 1 | 2 | 3; // 0: red, 1: brown, 2: shiitake, 3: lions_mane
 export type CropKind = 'wheat' | 'corn' | 'potato';
 
@@ -630,6 +630,8 @@ export interface ActiveWorldPlayer {
   lastProcessedInputSeq?: number;
   inputQueue?: QueuedPlayerInput[];
   inputTimeCredit?: number;
+  moveDtWindowStart?: number;
+  moveDtConsumedInWindow?: number;
   usesTimedInputs?: boolean;
   lastActiveTimedMoveAt?: number;
   isSprinting: boolean;

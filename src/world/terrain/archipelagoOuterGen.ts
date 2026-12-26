@@ -266,7 +266,7 @@ export function populateArchipelagoOuterIslands(target: OuterIslandsPopulateTarg
     // 1. Rocks (Snowy 4..6 on Snow; BOTH Oak 0..3 & Coastal Island 4..6 uniformly up to beach edge)
     const targetRocks = isSnow
       ? Math.max(200, Math.min(8500, Math.round(areaM * 0.50)))
-      : Math.max(280, Math.min(14500, Math.round(areaM * 0.85)));
+      : Math.max(320, Math.min(15500, Math.round(areaM * 0.96)));
     let placedRocks = 0;
     for (let attempt = 0; attempt < targetRocks * 6 && placedRocks < targetRocks; attempt++) {
       const { x, y } = sampleIslandPt();
@@ -321,12 +321,12 @@ export function populateArchipelagoOuterIslands(target: OuterIslandsPopulateTarg
       placedRocks++;
     }
 
-    // 2. Trees (Amazon Rainforest density coast-to-core on Oak; dense Snowy Oak on Snow)
+    // 2. Trees (Amazon Rainforest interlocking canopy coast-to-core on Oak; dense Snowy Oak on Snow)
     const targetTrees = isSnow
       ? Math.max(1050, Math.min(18000, Math.round(areaM * 1.10)))
-      : Math.max(680, Math.min(34000, Math.round(areaM * 2.25)));
+      : Math.max(1000, Math.min(44000, Math.round(areaM * 3.10)));
     const treeMaxRad = isSnow ? Math.min(0.86, isl.greenRatio + 0.04) : 0.962;
-    const treeAttempts = targetTrees * 6;
+    const treeAttempts = targetTrees * 4;
     let placedTrees = 0;
     for (let attempt = 0; attempt < treeAttempts && placedTrees < targetTrees; attempt++) {
       const { x, y } = sampleIslandPt();
@@ -355,13 +355,13 @@ export function populateArchipelagoOuterIslands(target: OuterIslandsPopulateTarg
       } else {
         kind = (5 + Math.floor(((spRoll - 0.58) / 0.42) * 5)) as TreeKind;
       }
-      const scale = Number((isSnow ? 0.9 + rng() * 0.32 : 1.04 + rng() * 0.36).toFixed(3));
-      const trunkRadius = Math.round(TREE_TRUNK_BY_KIND[kind] * scale);
+      const scale = Number((isSnow ? 0.9 + rng() * 0.32 : 1.44 + rng() * 0.48).toFixed(3));
+      const trunkRadius = Math.round(TREE_TRUNK_BY_KIND[kind] * (isSnow ? scale : scale * 0.74));
       const canopyRadius = Math.round(TREE_CANOPY_BY_KIND[kind] * scale);
 
       if (target.overlapsWaterOrMud(x, y, trunkRadius + 44)) continue;
       if (target.isPointInTallgrass(x, y, trunkRadius + 44)) continue;
-      if (target.overlapsAnySolid(x, y, canopyRadius * (isSnow ? 0.44 : 0.48))) continue;
+      if (target.overlapsAnySolid(x, y, canopyRadius * (isSnow ? 0.44 : 0.25))) continue;
 
       const rotation = Number((rng() * Math.PI * 2).toFixed(3));
       const maxHp = TREE_HP_BY_KIND[kind];
@@ -392,7 +392,7 @@ export function populateArchipelagoOuterIslands(target: OuterIslandsPopulateTarg
     // 3. Bushes (Snowy Blueberry & Bare on Snow; Unified Berry Bushes 0..4 uniformly up to beach edge)
     const targetBushes = isSnow
       ? Math.max(280, Math.min(10500, Math.round(areaM * 0.62)))
-      : Math.max(340, Math.min(16500, Math.round(areaM * 1.02)));
+      : Math.max(400, Math.min(18000, Math.round(areaM * 1.18)));
     let placedBushes = 0;
     for (let attempt = 0; attempt < targetBushes * 5 && placedBushes < targetBushes; attempt++) {
       const { x, y } = sampleIslandPt();

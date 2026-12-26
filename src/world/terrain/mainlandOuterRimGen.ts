@@ -232,10 +232,10 @@ export function populateMainlandOuterRim(target: MainlandOuterRimTarget): void {
     placedLogs++;
   }
 
-  // 4. Amazon Rainforest Mainland Rim Trees (uniform full scale & density all the way to the beach treeline)
-  const targetTrees = 28500;
+  // 4. Amazon Rainforest Mainland Rim Trees (dense interlocking emergent canopies coast-to-core)
+  const targetTrees = 42000;
   let placedTrees = 0;
-  for (let attempt = 0; attempt < targetTrees * 6 && placedTrees < targetTrees; attempt++) {
+  for (let attempt = 0; attempt < targetTrees * 4 && placedTrees < targetTrees; attempt++) {
     const pt = sampleRimPt(0.962);
     if (!pt) continue;
     if (target.overlapsWaterOrMud(pt.x, pt.y, 42)) continue;
@@ -257,10 +257,10 @@ export function populateMainlandOuterRim(target: MainlandOuterRimTarget): void {
         : spRoll < 0.60
           ? (Math.floor((spRoll / 0.60) * 5) as TreeKind)
           : ((5 + Math.floor(((spRoll - 0.60) / 0.40) * 5)) as TreeKind);
-    const scale = Number((1.04 + rng() * 0.36).toFixed(3));
-    const trunkRadius = Math.round(TRUNK_BY_KIND[kind] * scale);
+    const scale = Number((1.42 + rng() * 0.48).toFixed(3));
+    const trunkRadius = Math.round(TRUNK_BY_KIND[kind] * (scale * 0.74));
     const canopyRadius = Math.round(CANOPY_BY_KIND[kind] * scale);
-    if (target.overlapsAnySolid(pt.x, pt.y, canopyRadius * 0.48)) continue;
+    if (target.overlapsAnySolid(pt.x, pt.y, canopyRadius * 0.26)) continue;
     const rotation = Number((rng() * Math.PI * 2).toFixed(3));
     const maxHp = HP_BY_KIND[kind];
     const logDrops: 3 | 4 = rng() < 0.5 ? 3 : 4;
@@ -286,7 +286,7 @@ export function populateMainlandOuterRim(target: MainlandOuterRimTarget): void {
   }
 
   // 5. Sculpted Oak & Island Stone/Coal Rocks (S, M, L, XL — equal density coast-to-core)
-  const targetRocks = 10500;
+  const targetRocks = 13000;
   let placedRocks = 0;
   for (let attempt = 0; attempt < targetRocks * 6 && placedRocks < targetRocks; attempt++) {
     const pt = sampleRimPt(0.955);
@@ -330,7 +330,7 @@ export function populateMainlandOuterRim(target: MainlandOuterRimTarget): void {
   }
 
   // 6. Fruit & Berry Bushes (Kinds 0..4 — uniform up to beach edge)
-  const targetBushes = 12800;
+  const targetBushes = 17500;
   let placedBushes = 0;
   for (let attempt = 0; attempt < targetBushes * 5 && placedBushes < targetBushes; attempt++) {
     const pt = sampleRimPt(0.955);

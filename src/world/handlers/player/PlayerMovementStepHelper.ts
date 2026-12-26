@@ -9,11 +9,20 @@ import type { WorldRoomContext } from '../roomContext.js';
 
 const MAX_QUEUED_INPUTS = 24;
 const MAX_SINGLE_INPUT_DT = 0.12;
-const ACTIVE_TIME_CREDIT_CAP = 0.16;
+const ACTIVE_TIME_CREDIT_CAP = 0.24;
 const IDLE_TIME_CREDIT_CAP = 0.065;
+const ATOMIC_SLICE_CUSHION = 0.012;
+const ELASTIC_QUEUE_CATCHUP_DT = 0.008;
+const ELASTIC_EXCESS_CAP = 0.06;
+const ELASTIC_EXCESS_DECAY_RATE = 0.04;
 const resolvePosScratch = { x: 0, y: 0 };
-const stepResultScratch: { vitalsChanged: boolean; damageEvent: SurvivalDamageEvent | null } = {
+const stepResultScratch: {
+  vitalsChanged: boolean;
+  exhaustedChanged: boolean;
+  damageEvent: SurvivalDamageEvent | null;
+} = {
   vitalsChanged: false,
+  exhaustedChanged: false,
   damageEvent: null
 };
 
@@ -89,6 +98,7 @@ export function enqueuePlayerInputState(
 export function clearPlayerInputQueue(player: ActiveWorldPlayer): void {
   if (player.inputQueue) player.inputQueue.length = 0;
   player.inputTimeCredit = 0;
+  player.moveDtConsumedInWindow = 0;
   player.iceVx = 0;
   player.iceVy = 0;
 }
@@ -208,7 +218,7 @@ export function stepActivePlayerMovementCore(
   dt: number,
   now: number,
   shelterFn: (px: number, py: number) => ShelterCheck
-): { vitalsChanged: boolean; damageEvent: SurvivalDamageEvent | null } {
+): { vitalsChanged: boolean; exhaustedChanged: boolean; damageEvent: SurvivalDamageEvent | null } {
   if (!p.usesTimedInputs) {
     const surv = ctx.survivalService.stepPlayerSurvival(p, dt, now, shelterFn);
     applySingleMovementSlice(ctx, p, dt, now, surv.effectiveBaseSpeed);
@@ -216,6 +226,7 @@ export function stepActivePlayerMovementCore(
       p.lastProcessedInputSeq = p.pendingInputSeq;
     }
     stepResultScratch.vitalsChanged = surv.vitalsChanged;
+    stepResultScratch.exhaustedChanged = surv.exhaustedChanged;
     stepResultScratch.damageEvent = surv.damageEvent;
     return stepResultScratch;
   }
@@ -225,10 +236,26 @@ export function stepActivePlayerMovementCore(
   const recentlyActive =
     hasQueued || (typeof p.lastActiveTimedMoveAt === 'number' && now - p.lastActiveTimedMoveAt < 250);
   const creditCap = recentlyActive ? ACTIVE_TIME_CREDIT_CAP : IDLE_TIME_CREDIT_CAP;
-  p.inputTimeCredit = Math.min(creditCap, (p.inputTimeCredit ?? 0) + dt);
+
+  let queuedTotalDt = 0;
+  if (queue) {
+    for (let i = 0; i < queue.length; i++) queuedTotalDt += queue[i].dt;
+  }
+
+  // Decay bounded elastic excess debt at <= 4% of real dt (anti-speedhack ceiling <= 1.04x)
+  const baseAvail = (p.inputTimeCredit ?? 0) + dt;
+  let excessDebt = Math.max(0, (p.moveDtConsumedInWindow ?? 0) - dt * ELASTIC_EXCESS_DECAY_RATE);
+  let extraCredit = 0;
+  if (queue && queue.length >= 2 && queuedTotalDt > baseAvail + 0.015 && excessDebt < ELASTIC_EXCESS_CAP) {
+    extraCredit = Math.min(ELASTIC_QUEUE_CATCHUP_DT, queuedTotalDt - baseAvail, ELASTIC_EXCESS_CAP - excessDebt);
+    excessDebt += extraCredit;
+  }
+  p.moveDtConsumedInWindow = excessDebt;
+  p.inputTimeCredit = Math.min(creditCap, baseAvail + extraCredit);
 
   let consumedDt = 0;
   let vitalsChanged = false;
+  let exhaustedChanged = false;
   let damageEvent: SurvivalDamageEvent | null = null;
   let lastSliceMoveX = 0;
   let lastSliceMoveY = 0;
@@ -242,15 +269,22 @@ export function stepActivePlayerMovementCore(
         p.moveY = cmd.moveY;
         p.isSprinting = cmd.isSprinting;
         p.lastProcessedInputSeq = cmd.seq;
+        if (Math.hypot(cmd.moveX, cmd.moveY) < 0.01) {
+          p.lastActiveTimedMoveAt = 0;
+        }
         queue.shift();
         continue;
       }
-      const avail = p.inputTimeCredit ?? 0;
+      const avail: number = p.inputTimeCredit ?? 0;
       if (avail <= 0.0005) break;
 
-      const sliceDt = Math.min(cmd.dt, avail);
-      p.inputTimeCredit = Math.max(0, avail - sliceDt);
-      cmd.dt -= sliceDt;
+      // Atomic whole-slice completion: finish slices within 12ms cushion to prevent partial-slice double-replay
+      const canFinishAtomically: boolean = cmd.dt > avail && cmd.dt - avail <= ATOMIC_SLICE_CUSHION;
+      const sliceDt: number = canFinishAtomically ? cmd.dt : Math.min(cmd.dt, avail);
+      p.inputTimeCredit = canFinishAtomically
+        ? Math.max(-ATOMIC_SLICE_CUSHION, avail - sliceDt)
+        : Math.max(0, avail - sliceDt);
+      cmd.dt = Math.max(0, cmd.dt - sliceDt);
       consumedDt += sliceDt;
 
       p.moveX = cmd.moveX;
@@ -265,6 +299,7 @@ export function stepActivePlayerMovementCore(
 
       const surv = ctx.survivalService.stepPlayerSurvival(p, sliceDt, now, shelterFn);
       if (surv.vitalsChanged) vitalsChanged = true;
+      if (surv.exhaustedChanged) exhaustedChanged = true;
       if (surv.damageEvent && !damageEvent) damageEvent = surv.damageEvent;
       applySingleMovementSlice(ctx, p, sliceDt, now, surv.effectiveBaseSpeed);
 
@@ -278,13 +313,22 @@ export function stepActivePlayerMovementCore(
   const remDt = Math.max(0, dt - consumedDt);
   if (remDt > 0.0005) {
     // Never extrapolate stale movement during network jitter or after STOP
+    const inActiveJitterGrace =
+      typeof p.lastActiveTimedMoveAt === 'number' && now - p.lastActiveTimedMoveAt < 140;
+    const savedIceVx = p.iceVx ?? 0;
+    const savedIceVy = p.iceVy ?? 0;
     p.moveX = 0;
     p.moveY = 0;
     p.isSprinting = false;
     const surv = ctx.survivalService.stepPlayerSurvival(p, remDt, now, shelterFn);
     if (surv.vitalsChanged) vitalsChanged = true;
+    if (surv.exhaustedChanged) exhaustedChanged = true;
     if (surv.damageEvent && !damageEvent) damageEvent = surv.damageEvent;
     applySingleMovementSlice(ctx, p, remDt, now, 0);
+    if (inActiveJitterGrace && (savedIceVx !== 0 || savedIceVy !== 0)) {
+      p.iceVx = savedIceVx;
+      p.iceVy = savedIceVy;
+    }
   }
 
   if (consumedDt > 0) {
@@ -294,6 +338,7 @@ export function stepActivePlayerMovementCore(
   }
 
   stepResultScratch.vitalsChanged = vitalsChanged;
+  stepResultScratch.exhaustedChanged = exhaustedChanged;
   stepResultScratch.damageEvent = damageEvent;
   return stepResultScratch;
 }

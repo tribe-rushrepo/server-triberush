@@ -12,6 +12,7 @@ import {
 import { handleBowActionCore } from '../src/world/handlers/combat/BowAndQuiverHandler.js';
 import { handleGrabStruggleCore } from '../src/world/handlers/combat/WildlifeStatusHandler.js';
 import { snapGridLine, snapTileCenter } from '../src/world/handlers/roomContext.js';
+import { clearCollidingResourcesAtCircle } from '../src/world/handlers/building/StructurePlacementMeta.js';
 
 function createSecurityRoom(seed = 20269001) {
   const room = new WorldRoom(seed, null);
@@ -37,7 +38,7 @@ function createSecurityRoom(seed = 20269001) {
         !ctx.world.overlapsWaterOrMud(cx, cy, 1020) &&
         !ctx.world.isPointInTallgrass(cx, cy, 1020) &&
         !ctx.world.overlapsUndergroundPortal(cx, cy, 1020) &&
-        !ctx.world.overlapsAnySolid(cx, cy, 420)
+        !ctx.world.overlapsAnyNonResourceSolid(cx, cy, 420)
       ) {
         clearX = cx;
         clearY = cy;
@@ -45,6 +46,7 @@ function createSecurityRoom(seed = 20269001) {
       }
     }
   }
+  clearCollidingResourcesAtCircle(ctx, clearX, clearY, 440, Date.now());
   return { room, ctx, clearX, clearY, rosterEvents, playerEvents };
 }
 

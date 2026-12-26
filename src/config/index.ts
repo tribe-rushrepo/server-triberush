@@ -336,7 +336,7 @@ export const CONFIG = {
   BUSH_RESPAWN_MS: 50000,
   BUSH_FRUIT_REGROW_MS: 55000,
   EAT_COOLDOWN_MS: 450,
-  GROUND_DROP_TTL_MS: 300000, // 5-minute despawn TTL for uncollected ground drops
+  GROUND_DROP_TTL_MS: 600000, // 10-minute despawn TTL for uncollected ground drops
   GROUND_DROP_MERGE_RADIUS: 48,
   MAX_GROUND_DROPS: 1200,
   MAX_CHESTS_PER_PLAYER: 20,

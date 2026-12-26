@@ -13,6 +13,7 @@ import {
 } from '../src/world/handlers/combat/BowAndQuiverHandler.js';
 import { decodeBinarySnapshotToJson } from '../src/world/handlers/player/SnapshotHandler.js';
 import { snapGridLine, snapTileCenter } from '../src/world/handlers/roomContext.js';
+import { clearCollidingResourcesAtCircle } from '../src/world/handlers/building/StructurePlacementMeta.js';
 import { BINARY_PACKET_NPC_SNAPSHOT, NPC_SNAPSHOT_HEADER_BYTES, NPC_SNAPSHOT_STRIDE } from '../src/world/npcs/npcTribeTypes.js';
 
 function createCleanRoom(seed = 20262401) {
@@ -37,7 +38,8 @@ function createCleanRoom(seed = 20262401) {
       if (
         !ctx.world.overlapsWaterOrMud(cx, cy, 420) &&
         !ctx.world.isPointInTallgrass(cx, cy, 420) &&
-        !ctx.world.overlapsAnySolid(cx, cy, 420)
+        !ctx.world.overlapsUndergroundPortal(cx, cy, 420) &&
+        !ctx.world.overlapsAnyNonResourceSolid(cx, cy, 420)
       ) {
         clearX = cx;
         clearY = cy;
@@ -45,6 +47,7 @@ function createCleanRoom(seed = 20262401) {
       }
     }
   }
+  clearCollidingResourcesAtCircle(ctx, clearX, clearY, 440, Date.now());
   return { room, ctx, clearX, clearY, rosterEvents, playerEvents };
 }
 

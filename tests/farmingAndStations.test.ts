@@ -9,6 +9,7 @@ import {
 } from '../src/world/handlers/admin/AdminLimitlessInfinityHelper.js';
 import { farmlandKey, WILD_GRASS_BUSH_KIND } from '../src/world/FarmingService.js';
 import { snapTileCenter } from '../src/world/handlers/roomContext.js';
+import { clearCollidingResourcesAtCircle } from '../src/world/handlers/building/StructurePlacementMeta.js';
 
 function createFarmingHarness() {
   const room = new WorldRoom(20261213, null);
@@ -39,7 +40,9 @@ function createFarmingHarness() {
       const cy = snapTileCenter(CONFIG.SPAWN_CENTER + dy);
       if (
         !ctx.world.overlapsWaterOrMud(cx, cy, 420) &&
-        !ctx.world.overlapsAnySolid(cx, cy, 420)
+        !ctx.world.isPointInTallgrass(cx, cy, 420) &&
+        !ctx.world.overlapsUndergroundPortal(cx, cy, 420) &&
+        !ctx.world.overlapsAnyNonResourceSolid(cx, cy, 420)
       ) {
         clearX = cx;
         clearY = cy;
@@ -47,6 +50,7 @@ function createFarmingHarness() {
       }
     }
   }
+  clearCollidingResourcesAtCircle(ctx, clearX, clearY, 440, Date.now());
 
   return { room, ctx, playerEvents, rosterEvents, join, clearX, clearY };
 }

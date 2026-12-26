@@ -354,4 +354,54 @@ describe('Phase 11: Guaranteed Position Sync, Tree-vs-Rock Swing Priority & Rede
       `Speedhack cap violated: moved ${(p.x - beforeFloodX).toFixed(1)}px > ${maxSingleTickDist.toFixed(1)}px`
     );
   });
+
+  it('should atomically finish near-boundary timed slices, drain jitter bursts within anti-speedhack <= 1.04x cap, and emit immediate VITALS_SYNC on stamina exhaustion', () => {
+    const room = new WorldRoom(20261122);
+    const vitalsEvents: Array<Record<string, unknown>> = [];
+    room.setCallbacks({
+      onBinarySnapshot: () => {},
+      onRosterEvent: () => {},
+      onPlayerEvent: (_pid, payload) => {
+        if (payload.type === 'VITALS_SYNC') vitalsEvents.push(payload);
+      }
+    });
+
+    const p = room.joinPlayer(makeProfile('sprint-net', 'Sprinter')).player!;
+    p.x = 260000;
+    p.y = 260000;
+
+    // 1. Atomic whole-slice completion: a 52ms slice on a 50ms tick finishes completely & advances ackSeq
+    room.handleInputState('sprint-net', 1, 0, 0, true, 10, 0.052);
+    room.stepSimulation(0.05);
+    assert.strictEqual(p.lastProcessedInputSeq, 10, '52ms slice within 12ms atomic cushion must commit ackSeq 10');
+    assert.strictEqual(p.inputQueue?.length ?? 0, 0, 'Zero partial-slice remainder left in queue');
+
+    // 2. Sustained speedhack flood (100ms per 50ms tick for 40 ticks = 2.0s real time) stays bounded <= 1.06x
+    const startFloodX = p.x;
+    p.stamina = 100;
+    p.isExhausted = false;
+    let seq = 11;
+    for (let tick = 0; tick < 40; tick++) {
+      room.handleInputState('sprint-net', 1, 0, 0, false, seq++, 0.10);
+      room.stepSimulation(0.05);
+    }
+    const maxAllowedWalk = 215 * (40 * 0.05 * 1.04 + 0.09);
+    assert.ok(
+      p.x - startFloodX <= maxAllowedWalk,
+      `Sustained speedhack must stay bounded <= ${maxAllowedWalk.toFixed(1)}px, moved ${(p.x - startFloodX).toFixed(1)}px`
+    );
+
+    // 3. Immediate VITALS_SYNC with isExhausted=true on exact stamina depletion tick (no 400ms wait)
+    const p2 = room.joinPlayer(makeProfile('sprint-exhaust', 'ExhaustSprinter')).player!;
+    p2.x = 260000;
+    p2.y = 260000;
+    p2.stamina = 0.4;
+    p2.isExhausted = false;
+    vitalsEvents.length = 0;
+    room.handleInputState('sprint-exhaust', 1, 0, 0, true, 1, 0.05);
+    room.stepSimulation(0.05);
+    assert.strictEqual(p2.isExhausted, true, 'Player should exhaust stamina on this tick');
+    const exhaustSync = vitalsEvents.find((e) => e.isExhausted === true);
+    assert.ok(exhaustSync, 'Exhaustion transition must emit immediate VITALS_SYNC with isExhausted=true');
+  });
 });

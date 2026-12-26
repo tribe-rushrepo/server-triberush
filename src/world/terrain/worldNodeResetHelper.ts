@@ -1,6 +1,7 @@
 import type { WorldBushNode, WorldMushroomNode, WorldRockNode, WorldTreeNode } from '../../models/types.js';
 import type { CompactColliderIndex } from './CompactColliderIndex.js';
 import type { CompactNodeSpatialIndex } from './CompactNodeSpatialIndex.js';
+import type { CompactRainforestBushStore } from './CompactRainforestBushStore.js';
 import type { CompactWildGrassStore } from './CompactWildGrassStore.js';
 import type { BoxCollider, SolidCollider } from './terrainContours.js';
 
@@ -26,6 +27,7 @@ export interface SameSeedWorldResetTarget {
   readonly rockIndex: CompactNodeSpatialIndex<WorldRockNode>;
   readonly bushIndex: CompactNodeSpatialIndex<WorldBushNode>;
   readonly wildGrass: CompactWildGrassStore;
+  readonly rainforestBushes: CompactRainforestBushStore;
   addSolidCollider(col: SolidCollider): void;
   removeSolidCollider(kind: 'tree' | 'rock' | 'chest' | 'log' | 'totem' | 'structure', id: number, x: number, y: number, radius: number): void;
 }
@@ -80,7 +82,7 @@ export function resetSeededWorldSameSeedInPlace(target: SameSeedWorldResetTarget
   target.originalRockPosById.clear();
 
   for (const [id, orig] of target.originalBushPosById.entries()) {
-    const b = target.bushesById.get(id) ?? target.wildGrass.getById(id);
+    const b = target.bushesById.get(id) ?? target.wildGrass.getById(id) ?? target.rainforestBushes.getById(id);
     if (!b) continue;
     b.x = orig.x;
     b.y = orig.y;
@@ -89,6 +91,7 @@ export function resetSeededWorldSameSeedInPlace(target: SameSeedWorldResetTarget
     b.hasFruit = b.spawnsFruit;
     b.fruitRegrowAt = null;
     if (b.kind === 12) target.wildGrass.relocate(b);
+    else if (b.kind === 13) target.rainforestBushes.relocate(b);
     else target.bushIndex.relocate(b);
   }
   target.originalBushPosById.clear();
@@ -121,6 +124,7 @@ export function resetSeededWorldSameSeedInPlace(target: SameSeedWorldResetTarget
     b.fruitRegrowAt = null;
   }
   target.wildGrass.resetAll();
+  target.rainforestBushes.resetAll();
   for (const id of target.alteredMushroomIds) {
     const m = target.mushroomsById.get(id);
     if (m) m.pickedAt = null;

@@ -5,6 +5,7 @@ import type { PlayerProfileData } from '../src/models/types.js';
 import { hydrateWorldRoomFromRow, serializeWorldRoom } from '../src/services/WorldPersistenceService.js';
 import { WorldRoom } from '../src/world/WorldRoom.js';
 import { findTerritoryObstructionCore, packAndVanishTribeBaseCore } from '../src/world/handlers/building/TotemLifecycleHandler.js';
+import { clearCollidingResourcesAtCircle } from '../src/world/handlers/building/StructurePlacementMeta.js';
 import { snapGridLine, snapTileCenter } from '../src/world/handlers/roomContext.js';
 
 const makeAcct = (id: string, username: string): PlayerProfileData => ({
@@ -28,8 +29,10 @@ function findClearMeadow(room: WorldRoom, requireWideOpen = true): { x: number; 
         !findTerritoryObstructionCore(ctx, cx, cy, CONFIG.TOTEM_SIZE_TILES) &&
         !ctx.world.overlapsWaterOrMud(cx, cy, clearR) &&
         !ctx.world.isPointInTallgrass(cx, cy, clearR) &&
-        !ctx.world.overlapsAnySolid(cx, cy, clearR)
+        !ctx.world.overlapsUndergroundPortal(cx, cy, clearR) &&
+        !ctx.world.overlapsAnyNonResourceSolid(cx, cy, clearR)
       ) {
+        clearCollidingResourcesAtCircle(ctx, cx, cy, clearR, Date.now());
         return { x: cx, y: cy };
       }
     }
@@ -100,6 +103,7 @@ describe('Stored Structure & Blueprint HP Anti-Heal Persistence', () => {
     const serialized = serializeWorldRoom(room, 'asia');
     const restoredRoom = new WorldRoom(20267101);
     hydrateWorldRoomFromRow(restoredRoom, serialized);
+    clearCollidingResourcesAtCircle(restoredRoom.getRoomContext(), clear.x, clear.y, 360, Date.now());
     const restoredChief = restoredRoom.joinPlayer(makeAcct('hp-chief', 'HpChief')).player!;
     restoredChief.spawnProtectedUntil = 0;
     restoredChief.x = wallX;

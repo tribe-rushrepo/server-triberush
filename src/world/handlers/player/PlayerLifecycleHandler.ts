@@ -620,7 +620,7 @@ export function stepPlayersAndWorldCore(
     if (p.aboardBoatId || p.aboardTankId || p.aboardViperId) {
       const surv = ctx.survivalService.stepPlayerSurvival(p, dt, now, shelterFn);
       if (surv.damageEvent) ctx.combatService.applyEnvironmentalDamage(surv.damageEvent.player, surv.damageEvent.damage, surv.damageEvent.cause, envCb);
-      else if (surv.vitalsChanged && serverTick % 8 === 0) ctx.syncPlayerVitals(p);
+      else if (surv.exhaustedChanged || (surv.vitalsChanged && serverTick % 8 === 0)) ctx.syncPlayerVitals(p);
       stepPlayerVenomAndGrabCore(ctx, p, now);
       clearPlayerInputQueue(p);
       if (p.pendingInputSeq !== undefined) p.lastProcessedInputSeq = p.pendingInputSeq;
@@ -630,7 +630,7 @@ export function stepPlayersAndWorldCore(
       const surv = ctx.survivalService.stepPlayerSurvival(p, dt, now, shelterFn);
       if (surv.damageEvent) {
         ctx.combatService.applyEnvironmentalDamage(surv.damageEvent.player, surv.damageEvent.damage, surv.damageEvent.cause, envCb);
-      } else if (surv.vitalsChanged && serverTick % 8 === 0) { ctx.syncPlayerVitals(p); }
+      } else if (surv.exhaustedChanged || (surv.vitalsChanged && serverTick % 8 === 0)) { ctx.syncPlayerVitals(p); }
       stepPlayerVenomAndGrabCore(ctx, p, now);
       clearPlayerInputQueue(p);
       if (p.pendingInputSeq !== undefined) p.lastProcessedInputSeq = p.pendingInputSeq;
@@ -641,7 +641,7 @@ export function stepPlayersAndWorldCore(
     const stepRes = stepActivePlayerMovementCore(ctx, p, dt, now, isSurface ? shelterFn : () => ({ nearCampfire: false, insideHut: false }));
     if (stepRes.damageEvent) {
       ctx.combatService.applyEnvironmentalDamage(stepRes.damageEvent.player, stepRes.damageEvent.damage, stepRes.damageEvent.cause, envCb);
-    } else if (stepRes.vitalsChanged && serverTick % 8 === 0) { ctx.syncPlayerVitals(p); }
+    } else if (stepRes.exhaustedChanged || (stepRes.vitalsChanged && serverTick % 8 === 0)) { ctx.syncPlayerVitals(p); }
 
     // Spiny Sea Urchin beach contact hazard (surface only, blocked cleanly by Infinity!)
     if (isSurface && !isPlayerProtectedByInfinity(p) && now >= p.spawnProtectedUntil && now - (p.lastUrchinPrickAt || 0) >= CONFIG.URCHIN_PRICK_COOLDOWN_MS) {

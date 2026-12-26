@@ -22,8 +22,9 @@ export class SurvivalService {
   private readonly stepResultScratch: {
     effectiveBaseSpeed: number;
     vitalsChanged: boolean;
+    exhaustedChanged: boolean;
     damageEvent: SurvivalDamageEvent | null;
-  } = { effectiveBaseSpeed: 0, vitalsChanged: false, damageEvent: null };
+  } = { effectiveBaseSpeed: 0, vitalsChanged: false, exhaustedChanged: false, damageEvent: null };
 
   public stepPlayerSurvival(
     p: ActiveWorldPlayer,
@@ -33,12 +34,14 @@ export class SurvivalService {
   ): {
     effectiveBaseSpeed: number;
     vitalsChanged: boolean;
+    exhaustedChanged: boolean;
     damageEvent: SurvivalDamageEvent | null;
   } {
     const out = this.stepResultScratch;
     if (p.isDead) {
       out.effectiveBaseSpeed = 0;
       out.vitalsChanged = false;
+      out.exhaustedChanged = false;
       out.damageEvent = null;
       return out;
     }
@@ -46,6 +49,7 @@ export class SurvivalService {
     const prevHp = Math.round(p.hp);
     const prevStm = Math.round(p.stamina);
     const prevHgr = Math.round(p.hunger);
+    const prevExhausted = Boolean(p.isExhausted);
     const hasSpawnGrace = now < p.spawnProtectedUntil;
 
     const bowMove = computeBowMovementMultiplier(p, now);
@@ -110,13 +114,16 @@ export class SurvivalService {
       (activelySprinting ? CONFIG.PLAYER_SPRINT_SPEED : CONFIG.PLAYER_WALK_SPEED) *
       bowMove.speedMult;
 
+    const exhaustedChanged = Boolean(p.isExhausted) !== prevExhausted;
     const vitalsChanged =
+      exhaustedChanged ||
       Math.round(p.hp) !== prevHp ||
       Math.round(p.stamina) !== prevStm ||
       Math.round(p.hunger) !== prevHgr;
 
     out.effectiveBaseSpeed = effectiveBaseSpeed;
     out.vitalsChanged = vitalsChanged;
+    out.exhaustedChanged = exhaustedChanged;
     out.damageEvent = damageEvent;
     return out;
   }

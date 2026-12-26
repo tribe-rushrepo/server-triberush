@@ -7,6 +7,7 @@ import type {
 import { populateOakBiome } from './terrain/biomeGenerator.js';
 import { CompactColliderIndex } from './terrain/CompactColliderIndex.js';
 import { CompactNodeSpatialIndex } from './terrain/CompactNodeSpatialIndex.js';
+import { CompactRainforestBushStore } from './terrain/CompactRainforestBushStore.js';
 import { CompactWildGrassStore } from './terrain/CompactWildGrassStore.js';
 import { populateWorldMushrooms } from './terrain/mushroomWorldGen.js';
 import { TallgrassSpatialIndex } from './terrain/tallgrassFieldGen.js';
@@ -85,6 +86,7 @@ export class SeededWorld {
   private indexedPondsCount = 0;
   private indexedMudsCount = 0;
   public readonly wildGrass: CompactWildGrassStore;
+  public readonly rainforestBushes: CompactRainforestBushStore;
   private readonly nearbyBushesScratch: WorldBushNode[] = [];
   private readonly resolveScratch: { x: number; y: number } = { x: 0, y: 0 };
   public readonly alteredTreeIds: Set<number> = new Set();
@@ -113,6 +115,7 @@ export class SeededWorld {
     this.tallgrassIndex = new TallgrassSpatialIndex(size);
     this.waterHazardIndex = new WaterHazardSpatialIndex(size);
     this.wildGrass = new CompactWildGrassStore(size, COLLISION_CELL_SIZE);
+    this.rainforestBushes = new CompactRainforestBushStore(size, COLLISION_CELL_SIZE);
     if (!deferGeneration) this.generateOakBiome();
   }
 
@@ -128,7 +131,7 @@ export class SeededWorld {
       relocatedTreeIds: this.relocatedTreeIds, relocatedRockIds: this.relocatedRockIds, relocatedBushIds: this.relocatedBushIds,
       originalTreePosById: this.originalTreePosById, originalRockPosById: this.originalRockPosById, originalBushPosById: this.originalBushPosById,
       colliderIndex: this.colliderIndex, boxColliderBuckets: this.boxColliderBuckets, walkablePierZones: this.walkablePierZones,
-      treeIndex: this.treeIndex, rockIndex: this.rockIndex, bushIndex: this.bushIndex, wildGrass: this.wildGrass,
+      treeIndex: this.treeIndex, rockIndex: this.rockIndex, bushIndex: this.bushIndex, wildGrass: this.wildGrass, rainforestBushes: this.rainforestBushes,
       addSolidCollider: (col) => this.addSolidCollider(col),
       removeSolidCollider: (k, id, x, y, r) => this.removeSolidCollider(k, id, x, y, r)
     });
@@ -136,14 +139,12 @@ export class SeededWorld {
 
   public regenerateWithSeed(newSeed: number): void {
     this.seed = newSeed;
-    this.lakes.length = 0; this.ponds.length = 0; this.mudPatches.length = 0;
-    this.fallenLogs.length = 0; this.fernPatches.length = 0; this.tallgrassFields.length = 0; this.trees.length = 0;
-    this.rocks.length = 0; this.bushes.length = 0; this.flowers.length = 0; this.mushrooms.length = 0;
-    this.treesById.clear(); this.rocksById.clear(); this.bushesById.clear(); this.mushroomsById.clear();
-    this.lakesById.clear(); this.pondsById.clear();
-    this.colliderIndex.clear(); this.boxColliderBuckets.clear(); this.walkablePierZones.clear();
-    this.speedZoneBuckets.clear(); this.treeIndex.clear(); this.rockIndex.clear();
-    this.bushIndex.clear(); this.mushroomIndex.clear(); this.tallgrassIndex.clear(); this.waterHazardIndex.clear(); this.wildGrass.clear();
+    this.lakes.length = 0; this.ponds.length = 0; this.mudPatches.length = 0; this.fallenLogs.length = 0; this.fernPatches.length = 0; this.tallgrassFields.length = 0;
+    this.trees.length = 0; this.rocks.length = 0; this.bushes.length = 0; this.flowers.length = 0; this.mushrooms.length = 0;
+    this.treesById.clear(); this.rocksById.clear(); this.bushesById.clear(); this.mushroomsById.clear(); this.lakesById.clear(); this.pondsById.clear();
+    this.colliderIndex.clear(); this.boxColliderBuckets.clear(); this.walkablePierZones.clear(); this.speedZoneBuckets.clear();
+    this.treeIndex.clear(); this.rockIndex.clear(); this.bushIndex.clear(); this.mushroomIndex.clear(); this.tallgrassIndex.clear();
+    this.waterHazardIndex.clear(); this.wildGrass.clear(); this.rainforestBushes.clear();
     this.indexedLakesCount = 0; this.indexedPondsCount = 0; this.indexedMudsCount = 0;
     this.alteredTreeIds.clear(); this.alteredRockIds.clear(); this.alteredBushIds.clear(); this.alteredMushroomIds.clear();
     this.relocatedTreeIds.clear(); this.relocatedRockIds.clear(); this.relocatedBushIds.clear();
@@ -194,6 +195,12 @@ export class SeededWorld {
       removeSolidCollider: (k, id, x, y, r) => this.removeSolidCollider(k, id, x, y, r), rebuildNodeSpatialIndexes: () => this.rebuildNodeSpatialIndexes()
     }, true);
     if (riverPruned || portalPruned) this.rebuildNodeSpatialIndexes();
+    this.rainforestBushes.populate({
+      seed: this.seed, size: this.size, trees: this.trees, rocks: this.rocks, fallenLogs: this.fallenLogs,
+      isPointInTallgrass: (x, y, pad) => this.tallgrassIndex.isPointInTallgrass(x, y, pad),
+      overlapsWaterOrMud: (x, y, pad) => this.overlapsWaterOrMud(x, y, pad),
+      overlapsAnySolid: (x, y, gap) => this.overlapsAnySolid(x, y, gap)
+    });
     this.isGeneratingBiome = false;
     this.isGenerated = true;
   }
@@ -283,13 +290,18 @@ export class SeededWorld {
     if (!this.originalBushPosById.has(bush.id)) this.originalBushPosById.set(bush.id, { x: bush.x, y: bush.y });
     bush.x = nextPos.x; bush.y = nextPos.y;
     if (bush.kind === 12) this.wildGrass.relocate(bush);
+    else if (bush.kind === 13) this.rainforestBushes.relocate(bush);
     else this.bushIndex.relocate(bush);
     this.relocatedBushIds.add(bush.id);
     return true;
   }
 
-  public getBushById(id: number): WorldBushNode | undefined { return this.bushesById.get(id) ?? this.wildGrass.getById(id); }
-  public collectWildGrassInRect(cx: number, cy: number, halfPx: number): WorldBushNode[] { return this.wildGrass.collectInRect(cx, cy, halfPx, this.alteredBushIds, this.relocatedBushIds); }
+  public getBushById(id: number): WorldBushNode | undefined { return this.bushesById.get(id) ?? this.wildGrass.getById(id) ?? this.rainforestBushes.getById(id); }
+  public collectWildGrassInRect(cx: number, cy: number, halfPx: number): WorldBushNode[] {
+    const wg = this.wildGrass.collectInRect(cx, cy, halfPx, this.alteredBushIds, this.relocatedBushIds);
+    const rf = this.rainforestBushes.collectInRect(cx, cy, halfPx, this.alteredBushIds, this.relocatedBushIds);
+    return rf.length > 0 ? wg.concat(rf) : wg;
+  }
   public queryNearbyTrees(x: number, y: number): ReadonlyArray<WorldTreeNode> { return this.treeIndex.query3x3(x, y); }
   public queryNearbyRocks(x: number, y: number): ReadonlyArray<WorldRockNode> { return this.rockIndex.query3x3(x, y); }
 
@@ -299,6 +311,7 @@ export class SeededWorld {
     out.length = 0;
     for (let i = 0; i < regular.length; i++) out.push(regular[i]);
     this.wildGrass.query3x3Into(x, y, out, this.alteredBushIds, this.relocatedBushIds);
+    this.rainforestBushes.query3x3Into(x, y, out, this.alteredBushIds, this.relocatedBushIds);
     return out;
   }
 
@@ -554,26 +567,15 @@ export class SeededWorld {
 
   public resetAllNodes(): void {
     for (const t of this.trees) {
-      if (t.destroyedAt !== null) {
-        t.destroyedAt = null;
-        this.addSolidCollider({ kind: 'tree', id: t.id, x: t.x, y: t.y, radius: t.trunkRadius });
-      }
+      if (t.destroyedAt !== null) { t.destroyedAt = null; this.addSolidCollider({ kind: 'tree', id: t.id, x: t.x, y: t.y, radius: t.trunkRadius }); }
       t.hp = t.maxHp;
     }
     for (const r of this.rocks) {
-      if (r.destroyedAt !== null) {
-        r.destroyedAt = null;
-        this.addSolidCollider({ kind: 'rock', id: r.id, x: r.x, y: r.y, radius: r.radius });
-      }
+      if (r.destroyedAt !== null) { r.destroyedAt = null; this.addSolidCollider({ kind: 'rock', id: r.id, x: r.x, y: r.y, radius: r.radius }); }
       r.hp = r.maxHp;
     }
-    for (const b of this.bushes) {
-      b.destroyedAt = null;
-      b.hp = b.maxHp;
-      b.hasFruit = b.spawnsFruit;
-      b.fruitRegrowAt = null;
-    }
-    this.wildGrass.resetAll();
+    for (const b of this.bushes) { b.destroyedAt = null; b.hp = b.maxHp; b.hasFruit = b.spawnsFruit; b.fruitRegrowAt = null; }
+    this.wildGrass.resetAll(); this.rainforestBushes.resetAll();
     for (let i = 0; i < this.mushrooms.length; i++) this.mushrooms[i].pickedAt = null;
     this.alteredTreeIds.clear(); this.alteredRockIds.clear(); this.alteredBushIds.clear(); this.alteredMushroomIds.clear();
   }

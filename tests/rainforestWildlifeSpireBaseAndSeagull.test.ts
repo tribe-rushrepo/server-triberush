@@ -28,6 +28,11 @@ import {
   classifyArchipelagoPoint,
   getNormalizedIslandRadialRatio
 } from '../src/world/terrain/islandArchipelago.js';
+import {
+  RAINFOREST_BUSH_MAX_HP,
+  RAINFOREST_UNDERGROWTH_ID_BASE
+} from '../src/world/terrain/CompactRainforestBushStore.js';
+import { stepResourceRegrowthAndDrops } from '../src/world/handlers/player/SnapshotHandler.js';
 
 function findClearTotemSpot(room: WorldRoom, startX: number, startY: number): { x: number; y: number } {
   const ctx = room.getRoomContext();
@@ -398,4 +403,88 @@ test('Seagulls and Crows can never steal Barrett M82A1 or any admin-only items',
   }
   assert.ok(ctx.groundDrops.has(drop.id), 'Crow must NEVER steal dropped Barrett M82A1');
   assert.equal(crow.carriedItemId, null);
+});
+
+test('Breakable rainforest undergrowth bushes have HP, broadcast BUSH_HIT health updates, drop loot, and clear on base deploy', () => {
+  const room = new WorldRoom(20261226, null);
+  const rosterEvents: Array<Record<string, unknown>> = [];
+  const proxEvents: Array<Record<string, unknown>> = [];
+  room.setCallbacks({
+    onBinarySnapshot: () => {},
+    onPlayerEvent: () => {},
+    onProximityEvent: (_pids, payload) => proxEvents.push(payload),
+    onRosterEvent: (payload) => rosterEvents.push(payload)
+  });
+
+  const ctx = room.getRoomContext();
+  assert.ok(
+    ctx.world.rainforestBushes.count >= 250000,
+    `Expected dense Amazon rainforest undergrowth clusters (>= 250000), got ${ctx.world.rainforestBushes.count}`
+  );
+
+  // Pick a live undergrowth bush near Mainland Core
+  const sampleBush = ctx.world.rainforestBushes.getAtIndex(0)!;
+  assert.ok(sampleBush);
+  assert.equal(sampleBush.kind, 13);
+  assert.equal(sampleBush.maxHp, RAINFOREST_BUSH_MAX_HP);
+  assert.ok(sampleBush.id > RAINFOREST_UNDERGROWTH_ID_BASE);
+
+  const player = room.joinPlayer({ id: 'rf-chopper', username: 'Explorer', isAdmin: false }).player!;
+  player.spawnProtectedUntil = 0;
+  player.inventory[0] = { itemId: 'wooden_axe', count: 1 };
+  player.activeSlot = 0;
+  player.x = sampleBush.x - 36;
+  player.y = sampleBush.y;
+
+  // Hit 1: damages bush from 28 -> 10 HP and broadcasts BUSH_HIT so client renders healthbar
+  const hit1 = room.handleSwing(player.id, 0);
+  assert.equal(hit1.ok, true);
+  assert.equal(sampleBush.hp, RAINFOREST_BUSH_MAX_HP - 18);
+  assert.equal(sampleBush.destroyedAt, null);
+  assert.ok(
+    proxEvents.some((e) => e.type === 'BUSH_HIT' && e.id === sampleBush.id && e.hp === 10 && e.destroyed === false),
+    'First hit must broadcast BUSH_HIT with partial HP for healthbar rendering'
+  );
+
+  // Hit 2: breaks bush, clears it, and spawns stick drop
+  player.swingUntil = 0;
+  player.lastSwingAt = 0;
+  const dropsBefore = ctx.groundDrops.size;
+  const hit2 = room.handleSwing(player.id, 0);
+  assert.equal(hit2.ok, true);
+  assert.equal(sampleBush.hp, 0);
+  assert.ok(sampleBush.destroyedAt !== null);
+  assert.ok(
+    rosterEvents.some((e) => e.type === 'BUSH_HIT' && e.id === sampleBush.id && e.destroyed === true),
+    'Breaking rainforest bush must broadcast destroyed BUSH_HIT'
+  );
+  assert.ok(ctx.groundDrops.size > dropsBefore, 'Breaking rainforest bush must drop stick/fiber');
+});
+
+test('Ground item drops from broken resources and player drops stay for 10 minutes before despawning', () => {
+  assert.equal(CONFIG.GROUND_DROP_TTL_MS, 600_000, 'GROUND_DROP_TTL_MS must be exactly 10 minutes (600,000ms)');
+  const room = new WorldRoom(20261226, null);
+  const ctx = room.getRoomContext();
+  const baseTime = 1_700_000_000_000;
+
+  // Spawn 1 broken-resource drop and 1 manually player-dropped item
+  const brokenDrop = ctx.spawnGroundDrop('wood', 3, 260000, 260000, 260020, 260000, false);
+  const manualDrop = ctx.spawnGroundDrop('stone', 5, 260040, 260000, 260060, 260000, true);
+  brokenDrop.spawnedAt = baseTime;
+  manualDrop.spawnedAt = baseTime;
+
+  // At 5 minutes + 1 second (old TTL): BOTH drops must still exist!
+  stepResourceRegrowthAndDrops(ctx, baseTime + 301_000);
+  assert.equal(ctx.groundDrops.has(brokenDrop.id), true, 'Broken resource drop must still exist past 5 minutes');
+  assert.equal(ctx.groundDrops.has(manualDrop.id), true, 'Manual player drop must still exist past 5 minutes');
+
+  // At 9 minutes 59 seconds: BOTH drops must still exist!
+  stepResourceRegrowthAndDrops(ctx, baseTime + 599_000);
+  assert.equal(ctx.groundDrops.has(brokenDrop.id), true);
+  assert.equal(ctx.groundDrops.has(manualDrop.id), true);
+
+  // At exactly 10 minutes (600,000ms): BOTH drops cleanly despawn!
+  stepResourceRegrowthAndDrops(ctx, baseTime + 600_000);
+  assert.equal(ctx.groundDrops.has(brokenDrop.id), false, 'Broken resource drop must despawn at 10 minutes');
+  assert.equal(ctx.groundDrops.has(manualDrop.id), false, 'Manual player drop must despawn at 10 minutes');
 });

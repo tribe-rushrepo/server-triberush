@@ -231,11 +231,13 @@ export function handleSwingCore(
     }
   }
 
-  // 3. Check closest valid Bush inside forward cone
+  // 3. Check closest valid Bush inside forward cone (prioritize primary bushes over undergrowth)
   if (stats.bushDmg > 0) {
     const nearbyBushes = ctx.world.queryNearbyBushes(player.x, player.y);
-    let bestBush = null as (typeof nearbyBushes)[number] | null;
-    let bestBushDist = Infinity;
+    let bestPrimaryBush: (typeof nearbyBushes)[number] | null = null;
+    let bestUndergrowthBush: (typeof nearbyBushes)[number] | null = null;
+    let bestPrimaryDist = Infinity;
+    let bestUndergrowthDist = Infinity;
     for (let i = 0; i < nearbyBushes.length; i++) {
       const bush = nearbyBushes[i];
       if (bush.destroyedAt !== null) continue;
@@ -243,16 +245,15 @@ export function handleSwingCore(
       const dy = bush.y - player.y;
       const dist = Math.hypot(dx, dy);
       if (dist > stats.reach + bush.radius + resourceReachPad) continue;
-
       const dot = dist > 0.001 ? (dx / dist) * dirX + (dy / dist) * dirY : 1;
-      const isPointBlank = dist <= CONFIG.PLAYER_RADIUS + bush.radius + 18;
-      if (!isPointBlank && dot < 0.15) continue;
-
-      if (dist < bestBushDist) {
-        bestBushDist = dist;
-        bestBush = bush;
+      if (dist > CONFIG.PLAYER_RADIUS + bush.radius + 18 && dot < 0.15) continue;
+      if (bush.kind === 13) {
+        if (dist < bestUndergrowthDist) { bestUndergrowthDist = dist; bestUndergrowthBush = bush; }
+      } else if (dist < bestPrimaryDist) {
+        bestPrimaryDist = dist; bestPrimaryBush = bush;
       }
     }
+    const bestBush = bestPrimaryBush ?? bestUndergrowthBush;
 
     if (bestBush) {
       hitHarvestable = true;
@@ -267,6 +268,12 @@ export function handleSwingCore(
           if (Math.random() < CONFIG.WILD_GRASS_SEED_DROP_CHANCE) {
             const seedQty = Math.random() < 0.5 ? 1 : 2;
             ctx.spawnGroundDrop('wheat_seeds', seedQty, bestBush.x, bestBush.y);
+          }
+        } else if (bestBush.kind === 13) {
+          // Breakable Rainforest Undergrowth Bush Cluster: drops Stick + optional Fiber
+          ctx.spawnGroundDrop('stick', 1, bestBush.x, bestBush.y);
+          if (Math.random() < 0.55) {
+            ctx.spawnGroundDrop('fiber', 1, bestBush.x, bestBush.y);
           }
         } else {
           for (let d = 0; d < bestBush.stickDrops; d++) {

@@ -239,13 +239,13 @@ export function populateOakBiome(target: BiomeGeneratorTarget): void {
     target.addSpeedZone({ x, y, radius: mossRadius, multiplier: 0.78 });
   }
 
-  // FEATURE 6: Lush Rainforest Mainland Core Trees (preserves exact spawn-zone colliders with fuller canopies)
+  // FEATURE 6: Lush Amazon Rainforest Mainland Core Trees (dense interlocking canopy + walkable trunks)
   const trunkByKind = [30, 38, 24, 30, 27, 25, 24, 27, 29, 36] as const;
   const canopyByKind = [120, 144, 106, 118, 112, 112, 108, 104, 116, 138] as const;
   const hpByKind = [84, 120, 64, 84, 72, 78, 74, 76, 84, 112] as const;
   const logsByKind = [4, 4, 3, 4, 3, 4, 3, 4, 3, 4] as const;
 
-  const targetTrees = Math.round(155 * scaleFactor);
+  const targetTrees = isArchipelago ? Math.round(490 * scaleFactor) : Math.round(155 * scaleFactor);
   let treeId = 1;
   for (let attempt = 0; attempt < targetTrees * 7 && target.trees.length < targetTrees; attempt++) {
     const x = Math.round(mainOrigin + margin + rng() * (mainSpan - margin * 2));
@@ -258,8 +258,10 @@ export function populateOakBiome(target: BiomeGeneratorTarget): void {
     if (target.overlapsWaterOrMud(x, y, 46)) continue;
     if (target.isPointInTallgrass(x, y, 56)) continue;
 
-    const density = forestGroveDensity(x - mainOrigin, y - mainOrigin, grovePhase);
-    if (rng() > 0.3 + density * 0.7) continue;
+    if (!isArchipelago) {
+      const density = forestGroveDensity(x - mainOrigin, y - mainOrigin, grovePhase);
+      if (rng() > 0.3 + density * 0.7) continue;
+    }
 
     const spRoll = rng();
     const kind: TreeKind =
@@ -270,13 +272,15 @@ export function populateOakBiome(target: BiomeGeneratorTarget): void {
             ? 5
             : 7
         : (Math.floor(spRoll * 5) as TreeKind);
-    const baseScale = Number((0.88 + rng() * 0.34).toFixed(3));
+    const baseScale = isArchipelago
+      ? Number((0.96 + rng() * 0.34).toFixed(3))
+      : Number((0.88 + rng() * 0.34).toFixed(3));
     const trunkRadius = Math.round(trunkByKind[kind] * baseScale);
     const baseCanopy = Math.round(canopyByKind[kind] * baseScale);
 
-    if (target.overlapsAnySolid(x, y, baseCanopy * 0.76)) continue;
+    if (target.overlapsAnySolid(x, y, baseCanopy * (isArchipelago ? 0.38 : 0.76))) continue;
 
-    const scale = isArchipelago ? Number((baseScale + 0.16).toFixed(3)) : baseScale;
+    const scale = isArchipelago ? Number((baseScale + 0.42).toFixed(3)) : baseScale;
     const canopyRadius = Math.round(canopyByKind[kind] * scale);
     const rotation = Number((rng() * Math.PI * 2).toFixed(3));
     const maxHp = hpByKind[kind];
@@ -302,7 +306,7 @@ export function populateOakBiome(target: BiomeGeneratorTarget): void {
   }
 
   // FEATURE 7: Multi-Block Sculpted Stone Rocks (40%) & Coal-Veined Rocks (60%)
-  const targetRocks = Math.round(105 * scaleFactor);
+  const targetRocks = isArchipelago ? Math.round(250 * scaleFactor) : Math.round(105 * scaleFactor);
   const sizeTiers: readonly RockSizeTier[] = ['S', 'M', 'L'];
   const radiusByTier: Record<RockSizeTier, number> = { S: 34, M: 62, L: 106, XL: 148 };
   const dropsByTier: Record<RockSizeTier, 3 | 4 | 5 | 8> = { S: 3, M: 4, L: 5, XL: 8 };
@@ -348,7 +352,7 @@ export function populateOakBiome(target: BiomeGeneratorTarget): void {
   }
 
   // FEATURE 8: 5 Detailed Fruit & Berry Bush Types on Mainland
-  const targetBushes = Math.round(145 * scaleFactor);
+  const targetBushes = isArchipelago ? Math.round(370 * scaleFactor) : Math.round(145 * scaleFactor);
   let bushId = 1;
   for (let attempt = 0; attempt < targetBushes * 5 && target.bushes.length < targetBushes; attempt++) {
     const x = Math.round(mainOrigin + margin + rng() * (mainSpan - margin * 2));

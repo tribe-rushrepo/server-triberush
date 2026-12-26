@@ -334,13 +334,15 @@ export function placeBuildableEntityCore(
       lastDamagedAt: 0
     };
     ctx.placedTotems.set(totem.id, totem);
-    ctx.world.addSolidCollider({
-      kind: 'totem',
-      id: totem.id,
-      x: totem.x,
-      y: totem.y,
-      radius: totem.radius
-    });
+    ctx.world.addSolidCollider({ kind: 'totem', id: totem.id, x: totem.x, y: totem.y, radius: totem.radius });
+    const totemHalfPx = (sizeTiles * CONFIG.BUILD_GRID_SIZE) / 2;
+    const clearBushes = ctx.world.rainforestBushes.collectInRect(claimX, claimY, totemHalfPx, ctx.world.alteredBushIds, ctx.world.relocatedBushIds);
+    for (let i = 0; i < clearBushes.length; i++) {
+      const b = clearBushes[i];
+      if (b.destroyedAt !== null) continue;
+      b.hp = 0; b.destroyedAt = now; ctx.world.alteredBushIds.add(b.id); ctx.pendingBushRespawns.add(b);
+      ctx.emitRosterEvent({ type: 'BUSH_HIT', id: b.id, hp: 0, maxHp: b.maxHp, hasFruit: false, destroyed: true });
+    }
     player.structuresBuilt += 1;
     player.score += 50;
 
