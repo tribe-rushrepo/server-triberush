@@ -242,6 +242,7 @@ export function stepPredatorOrBirdEntity(params: {
     );
     if (target) {
       a.aggroTargetId = target.id;
+      a.howlUntil = 0;
       const dx = target.x - a.x;
       const dy = target.y - a.y;
       const dist = Math.hypot(dx, dy);
@@ -278,6 +279,31 @@ export function stepPredatorOrBirdEntity(params: {
     }
 
     a.aggroTargetId = null;
+    if (a.howlUntil && now < a.howlUntil) {
+      a.isMoving = false;
+      return advanceGroundedAnimal(world, a, 0, 0, dt);
+    }
+    if (!a.nextHowlAt || a.nextHowlAt <= 0) {
+      a.nextHowlAt = now + 2500 + (a.id % 9) * 1400;
+    } else if (now >= a.nextHowlAt && !a.isMoving) {
+      let playerNearby = false;
+      for (let i = 0; i < activePlayers.length; i++) {
+        const p = activePlayers[i];
+        if (!p.isDead && Math.hypot(p.x - a.x, p.y - a.y) <= 1400) {
+          playerNearby = true;
+          break;
+        }
+      }
+      if (playerNearby) {
+        a.howlUntil = now + 2900;
+        a.nextHowlAt = now + 16_000 + Math.floor(Math.random() * 12_000);
+        a.wanderWaitUntil = Math.max(a.wanderWaitUntil, now + 3000);
+        callbacks?.onAnimalHowl?.(a, (a.id & 1) as 0 | 1);
+        a.isMoving = false;
+        return advanceGroundedAnimal(world, a, 0, 0, dt);
+      }
+      a.nextHowlAt = now + 6000;
+    }
     const dxW = a.wanderTargetX - a.x;
     const dyW = a.wanderTargetY - a.y;
     const dW = Math.hypot(dxW, dyW);

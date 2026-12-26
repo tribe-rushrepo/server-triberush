@@ -159,7 +159,7 @@ export const BIOME_WILDLIFE_SPECIES: Record<
   crocodile: {
     kind: 'crocodile',
     maxHp: 195,
-    radius: 30,
+    radius: 36,
     roamSpeed: 76,
     fleeSpeed: 245,
     knockbackResist: 0.72,

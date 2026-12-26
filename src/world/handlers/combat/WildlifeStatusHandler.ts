@@ -268,6 +268,15 @@ export function buildWildlifeStatusCallbacks(
         text,
         durationMs
       });
+    },
+    onAnimalHowl: (animal: WorldAnimalEntity, variant: 0 | 1) => {
+      ctx.broadcastProximityEvent(animal.x, animal.y, {
+        type: 'ANIMAL_HOWL',
+        animalId: animal.id,
+        x: Math.round(animal.x),
+        y: Math.round(animal.y),
+        variant
+      });
     }
   };
 }

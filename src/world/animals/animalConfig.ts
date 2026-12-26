@@ -102,7 +102,7 @@ export const ANIMAL_SPECIES: Record<AnimalKind, AnimalSpeciesSpec> = {
   wolf: {
     kind: 'wolf',
     maxHp: 145,
-    radius: 29,
+    radius: 34,
     roamSpeed: 95,
     fleeSpeed: 242,
     knockbackResist: 0.58,
@@ -262,6 +262,7 @@ export interface AnimalStepCallbacks {
   ) => void;
   onRemoveGroundDrop?: (dropId: number) => void;
   onAnimalSpeak?: (animal: WorldAnimalEntity, text: string, durationMs: number) => void;
+  onAnimalHowl?: (animal: WorldAnimalEntity, variant: 0 | 1) => void;
 }
 
 export function encodeBinaryAnimalSnapshotBuffer(
@@ -295,7 +296,12 @@ export function encodeBinaryAnimalSnapshotBuffer(
     const isMovingBit = a.isMoving ? 1 : 0;
     const isAirborneBit = a.isAirborne ? 1 : 0;
     const isAggroBit = a.aggroTargetId ? 1 : 0;
-    const isSneakingBit = a.lionSneakReady && !a.lionSpotted ? 1 : 0;
+    const isSneakingBit =
+      (a.lionSneakReady && !a.lionSpotted) ||
+      (a.kind === 'wolf' && Boolean(a.howlUntil && now < a.howlUntil && !a.aggroTargetId)) ||
+      (a.kind === 'crocodile' && Boolean(a.grabTargetPlayerId || a.grabTargetAnimalId))
+        ? 1
+        : 0;
     const isAttackingBit = a.attackAnimUntil && now < a.attackAnimUntil ? 1 : 0;
     const sizeBits = (a.sizeVariant ?? 0) & 0x03;
     const flags =
@@ -357,6 +363,6 @@ export function createMonomorphicAnimalEntity(
     grabTargetPlayerId: null, grabTargetAnimalId: null, grabCooldownUntil: 0,
     grabEscapeProgress: 0, grabNextDmgAt: 0, bearInsidePlayerIds: undefined,
     antColonyId: null, despawnAt: null, storedFoodItems: undefined, stealthCooldownUntil: 0,
-    nextSpeakAt: 0
+    nextSpeakAt: 0, nextHowlAt: 0, howlUntil: 0
   };
 }

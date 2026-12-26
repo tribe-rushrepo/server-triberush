@@ -162,4 +162,6 @@ export interface WorldAnimalEntity {
   storedFoodItems?: Array<{ itemId: ItemId; count: number }>;
   stealthCooldownUntil?: number;
   nextSpeakAt?: number;
+  nextHowlAt?: number;
+  howlUntil?: number;
 }

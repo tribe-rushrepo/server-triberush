@@ -63,7 +63,7 @@ describe('Phase 13: Predators (Wolf & Lion), Birds (Sparrow & Crow), Campfire Fu
     const wolf = room.animalService.animals.find((a) => a.kind === 'wolf')!;
     assert.ok(wolf, 'Expected wolves spawned in world');
     assert.strictEqual(wolf.maxHp, 145);
-    assert.strictEqual(wolf.radius, 29);
+    assert.strictEqual(wolf.radius, 34);
 
     // During DAYTIME, wolves stay hidden and never attack
     setRoomPhase(room, 'DAYTIME');
