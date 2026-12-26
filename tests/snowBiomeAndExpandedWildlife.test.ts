@@ -182,6 +182,8 @@ describe('3x Archipelago Expansion, Snow Biome, Tallgrass Fields, Totem Auto-Cle
 
     assert.ok(ANIMAL_SPECIES.tiger.fleeSpeed > 335, 'Tiger must outrun sprinting players (375 > 335)');
     assert.ok(ANIMAL_SPECIES.deer.fleeSpeed > 335, 'Deer must outrun sprinting players when hit (395 > 335)');
+    assert.equal(ANIMAL_SPECIES.deer.radius, 30, 'Revamped Woodland Stag must use enlarged r=30 collision radius');
+    assert.equal(ANIMAL_SPECIES.peacock.radius, 24, 'Revamped Royal Peacock must use enlarged r=24 collision radius');
     assert.ok(ANIMAL_SPECIES.panther.fleeSpeed > 335, 'Night Panther must outrun sprinting players (410 > 335)');
     assert.equal(COBRA_VENOM_DURATION_MS, 30000);
   });

@@ -228,7 +228,7 @@ export const BIOME_WILDLIFE_SPECIES: Record<
   peacock: {
     kind: 'peacock',
     maxHp: 60,
-    radius: 20,
+    radius: 24,
     roamSpeed: 72,
     fleeSpeed: 195,
     meatItem: '',
@@ -251,7 +251,7 @@ export const BIOME_WILDLIFE_SPECIES: Record<
   deer: {
     kind: 'deer',
     maxHp: 110,
-    radius: 25,
+    radius: 30,
     roamSpeed: 88,
     fleeSpeed: 395,
     meatItem: '',
