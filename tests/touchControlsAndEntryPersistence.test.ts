@@ -153,6 +153,7 @@ describe('Account-Synced Mobile Touch Controls & Entry Lobby Clan Tag Persistenc
       mainVolume: 145,
       ambienceVolume: -10,
       shaderQuality: 'custom',
+      targetFps: 120,
       graphicsConfig: {
         shadows: true,
         shadowDarkness: 999,
@@ -188,6 +189,11 @@ describe('Account-Synced Mobile Touch Controls & Entry Lobby Clan Tag Persistenc
     assert.equal(cleanSettings.graphicsConfig?.moonGlow, 0);
     assert.equal(cleanSettings.graphicsConfig?.resScale, 50);
     assert.equal(cleanSettings.graphicsConfig?.embers, false);
+    assert.equal(cleanSettings.targetFps, 120);
+    assert.equal(sanitizeGameSettings({ mainVolume: 80, ambienceVolume: 50, targetFps: 30 })?.targetFps, 30);
+    assert.equal(sanitizeGameSettings({ mainVolume: 80, ambienceVolume: 50, targetFps: 60 })?.targetFps, 60);
+    assert.equal(sanitizeGameSettings({ mainVolume: 80, ambienceVolume: 50, targetFps: 999 })?.targetFps, 60);
+    assert.equal(sanitizeGameSettings({ mainVolume: 80, ambienceVolume: 50 })?.targetFps, 60);
     assert.equal(sanitizeGameSettings({ mainVolume: 80, ambienceVolume: 50, shaderQuality: 'vanilla' })?.shaderQuality, 'vanilla');
     assert.equal(sanitizeGameSettings({ mainVolume: 80, ambienceVolume: 50, shaderQuality: 'ultra' })?.shaderQuality, 'ultra');
     assert.equal(sanitizeGameSettings({ mainVolume: 80, ambienceVolume: 50, shaderQuality: 'hacked' })?.shaderQuality, 'high');

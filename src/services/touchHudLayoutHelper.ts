@@ -32,6 +32,7 @@ export type GameKeybindMap = Record<GameKeybindAction, string>;
 
 export type ShaderQualityPreset = 'vanilla' | 'high' | 'ultra' | 'custom';
 export type ShaderResolutionScale = 50 | 75 | 100;
+export type TargetFpsLimit = 30 | 60 | 120;
 
 export interface CustomGraphicsConfig {
   shadows: boolean;
@@ -82,6 +83,7 @@ export interface SavedGameSettings {
   ambienceVolume: number;
   shaderQuality?: ShaderQualityPreset;
   graphicsConfig?: CustomGraphicsConfig;
+  targetFps?: TargetFpsLimit;
   keybinds: GameKeybindMap;
 }
 
@@ -113,6 +115,7 @@ export const DEFAULT_GAME_SETTINGS: Readonly<SavedGameSettings> = {
   ambienceVolume: 85,
   shaderQuality: 'high',
   graphicsConfig: { ...GRAPHICS_PRESET_CONFIGS.high },
+  targetFps: 60,
   keybinds: { ...DEFAULT_GAME_KEYBINDS }
 };
 
@@ -285,8 +288,10 @@ export function sanitizeGameSettings(raw: unknown): SavedGameSettings | null {
     shaderQuality === 'custom'
       ? sanitizeGraphicsConfig(obj.graphicsConfig, 'high')
       : { ...GRAPHICS_PRESET_CONFIGS[baseForPreset] };
+  const rawFps = Number(obj.targetFps);
+  const targetFps: TargetFpsLimit = rawFps === 30 ? 30 : rawFps === 120 ? 120 : 60;
 
-  return { v: 1, mainVolume, ambienceVolume, shaderQuality, graphicsConfig, keybinds };
+  return { v: 1, mainVolume, ambienceVolume, shaderQuality, graphicsConfig, targetFps, keybinds };
 }
 
 export function extractTouchHudLayoutFromColumn(raw: unknown): SavedTouchHudLayout | null {
