@@ -32,19 +32,27 @@ export function applyVenomToPlayerCore(
   player: ActiveWorldPlayer,
   durationMs: number,
   sourceName: string,
-  now: number = Date.now()
+  now: number = Date.now(),
+  tickDamage: number = VENOM_TICK_DAMAGE,
+  tickIntervalMs: number = VENOM_TICK_INTERVAL_MS
 ): void {
   if (player.isDead) return;
+  const safeDmg = Math.max(1, Math.round(tickDamage));
+  const safeInterval = Math.max(500, Math.round(tickIntervalMs));
   player.venomUntil = Math.max(player.venomUntil || 0, now + durationMs);
   if (!player.venomNextTickAt || player.venomNextTickAt < now) {
-    player.venomNextTickAt = now + VENOM_TICK_INTERVAL_MS;
+    player.venomNextTickAt = now + safeInterval;
   }
   player.venomSourceName = sourceName;
+  player.venomTickDamage = safeDmg;
+  player.venomTickIntervalMs = safeInterval;
+  const source: 'blowgun' | 'cobra' = /blowgun/i.test(sourceName) ? 'blowgun' : 'cobra';
   ctx.emitPlayerEvent(player.id, {
     type: 'VENOM_STATE',
     active: true,
+    source,
     remainingMs: Math.max(0, player.venomUntil - now),
-    tickDamage: VENOM_TICK_DAMAGE
+    tickDamage: safeDmg
   });
 }
 
@@ -152,7 +160,7 @@ export function stepPlayerVenomAndGrabCore(
     if (!predator || predator.isDead || predator.grabTargetPlayerId !== player.id) {
       releasePlayerFromGrabBiteCore(ctx, player, false, now);
     } else {
-      const jawDist = predator.kind === 'crocodile' ? 36 : 28;
+      const jawDist = predator.kind === 'crocodile' ? 36 : 42;
       player.x = predator.x + Math.cos(predator.angle) * jawDist;
       player.y = predator.y + Math.sin(predator.angle) * jawDist;
       player.vx = 0;
@@ -160,19 +168,23 @@ export function stepPlayerVenomAndGrabCore(
     }
   }
 
-  // Step 30-second Cobra Venom continuous -3 HP damage
+  // Step Cobra Venom / Blowgun Poison continuous DoT
   if (player.venomUntil && player.venomUntil > 0) {
     if (now >= player.venomUntil) {
       player.venomUntil = 0;
       player.venomNextTickAt = 0;
+      player.venomTickDamage = undefined;
+      player.venomTickIntervalMs = undefined;
       ctx.emitPlayerEvent(player.id, { type: 'VENOM_STATE', active: false, remainingMs: 0, tickDamage: 0 });
     } else if (now >= (player.venomNextTickAt || 0)) {
-      player.venomNextTickAt = now + VENOM_TICK_INTERVAL_MS;
+      const tickInterval = player.venomTickIntervalMs || VENOM_TICK_INTERVAL_MS;
+      const tickDmg = player.venomTickDamage || VENOM_TICK_DAMAGE;
+      player.venomNextTickAt = now + tickInterval;
       const pLayer = player.worldLayer || 'surface';
       const pInst = pLayer === 'mineshaft' ? (player.worldLayerInstanceId || 0) : 0;
       ctx.combatService.applyEnvironmentalDamage(
         player,
-        VENOM_TICK_DAMAGE,
+        tickDmg,
         player.venomSourceName || 'Cobra Venom',
         {
           onSpawnDrop: (itemId, count, ox, oy, dur) => ctx.spawnGroundDrop(itemId, count, ox, oy, undefined, undefined, false, dur, pLayer, pInst),
@@ -190,11 +202,13 @@ export function stepPlayerVenomAndGrabCore(
         }
       );
       if (!player.isDead) {
+        const source: 'blowgun' | 'cobra' = /blowgun/i.test(player.venomSourceName || '') ? 'blowgun' : 'cobra';
         ctx.emitPlayerEvent(player.id, {
           type: 'VENOM_STATE',
           active: true,
+          source,
           remainingMs: Math.max(0, player.venomUntil - now),
-          tickDamage: VENOM_TICK_DAMAGE
+          tickDamage: tickDmg
         });
       }
     }

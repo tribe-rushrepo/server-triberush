@@ -105,7 +105,7 @@ describe('Phase 13: Predators (Wolf & Lion), Birds (Sparrow & Crow), Campfire Fu
     const lion = room.animalService.animals.find((a) => a.kind === 'lion')!;
     assert.ok(lion, 'Expected lions spawned in world');
     assert.strictEqual(lion.maxHp, 240);
-    assert.strictEqual(lion.radius, 36);
+    assert.strictEqual(lion.radius, 44);
 
     // Player faces EAST (angle = 0) while Lion approaches from WEST (behind player -> unspotted!)
     const lx = CONFIG.SPAWN_CENTER;

@@ -1,5 +1,6 @@
 export type NpcClanId = 'fang' | 'ward' | 'sun' | 'iron';
-export type NpcWeaponRole = 'spear' | 'sword' | 'bow';
+export type NpcWeaponRole = 'spear' | 'sword' | 'bow' | 'blowgun';
+export type BlowgunScoutState = 'roam' | 'hide_run' | 'bush_ambush' | 'evade';
 
 export const BINARY_PACKET_NPC_SNAPSHOT = 4;
 export const NPC_SNAPSHOT_HEADER_BYTES = 4;
@@ -76,21 +77,23 @@ export const NPC_CLAN_SPECS: Record<NpcClanId, NpcClanSpec> = {
   }
 };
 
-export const NPC_WEAPON_CODE: Record<NpcWeaponRole, 0 | 1 | 2> = {
+export const NPC_WEAPON_CODE: Record<NpcWeaponRole, 0 | 1 | 2 | 3> = {
   spear: 0,
   sword: 1,
-  bow: 2
+  bow: 2,
+  blowgun: 3
 };
 
 export interface WorldNpcEntity {
   id: number;
   campId: number | null;
   raidId: number | null;
+  islandIndex?: number;
   clanId: NpcClanId;
   clanCode: 0 | 1 | 2 | 3;
   clanTag: string;
   role: NpcWeaponRole;
-  roleCode: 0 | 1 | 2;
+  roleCode: 0 | 1 | 2 | 3;
   x: number;
   y: number;
   vx: number;
@@ -124,6 +127,12 @@ export interface WorldNpcEntity {
   swingUntil: number;
   lastAttackAt: number;
   lastDamagedAt: number;
+  blowgunState?: BlowgunScoutState;
+  coverBushId?: number | null;
+  coverBushX?: number;
+  coverBushY?: number;
+  avoidBushId?: number | null;
+  evadeUntil?: number;
 }
 
 export interface NpcTribeCamp {

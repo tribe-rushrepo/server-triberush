@@ -114,7 +114,7 @@ export const ANIMAL_SPECIES: Record<AnimalKind, AnimalSpeciesSpec> = {
   lion: {
     kind: 'lion',
     maxHp: 240,
-    radius: 36,
+    radius: 44,
     roamSpeed: 105,
     fleeSpeed: 242,
     knockbackResist: 0.72,

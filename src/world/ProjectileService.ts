@@ -9,6 +9,7 @@ import {
 } from './handlers/building/StructureWallOcclusionHelper.js';
 import type { WorldRoomContext } from './handlers/roomContext.js';
 import { getEffectiveStructureTiles } from './handlers/building/BenchAndFloorHandler.js';
+import { applyVenomToPlayerCore } from './handlers/combat/WildlifeStatusHandler.js';
 import { sampleCaveFieldAt } from './underground/caveGeography.js';
 import { getPlayerWorldLayer } from './underground/UndergroundService.js';
 
@@ -33,6 +34,10 @@ export interface ActiveArrowProjectile {
   elevatedWatchtowerId: number | null;
   worldLayer: WorldLayerKind;
   worldLayerInstanceId: number;
+  isPoisonDart?: boolean;
+  poisonDurationMs?: number;
+  poisonTickDamage?: number;
+  poisonTickIntervalMs?: number;
 }
 
 function segmentToCircleT(
@@ -83,19 +88,20 @@ export class ProjectileService {
       elevatedWatchtowerId?: number | null;
       worldLayer?: WorldLayerKind;
       worldLayerInstanceId?: number;
+      isPoisonDart?: boolean;
+      poisonDurationMs?: number;
+      poisonTickDamage?: number;
+      poisonTickIntervalMs?: number;
     },
     now: number = Date.now()
   ): ActiveArrowProjectile {
     const c = Math.max(0, Math.min(1, params.charge));
-    const speed = CONFIG.BOW_QUICK_SPEED + (CONFIG.BOW_FULL_SPEED - CONFIG.BOW_QUICK_SPEED) * c;
+    const isDart = Boolean(params.isPoisonDart);
+    const speed = isDart ? 650 : CONFIG.BOW_QUICK_SPEED + (CONFIG.BOW_FULL_SPEED - CONFIG.BOW_QUICK_SPEED) * c;
     const rawDamage = CONFIG.BOW_QUICK_DAMAGE + (CONFIG.BOW_FULL_DAMAGE - CONFIG.BOW_QUICK_DAMAGE) * c;
-    const damage = Math.round(params.isNpc ? rawDamage * 0.68 : rawDamage);
-    const knockback = Math.round(
-      CONFIG.BOW_QUICK_KNOCKBACK + (CONFIG.BOW_FULL_KNOCKBACK - CONFIG.BOW_QUICK_KNOCKBACK) * c
-    );
-    const range = Math.round(
-      CONFIG.BOW_QUICK_RANGE + (CONFIG.BOW_FULL_RANGE - CONFIG.BOW_QUICK_RANGE) * c
-    );
+    const damage = isDart ? 10 : Math.round(params.isNpc ? rawDamage * 0.68 : rawDamage);
+    const knockback = isDart ? 85 : Math.round(CONFIG.BOW_QUICK_KNOCKBACK + (CONFIG.BOW_FULL_KNOCKBACK - CONFIG.BOW_QUICK_KNOCKBACK) * c);
+    const range = isDart ? 540 : Math.round(CONFIG.BOW_QUICK_RANGE + (CONFIG.BOW_FULL_RANGE - CONFIG.BOW_QUICK_RANGE) * c);
 
     if (this.arrows.size >= CONFIG.MAX_ACTIVE_ARROWS) {
       const oldest = this.arrows.keys().next().value;
@@ -123,8 +129,8 @@ export class ProjectileService {
       remainingRange: range,
       bornAt: now,
       elevatedWatchtowerId: arrowLayer === 'surface' ? (params.elevatedWatchtowerId ?? null) : null,
-      worldLayer: arrowLayer,
-      worldLayerInstanceId: arrowInst
+      worldLayer: arrowLayer, worldLayerInstanceId: arrowInst,
+      ...(isDart ? { isPoisonDart: true, poisonDurationMs: params.poisonDurationMs ?? 8000, poisonTickDamage: params.poisonTickDamage ?? 4, poisonTickIntervalMs: params.poisonTickIntervalMs ?? 1500 } : {})
     };
     if (
       typeof params.originX === 'number' &&
@@ -160,7 +166,8 @@ export class ProjectileService {
       vy: Math.round(arrow.vy),
       angle: Number(arrow.angle.toFixed(4)),
       charge: Number(c.toFixed(2)),
-      maxRange: range
+      maxRange: range,
+      ...(arrow.isPoisonDart ? { isPoisonDart: true } : {})
     };
     if (arrowLayer === 'surface') {
       ctx.broadcastProximityEvent(arrow.x, arrow.y, firedPayload);
@@ -552,9 +559,11 @@ export class ProjectileService {
           attackerPlayer.score += 150;
           ctx.syncPlayerInventory(attackerPlayer);
         }
-        const cause = arrow.isNpc
-          ? `Shot down by ${arrow.ownerName}`
-          : `Eliminated by ${arrow.ownerName} with Hunting Bow`;
+        const cause = arrow.isPoisonDart
+          ? 'Struck down by a Jungle Blowgun Dart'
+          : arrow.isNpc
+            ? `Shot down by ${arrow.ownerName}`
+            : `Eliminated by ${arrow.ownerName} with Hunting Bow`;
         ctx.combatService.handlePlayerDeath(target, attackerPlayer, cause, {
           onSpawnDrop: (itemId, count, ox, oy, dur) =>
             ctx.spawnGroundDrop(itemId, count, ox, oy, undefined, undefined, false, dur, arrow.worldLayer, arrow.worldLayerInstanceId),
@@ -571,6 +580,7 @@ export class ProjectileService {
           }
         });
       } else {
+        if (arrow.isPoisonDart) applyVenomToPlayerCore(ctx, target, arrow.poisonDurationMs ?? 8000, 'Blowgun Poison', now, arrow.poisonTickDamage ?? 4, arrow.poisonTickIntervalMs ?? 1500);
         ctx.syncPlayerInventory(target);
       }
       this.emitArrowHit(ctx, arrow, hit.x, hit.y, 'player', false, arrow.damage);
@@ -656,7 +666,8 @@ export class ProjectileService {
       charge: Number(arrow.charge.toFixed(2)),
       targetKind,
       lodge,
-      damage
+      damage,
+      ...(arrow.isPoisonDart ? { isPoisonDart: true } : {})
     };
     if (arrow.worldLayer === 'surface') {
       ctx.broadcastProximityEvent(x, y, payload);

@@ -371,8 +371,8 @@ export function encodeNpcBinaryFrame(
     const n = near[i];
     const off = NPC_SNAPSHOT_HEADER_BYTES + i * NPC_SNAPSHOT_STRIDE;
     const bowCharge =
-      n.role === 'bow' && n.bowChargeStartedAt > 0
-        ? Math.max(0, Math.min(1, (now - n.bowChargeStartedAt) / 900))
+      (n.role === 'bow' || n.role === 'blowgun') && n.bowChargeStartedAt > 0
+        ? Math.max(0, Math.min(1, (now - n.bowChargeStartedAt) / (n.role === 'blowgun' ? 850 : 900)))
         : 0;
     const bowChargeQuant = Math.round(bowCharge * 7) & 7;
     const packedMeta =

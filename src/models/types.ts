@@ -650,7 +650,7 @@ export interface ActiveWorldPlayer {
   m82LastShotAt?: number;
   grabbedByAnimalId?: number | null; lastGrabStruggleAt?: number;
   grabImmunityUntil?: number;
-  venomUntil?: number; venomNextTickAt?: number; venomSourceName?: string | null;
+  venomUntil?: number; venomNextTickAt?: number; venomSourceName?: string | null; venomTickDamage?: number; venomTickIntervalMs?: number;
   electrifiedUntil?: number; electrifiedNextTickAt?: number;
   m82ReloadingUntil?: number;
   inventory: Array<InventorySlotItem | null>;

@@ -8,6 +8,7 @@ import {
   isStrictLandGrassPoint
 } from '../terrain/islandArchipelago.js';
 import { dematerializeNpcBase, materializeNpcBase } from './npcBaseTemplates.js';
+import { rollRoamingBlowgunScoutsForContinents, stepBlowgunScoutAi } from './blowgunScoutAi.js';
 import { encodeNpcBinaryFrame, isInsidePlayerSafeSpawn, stepSingleNpcAi } from './npcCombatAi.js';
 import { NpcRaidController } from './npcRaidController.js';
 import {
@@ -179,7 +180,22 @@ export class NpcTribeService {
       const pt = this.findRandomValidCampSpot(ctx, 0);
       if (pt) spawned.push(this.spawnCampAt(ctx, pickClan(), pt.x, pt.y, 0, dayNumber, now));
     }
+    rollRoamingBlowgunScoutsForContinents(
+      ctx,
+      this.npcsById,
+      () => this.allocNpcId(),
+      now,
+      typeof chanceOverride === 'number' ? chanceOverride : undefined
+    );
     return spawned;
+  }
+
+  public rollRoamingBlowgunScouts(
+    ctx: WorldRoomContext,
+    now: number = Date.now(),
+    chanceOverride?: number
+  ): WorldNpcEntity[] {
+    return rollRoamingBlowgunScoutsForContinents(ctx, this.npcsById, () => this.allocNpcId(), now, chanceOverride);
   }
 
   private findRandomValidCampSpot(ctx: WorldRoomContext, islandIdx: number): { x: number; y: number } | null {
@@ -403,7 +419,10 @@ export class NpcTribeService {
       npc.isDead = true;
       this.npcsById.delete(npc.id);
       if (attacker) attacker.score += 45;
-      if (npc.role === 'bow') {
+      if (npc.role === 'blowgun') {
+        ctx.spawnGroundDrop('feather', 3, npc.x, npc.y);
+        ctx.spawnGroundDrop('stick', 3, npc.x, npc.y);
+      } else if (npc.role === 'bow') {
         ctx.spawnGroundDrop('arrow', 3 + Math.floor(Math.random() * 4), npc.x, npc.y);
         ctx.spawnGroundDrop('feather', 2, npc.x, npc.y);
       } else {
@@ -445,6 +464,18 @@ export class NpcTribeService {
     const kbDecay = Math.exp(-CONFIG.KNOCKBACK_DAMPING * dt);
     for (const npc of this.npcsById.values()) {
       if (npc.isDead) continue;
+      if (npc.role === 'blowgun') {
+        let nearAnyPlayer = false;
+        for (const p of ctx.playersById.values()) {
+          if (p.isDead) continue;
+          const dx = p.x - npc.x;
+          const dy = p.y - npc.y;
+          if (dx * dx + dy * dy <= sleepSq) { nearAnyPlayer = true; break; }
+        }
+        if (!nearAnyPlayer) continue;
+        stepBlowgunScoutAi(ctx, npc, dt, now, kbDecay);
+        continue;
+      }
       if (npc.campId !== null) {
         const camp = this.campsById.get(npc.campId);
         if (!camp || !camp.isAwake) continue;

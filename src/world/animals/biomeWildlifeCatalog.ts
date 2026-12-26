@@ -239,7 +239,7 @@ export const BIOME_WILDLIFE_SPECIES: Record<
   tiger: {
     kind: 'tiger',
     maxHp: 185,
-    radius: 35,
+    radius: 42,
     roamSpeed: 112,
     fleeSpeed: 375,
     knockbackResist: 0.58,
@@ -262,7 +262,7 @@ export const BIOME_WILDLIFE_SPECIES: Record<
   panther: {
     kind: 'panther',
     maxHp: 165,
-    radius: 33,
+    radius: 38,
     roamSpeed: 118,
     fleeSpeed: 410,
     knockbackResist: 0.52,
@@ -274,7 +274,7 @@ export const BIOME_WILDLIFE_SPECIES: Record<
   bear: {
     kind: 'bear',
     maxHp: 200,
-    radius: 33,
+    radius: 44,
     roamSpeed: 84,
     fleeSpeed: 265,
     knockbackResist: 0.72,
