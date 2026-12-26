@@ -123,15 +123,12 @@ export class AnimalService {
   }
 
   private createAnimal(
-    kind: AnimalKind,
-    x: number,
-    y: number,
-    homeX: number,
-    homeY: number,
-    homeRadius: number,
-    rng: () => number,
-    waterMeta?: { waterKind: 'pond' | 'lake' | 'sea_cove'; waterId: number }
+    kind: AnimalKind, x: number, y: number, homeX: number, homeY: number, homeRadius: number,
+    rng: () => number, waterMeta?: { waterKind: 'pond' | 'lake' | 'sea_cove'; waterId: number }
   ): WorldAnimalEntity {
+    while (this.nextAnimalId > 65534 || this.animalsById.has(this.nextAnimalId)) {
+      this.nextAnimalId = this.nextAnimalId >= 65534 ? 1 : this.nextAnimalId + 1;
+    }
     const entity = createMonomorphicAnimalEntity(
       this.nextAnimalId++, kind, x, y, homeX, homeY, homeRadius, rng, waterMeta
     );

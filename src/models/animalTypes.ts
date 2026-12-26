@@ -81,6 +81,14 @@ export const ANIMAL_KIND_TO_CODE: Record<AnimalKind, number> = {
   bear: 36
 };
 
+export const ANIMAL_CODE_TO_KIND: readonly AnimalKind[] = (() => {
+  const table: AnimalKind[] = [];
+  for (const [kind, code] of Object.entries(ANIMAL_KIND_TO_CODE)) {
+    table[code] = kind as AnimalKind;
+  }
+  return table;
+})();
+
 export interface WorldAnimalEntity {
   id: number;
   kind: AnimalKind;

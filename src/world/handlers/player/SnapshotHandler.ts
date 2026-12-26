@@ -1,12 +1,12 @@
 import { CONFIG } from '../../../config/index.js';
 import { getItemNetId } from '../../../data/items/index.js';
-import type {
-  ActiveWorldPlayer,
-  AnimalKind,
-  LeaderboardEntry,
-  TribeMemberPositionBlip,
-  WatchtowerRadarBlip,
-  WorldPlacedStructure
+import {
+  ANIMAL_CODE_TO_KIND,
+  type ActiveWorldPlayer,
+  type LeaderboardEntry,
+  type TribeMemberPositionBlip,
+  type WatchtowerRadarBlip,
+  type WorldPlacedStructure
 } from '../../../models/types.js';
 import {
   encodeCompactInventory,
@@ -547,11 +547,6 @@ export function broadcastTribePositionsSync(ctx: WorldRoomContext): void {
     });
   }
 }
-
-const ANIMAL_CODE_TO_KIND: readonly AnimalKind[] = [
-  'pig', 'cow', 'chicken', 'duck', 'sheep', 'wolf', 'lion', 'sparrow', 'crow',
-  'crab', 'starfish', 'turtle', 'urchin', 'seagull', 'sandpiper'
-];
 
 export function encodePlayerBinarySnapshot(
   serverTick: number,

@@ -58,6 +58,7 @@ export interface WorldFarmlandTile {
 }
 import type { AnimalKind, ItemId, WorldAnimalEntity } from './animalTypes.js';
 export {
+  ANIMAL_CODE_TO_KIND,
   ANIMAL_KIND_TO_CODE,
   type AnimalKind,
   type ItemId,
