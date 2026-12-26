@@ -25,6 +25,7 @@ import {
   findTerritoryObstructionCore
 } from './TotemLifecycleHandler.js';
 import { farmlandKey } from '../../FarmingService.js';
+import { clampSlotDurability } from '../player/ToolDurabilityHelper.js';
 import { snapGridLine, snapTileCenter, type WorldRoomContext } from '../roomContext.js';
 
 export function handleSaveBlueprintBuildCore(
@@ -42,10 +43,14 @@ export function handleLoadBlueprintBuildCore(
   ctx: WorldRoomContext,
   playerId: string,
   targetX: number,
-  targetY: number
+  targetY: number,
+  opts?: { verifiedSpireOwners?: ReadonlySet<string> }
 ): { ok: boolean; error?: string } {
   const player = ctx.playersById.get(playerId);
   if (!player || player.isDead) return { ok: false, error: 'Player not available.' };
+  if (!Number.isFinite(targetX) || !Number.isFinite(targetY)) {
+    return { ok: false, error: 'Invalid deployment coordinates.' };
+  }
   if ((player.worldLayer || 'surface') !== 'surface') {
     return { ok: false, error: 'Return to the surface before loading a Tribe Base.' };
   }
@@ -145,6 +150,9 @@ export function handleLoadBlueprintBuildCore(
       ok: false,
       error: `Cannot load build: clear all ${obstruction} inside the ${deploySizeTiles}x${deploySizeTiles} territory first.`
     };
+  }
+  if (Math.hypot(cx - player.x, cy - player.y) > halfPx + 260) {
+    return { ok: false, error: 'Walk closer to the target area to deploy your Tribe Base.' };
   }
 
   const consumed = ctx.blueprintService.consumeSlot(player.tribeId);
@@ -296,7 +304,7 @@ export function handleLoadBlueprintBuildCore(
     if (Array.isArray(c.items)) {
       for (const entry of c.items) {
         if (!Array.isArray(entry) || entry.length < 3) continue;
-        const [slotIdx, itemId, count] = entry;
+        const [slotIdx, itemId, count, rawDur] = entry;
         if (
           typeof slotIdx !== 'number' ||
           !Number.isInteger(slotIdx) ||
@@ -309,9 +317,11 @@ export function handleLoadBlueprintBuildCore(
         const def = getItemDef(itemId);
         if (!def) continue;
         if (typeof count !== 'number' || !Number.isFinite(count) || count <= 0) continue;
+        const restoredDur = typeof rawDur === 'number' ? clampSlotDurability(def.id, rawDur) : undefined;
         restoredSlots[slotIdx] = {
           itemId: def.id,
-          count: Math.min(def.maxStack, Math.floor(count))
+          count: Math.min(def.maxStack, Math.floor(count)),
+          ...(restoredDur !== undefined ? { durability: restoredDur } : {})
         };
       }
     }
@@ -411,11 +421,17 @@ export function handleLoadBlueprintBuildCore(
     for (const sp of consumed.obsidianSpires) {
       const variant = sp.variant === 'electric' ? 'electric' : 'magma';
       const ownerId = typeof sp.ownerId === 'string' && sp.ownerId ? sp.ownerId : tribe.leaderId;
+      if (opts?.verifiedSpireOwners && !opts.verifiedSpireOwners.has(`${ownerId}:${variant}`)) {
+        continue;
+      }
       if (ctx.adminObsidianSpireService.countPlacedForOwner(ctx, ownerId, variant) >= OBSIDIAN_SPIRE_MAX_PER_ADMIN) {
         continue;
       }
       const sx = snapGridLine(cx + sp.dx);
       const sy = snapGridLine(cy + sp.dy);
+      if (!ctx.adminObsidianSpireService.canPlaceSpireAt(ctx, sx, sy, { ignoreObstacles: true }).ok) {
+        continue;
+      }
       clearCollidingResourcesInBox(ctx, sx, sy, OBSIDIAN_SPIRE_HALF_EXTENT, OBSIDIAN_SPIRE_HALF_EXTENT, now);
       const spire: WorldPlacedObsidianSpire = {
         id: ctx.adminObsidianSpireService.nextSpireId(),

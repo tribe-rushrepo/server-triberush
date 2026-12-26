@@ -24,6 +24,7 @@ import {
   stepTankProjectilesCore
 } from './adminTankCombatHelper.js';
 import { clearSeatedBenchForPlayer, getEffectiveStructureTiles } from './handlers/building/BenchAndFloorHandler.js';
+import { findOccludingWallOrClosedGate } from './handlers/building/StructureWallOcclusionHelper.js';
 import type { WorldRoomContext } from './handlers/roomContext.js';
 
 const TANK_MAX_FWD_SPEED = 152;
@@ -186,13 +187,18 @@ export class AdminTankService {
 
     const sideSign = prevSeat === 'gunner' ? 1 : -1;
     const perp = tank.hullAngle + (Math.PI / 2) * sideSign;
-    let outX = tank.x + Math.cos(perp) * 124;
-    let outY = tank.y + Math.sin(perp) * 124;
-    if (ctx.world.overlapsWaterOrMud(outX, outY, 24) || ctx.world.overlapsUndergroundPortal(outX, outY, 28)) {
-      outX = tank.x - Math.cos(perp) * 124;
-      outY = tank.y - Math.sin(perp) * 124;
+    const candAngles = [perp, perp + Math.PI, tank.hullAngle + Math.PI, tank.hullAngle];
+    let resolved = ctx.world.resolvePlayerPosition(tank.x, tank.y, CONFIG.PLAYER_RADIUS);
+    for (let i = 0; i < candAngles.length; i++) {
+      const candX = tank.x + Math.cos(candAngles[i]) * 124;
+      const candY = tank.y + Math.sin(candAngles[i]) * 124;
+      if (ctx.world.overlapsWaterOrMud(candX, candY, 24) || ctx.world.overlapsUndergroundPortal(candX, candY, 28)) continue;
+      const r = ctx.world.resolvePlayerPosition(candX, candY, CONFIG.PLAYER_RADIUS);
+      if (!findOccludingWallOrClosedGate(tank.x, tank.y, r.x, r.y, ctx.placedWalls.values(), ctx.placedStructures.values())) {
+        resolved = r;
+        break;
+      }
     }
-    const resolved = ctx.world.resolvePlayerPosition(outX, outY, CONFIG.PLAYER_RADIUS);
     player.x = resolved.x;
     player.y = resolved.y;
     player.vx = 0;

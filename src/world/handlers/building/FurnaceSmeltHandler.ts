@@ -1,6 +1,7 @@
 import { CONFIG } from '../../../config/index.js';
 import type { StationFuelKind, WorldPlacedStructure } from '../../../models/types.js';
 import type { WorldRoomContext } from '../roomContext.js';
+import { isPlayerOnSurfaceLayer } from '../player/playerStateGuards.js';
 
 export type FurnaceActionKind = 'load_ore' | 'add_fuel' | 'collect';
 
@@ -51,7 +52,7 @@ export function handleFurnaceActionCore(
   error?: string;
 } {
   const player = ctx.playersById.get(playerId);
-  if (!player || player.isDead) return { ok: false, error: 'Player not available.' };
+  if (!player || player.isDead || !isPlayerOnSurfaceLayer(player)) return { ok: false, error: 'Player not available.' };
 
   const s = ctx.placedStructures.get(structureId);
   if (!s || s.kind !== 'furnace') return { ok: false, error: 'Stone Furnace not found.' };

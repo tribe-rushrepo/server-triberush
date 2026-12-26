@@ -533,8 +533,10 @@ export function removePlayerCore(
   };
 
   if (wasInCombat) {
+    const leaveLayer = existing.worldLayer || 'surface';
+    const leaveInst = leaveLayer === 'mineshaft' ? (existing.worldLayerInstanceId || 0) : 0;
     ctx.combatService.spillAllInventoryLoot(existing, {
-      onSpawnDrop: (itemId, count, ox, oy, dur) => ctx.spawnGroundDrop(itemId, count, ox, oy, undefined, undefined, false, dur)
+      onSpawnDrop: (itemId, count, ox, oy, dur) => ctx.spawnGroundDrop(itemId, count, ox, oy, undefined, undefined, false, dur, leaveLayer, leaveInst)
     });
     ctx.clearPlayerInventoryPersistence(existing.id);
     hooks.sessionResumeCache.delete(existing.id);
@@ -619,6 +621,7 @@ export function stepPlayersAndWorldCore(
       const surv = ctx.survivalService.stepPlayerSurvival(p, dt, now, shelterFn);
       if (surv.damageEvent) ctx.combatService.applyEnvironmentalDamage(surv.damageEvent.player, surv.damageEvent.damage, surv.damageEvent.cause, envCb);
       else if (surv.vitalsChanged && serverTick % 8 === 0) ctx.syncPlayerVitals(p);
+      stepPlayerVenomAndGrabCore(ctx, p, now);
       clearPlayerInputQueue(p);
       if (p.pendingInputSeq !== undefined) p.lastProcessedInputSeq = p.pendingInputSeq;
       continue;
@@ -628,6 +631,7 @@ export function stepPlayersAndWorldCore(
       if (surv.damageEvent) {
         ctx.combatService.applyEnvironmentalDamage(surv.damageEvent.player, surv.damageEvent.damage, surv.damageEvent.cause, envCb);
       } else if (surv.vitalsChanged && serverTick % 8 === 0) { ctx.syncPlayerVitals(p); }
+      stepPlayerVenomAndGrabCore(ctx, p, now);
       clearPlayerInputQueue(p);
       if (p.pendingInputSeq !== undefined) p.lastProcessedInputSeq = p.pendingInputSeq;
       ctx.spatialGrid.insert(p);
@@ -640,12 +644,7 @@ export function stepPlayersAndWorldCore(
     } else if (stepRes.vitalsChanged && serverTick % 8 === 0) { ctx.syncPlayerVitals(p); }
 
     // Spiny Sea Urchin beach contact hazard (surface only, blocked cleanly by Infinity!)
-    if (
-      isSurface &&
-      !isPlayerProtectedByInfinity(p) &&
-      now >= p.spawnProtectedUntil &&
-      now - (p.lastUrchinPrickAt || 0) >= CONFIG.URCHIN_PRICK_COOLDOWN_MS
-    ) {
+    if (isSurface && !isPlayerProtectedByInfinity(p) && now >= p.spawnProtectedUntil && now - (p.lastUrchinPrickAt || 0) >= CONFIG.URCHIN_PRICK_COOLDOWN_MS) {
       const localAnimals = ctx.animalService.queryNearbyInto(p.x, p.y, CONFIG.PLAYER_RADIUS + 20, helpers.urchinNearbyScratch);
       for (let ui = 0; ui < localAnimals.length; ui++) {
         const ur = localAnimals[ui];
@@ -655,10 +654,9 @@ export function stepPlayersAndWorldCore(
         const distU = Math.hypot(dxU, dyU);
         if (distU <= CONFIG.PLAYER_RADIUS + ur.radius + 4) {
           p.lastUrchinPrickAt = now;
-          const nxU = distU > 0.01 ? dxU / distU : 1;
-          const nyU = distU > 0.01 ? dyU / distU : 0;
-          p.kbVx = nxU * 165;
-          p.kbVy = nyU * 165;
+          const invD = distU > 0.01 ? 1 / distU : 0;
+          p.kbVx = (distU > 0.01 ? dxU * invD : 1) * 165;
+          p.kbVy = (distU > 0.01 ? dyU * invD : 0) * 165;
           ctx.combatService.applyEnvironmentalDamage(p, CONFIG.URCHIN_PRICK_DAMAGE, 'Pricked by a Spiny Sea Urchin', envCb);
           break;
         }

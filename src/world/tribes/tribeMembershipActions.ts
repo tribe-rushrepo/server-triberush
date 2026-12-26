@@ -160,13 +160,24 @@ export function respondToLeaveRequestCore(
     tribe.pendingLeaveRequests.delete(targetPlayerId);
     return { ok: false, error: 'Member not found in Tribe.' };
   }
+  if (!tribe.pendingLeaveRequests.has(targetPlayerId)) {
+    return { ok: false, error: 'No pending leave request from this member.' };
+  }
+  if (targetRec.role === 'chief' || targetPlayerId === actor.id || targetPlayerId === tribe.leaderId) {
+    tribe.pendingLeaveRequests.delete(targetPlayerId);
+    return { ok: false, error: 'The Chief cannot leave their Tribe.' };
+  }
   if (actorRole === 'high_chief' && isExecutiveTribeRole(targetRec.role)) {
     return { ok: false, error: 'Only the Chief holds jurisdiction over High Chief.' };
   }
 
+  const targetPlayer = playersById.get(targetPlayerId);
+  if (accept && targetPlayer && Date.now() < targetPlayer.combatUntil) {
+    return { ok: false, error: `${targetPlayer.username} is currently in Combat Mode.` };
+  }
+
   tribe.pendingLeaveRequests.delete(targetPlayerId);
   targetRec.leaveRequestedAt = null;
-  const targetPlayer = playersById.get(targetPlayerId);
 
   if (!accept) {
     return { ok: true, accepted: false, targetPlayer, tribeTag: tribe.tag };

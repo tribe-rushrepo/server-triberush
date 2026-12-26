@@ -6,6 +6,7 @@ import {
 import type { WorldRoomContext } from '../roomContext.js';
 
 export const GRAB_STRUGGLE_STEP = 17; // ~6 rapid H presses / mobile taps to break free!
+export const GRAB_STRUGGLE_MIN_INTERVAL_MS = 65;
 export const VENOM_TICK_INTERVAL_MS = 2000;
 export const VENOM_TICK_DAMAGE = 3;
 
@@ -96,6 +97,8 @@ export function handleGrabStruggleCore(
   now: number = Date.now()
 ): boolean {
   if (player.isDead || typeof player.grabbedByAnimalId !== 'number') return false;
+  if (now - (player.lastGrabStruggleAt || 0) < GRAB_STRUGGLE_MIN_INTERVAL_MS) return false;
+  player.lastGrabStruggleAt = now;
   const predator = ctx.animalService.animalsById.get(player.grabbedByAnimalId);
   if (!predator || predator.isDead || predator.grabTargetPlayerId !== player.id) {
     releasePlayerFromGrabBiteCore(ctx, player, false, now);
@@ -165,13 +168,18 @@ export function stepPlayerVenomAndGrabCore(
       ctx.emitPlayerEvent(player.id, { type: 'VENOM_STATE', active: false, remainingMs: 0, tickDamage: 0 });
     } else if (now >= (player.venomNextTickAt || 0)) {
       player.venomNextTickAt = now + VENOM_TICK_INTERVAL_MS;
+      const pLayer = player.worldLayer || 'surface';
+      const pInst = pLayer === 'mineshaft' ? (player.worldLayerInstanceId || 0) : 0;
       ctx.combatService.applyEnvironmentalDamage(
         player,
         VENOM_TICK_DAMAGE,
         player.venomSourceName || 'Cobra Venom',
         {
-          onSpawnDrop: (itemId, count, ox, oy, dur) => ctx.spawnGroundDrop(itemId, count, ox, oy, undefined, undefined, false, dur),
-          onBroadcastProximityEvent: (x, y, payload) => ctx.broadcastProximityEvent(x, y, payload),
+          onSpawnDrop: (itemId, count, ox, oy, dur) => ctx.spawnGroundDrop(itemId, count, ox, oy, undefined, undefined, false, dur, pLayer, pInst),
+          onBroadcastProximityEvent: (x, y, payload) =>
+            pLayer === 'surface'
+              ? ctx.broadcastProximityEvent(x, y, payload)
+              : ctx.undergroundService.broadcastToLayer(ctx, pLayer, pInst, payload, { x, y, maxDist: 1800 }),
           onBroadcastGlobalEvent: (payload) => ctx.emitRosterEvent(payload),
           onSendPlayerEvent: (pid, payload) => ctx.emitPlayerEvent(pid, payload),
           onSyncInventory: (v) => ctx.syncPlayerInventory(v),

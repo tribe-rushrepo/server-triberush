@@ -2,6 +2,8 @@ import { CONFIG } from '../../../config/index.js';
 import type { ActiveWorldPlayer, ItemId, WorldAnimalEntity } from '../../../models/types.js';
 import { ANIMAL_RESPAWN_MS, ANIMAL_SPECIES } from '../../AnimalService.js';
 import { isDeerProtectedFromAttacker } from '../../animals/biomeWildlifeCatalog.js';
+import { isSameWorldLayer } from '../../underground/UndergroundService.js';
+import { isPlayerOnSurfaceLayer } from '../player/playerStateGuards.js';
 import { BUSH_FRUIT_ITEMS, type WorldRoomContext } from '../roomContext.js';
 
 export function isOwnProtectedBuild(
@@ -35,12 +37,16 @@ export function emitInfinityDeflectFx(
   });
 }
 
-export function buildLimitlessCombatCallbacks(ctx: WorldRoomContext) {
+export function buildLimitlessCombatCallbacks(ctx: WorldRoomContext, victimRef?: Pick<ActiveWorldPlayer, 'worldLayer' | 'worldLayerInstanceId'>) {
+  const layer = victimRef?.worldLayer || 'surface';
+  const inst = layer === 'mineshaft' ? (victimRef?.worldLayerInstanceId || 0) : 0;
   return {
     onSpawnDrop: (itemId: ItemId, count: number, ox: number, oy: number, dur?: number) =>
-      ctx.spawnGroundDrop(itemId, count, ox, oy, undefined, undefined, false, dur),
+      ctx.spawnGroundDrop(itemId, count, ox, oy, undefined, undefined, false, dur, layer, inst),
     onBroadcastProximityEvent: (x: number, y: number, payload: Record<string, unknown>) =>
-      ctx.broadcastProximityEvent(x, y, payload),
+      layer === 'surface'
+        ? ctx.broadcastProximityEvent(x, y, payload)
+        : ctx.undergroundService.broadcastToLayer(ctx, layer, inst, payload, { x, y, maxDist: CONFIG.EVENT_AOI_RADIUS }),
     onBroadcastGlobalEvent: (payload: Record<string, unknown>) => ctx.emitRosterEvent(payload),
     onSendPlayerEvent: (pid: string, payload: Record<string, unknown>) =>
       ctx.emitPlayerEvent(pid, payload),
@@ -71,6 +77,7 @@ export function applyLimitlessDamageToPlayer(params: {
 }): boolean {
   const { ctx, actor, target, kbVx, kbVy, weaponId, weaponLabel, now, ignoreIframes, oneHitKill } = params;
   if (target.id === actor.id || target.isDead) return false;
+  if (!isSameWorldLayer(actor, target)) return false;
   if (target.isAirborneInViper && weaponId !== 'ah1z_viper') return false;
   if (ctx.tribeManager.areAllies(actor, target)) return false;
 
@@ -78,7 +85,7 @@ export function applyLimitlessDamageToPlayer(params: {
     emitInfinityDeflectFx(ctx, target, actor.x, actor.y);
     return false;
   }
-  if (!oneHitKill && now < target.spawnProtectedUntil) {
+  if (now < target.spawnProtectedUntil) {
     return false;
   }
   if (!ignoreIframes && !oneHitKill && now - target.lastDamagedAt < CONFIG.HIT_IFRAME_MS) {
@@ -120,7 +127,7 @@ export function applyLimitlessDamageToPlayer(params: {
     actor.score += 150;
     const attackerLabel = actor.tribeTag ? `[${actor.tribeTag}] ${actor.username}` : actor.username;
     const cause = `Eliminated by ${attackerLabel} with ${weaponLabel}`;
-    ctx.combatService.handlePlayerDeath(target, actor, cause, buildLimitlessCombatCallbacks(ctx), weaponLabel);
+    ctx.combatService.handlePlayerDeath(target, actor, cause, buildLimitlessCombatCallbacks(ctx, target), weaponLabel);
     ctx.emitRosterEvent({
       type: 'LEADERBOARD_SYNC',
       entries: ctx.getLeaderboardEntries()
@@ -147,7 +154,7 @@ export function applyLimitlessDamageToAnimal(params: {
   oneHitKill?: boolean;
 }): boolean {
   const { ctx, actor, animal, kbVx, kbVy, weaponId, now, oneHitKill } = params;
-  if (animal.isDead || animal.isHiddenByCycle) return false;
+  if (animal.isDead || animal.isHiddenByCycle || !isPlayerOnSurfaceLayer(actor)) return false;
   if (isDeerProtectedFromAttacker(actor, animal.kind)) return false;
   if (!oneHitKill && now - animal.lastDamagedAt < CONFIG.HIT_IFRAME_MS) return false;
 
@@ -241,6 +248,7 @@ export function destroyEnvironmentInLimitlessRadius(params: {
   maxOps?: number;
 }): number {
   const { ctx, actor, cx, cy, radius, dmg, now } = params;
+  if (!isPlayerOnSurfaceLayer(actor)) return 0;
   const maxOps = params.maxOps ?? 36;
   let ops = 0;
   let dirtyWorld = false;

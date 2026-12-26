@@ -11,6 +11,7 @@ import {
 } from './BenchAndFloorHandler.js';
 import { buildTownhallWallColliders } from './BoxHutInteriorHelper.js';
 import { packAndVanishTribeBaseCore } from './TotemLifecycleHandler.js';
+import { isPlayerOnSurfaceLayer } from '../player/playerStateGuards.js';
 import type { WorldRoomContext } from '../roomContext.js';
 
 const NO_SHELTER = Object.freeze({ nearCampfire: false, insideHut: false });
@@ -338,7 +339,7 @@ export function handleUpgradeTotemCore(
   totemId: number
 ): { ok: boolean; totem?: WorldPlacedTotem; error?: string } {
   const player = ctx.playersById.get(playerId);
-  if (!player || player.isDead) return { ok: false, error: 'Player not available.' };
+  if (!player || player.isDead || !isPlayerOnSurfaceLayer(player)) return { ok: false, error: 'Player not available.' };
 
   const totem = ctx.placedTotems.get(totemId);
   if (!totem) return { ok: false, error: 'Tribe Totem not found.' };
@@ -385,7 +386,7 @@ export function handleSetHutHomeCore(
   structureId: number
 ): { ok: boolean; error?: string } {
   const player = ctx.playersById.get(playerId);
-  if (!player || player.isDead) return { ok: false, error: 'Player not available.' };
+  if (!player || player.isDead || !isPlayerOnSurfaceLayer(player)) return { ok: false, error: 'Player not available.' };
   const s = ctx.placedStructures.get(structureId);
   if (!s || (s.kind !== 'hut' && s.kind !== 'hut_box' && s.kind !== 'townhall')) return { ok: false, error: 'Hut or Townhall not found.' };
   if (s.ownerId !== player.id && (!player.tribeId || s.tribeId !== player.tribeId)) {

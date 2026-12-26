@@ -456,7 +456,7 @@ export interface SavedBlueprintChestItem {
   dy: number;
   variant?: 'chest' | 'barrel';
   signItemId?: ItemId | null;
-  items?: Array<[number, ItemId, number]>; // Sparse [slotIndex, itemId, count] preserving chest loot!
+  items?: Array<[number, ItemId, number] | [number, ItemId, number, number]>; // Sparse [slotIndex, itemId, count, optionalDurability]
 }
 
 export interface SavedBlueprintFloorTileItem {
@@ -646,7 +646,7 @@ export interface ActiveWorldPlayer {
   bowLastFiredAt?: number;
   m82Ammo?: number;
   m82LastShotAt?: number;
-  grabbedByAnimalId?: number | null;
+  grabbedByAnimalId?: number | null; lastGrabStruggleAt?: number;
   grabImmunityUntil?: number;
   venomUntil?: number; venomNextTickAt?: number; venomSourceName?: string | null;
   electrifiedUntil?: number; electrifiedNextTickAt?: number;

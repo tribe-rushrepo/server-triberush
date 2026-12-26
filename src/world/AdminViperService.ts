@@ -48,6 +48,7 @@ import {
   stepViperProjectilesCore
 } from './adminViperCombatHelper.js';
 import { clearSeatedBenchForPlayer, getEffectiveStructureTiles } from './handlers/building/BenchAndFloorHandler.js';
+import { findOccludingWallOrClosedGate } from './handlers/building/StructureWallOcclusionHelper.js';
 import type { WorldRoomContext } from './handlers/roomContext.js';
 
 function normalizeAngle(a: number): number {
@@ -211,13 +212,18 @@ export class AdminViperService {
 
     const sideSign = prevSeat === 'gunner' ? 1 : -1;
     const perp = viper.heading + (Math.PI / 2) * sideSign;
-    let outX = viper.x + Math.cos(perp) * 146;
-    let outY = viper.y + Math.sin(perp) * 146;
-    if (ctx.world.overlapsWaterOrMud(outX, outY, 24) || ctx.world.overlapsUndergroundPortal(outX, outY, 28)) {
-      outX = viper.x - Math.cos(perp) * 146;
-      outY = viper.y - Math.sin(perp) * 146;
+    const candAngles = [perp, perp + Math.PI, viper.heading + Math.PI, viper.heading];
+    let resolved = ctx.world.resolvePlayerPosition(viper.x, viper.y, CONFIG.PLAYER_RADIUS);
+    for (let i = 0; i < candAngles.length; i++) {
+      const candX = viper.x + Math.cos(candAngles[i]) * 146;
+      const candY = viper.y + Math.sin(candAngles[i]) * 146;
+      if (ctx.world.overlapsWaterOrMud(candX, candY, 24) || ctx.world.overlapsUndergroundPortal(candX, candY, 28)) continue;
+      const r = ctx.world.resolvePlayerPosition(candX, candY, CONFIG.PLAYER_RADIUS);
+      if (!findOccludingWallOrClosedGate(viper.x, viper.y, r.x, r.y, ctx.placedWalls.values(), ctx.placedStructures.values())) {
+        resolved = r;
+        break;
+      }
     }
-    const resolved = ctx.world.resolvePlayerPosition(outX, outY, CONFIG.PLAYER_RADIUS);
     player.x = resolved.x;
     player.y = resolved.y;
     player.vx = 0;

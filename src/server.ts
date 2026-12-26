@@ -12,36 +12,35 @@ import { tribeRushAuthService } from './services/AuthService.js';
 import { playerSaveService, sanitizeGameSettings, sanitizeTouchHudLayout } from './services/PlayerSaveService.js';
 import { worldPersistenceService } from './services/WorldPersistenceService.js';
 import { webSocketManager } from './websocket/WebSocketManager.js';
+import { buildAllowedOriginSet, isOriginAllowed } from './websocket/originAndIpHelper.js';
 import { SsoExchangeSchema } from './websocket/schemas.js';
 
 const fastify = Fastify({
-  trustProxy: CONFIG.TRUST_PROXY,
+  trustProxy:
+    CONFIG.TRUST_PROXY === false
+      ? false
+      : (_address: string, hop: number) => hop < (CONFIG.TRUST_PROXY as number),
   logger: {
     level: CONFIG.NODE_ENV === 'development' ? 'info' : 'warn'
   }
 });
 
 async function main() {
-  if (
-    CONFIG.NODE_ENV === 'production' &&
-    CONFIG.JWT_SECRET === 'marble_games_shared_dev_jwt_secret_key_2026_wallrush'
-  ) {
+  const allowedOrigins = buildAllowedOriginSet(CONFIG.CORS_ORIGINS);
+  if (CONFIG.IS_PRODUCTION && allowedOrigins.size === 0) {
     console.warn(
-      '[TRIBERUSH-SECURITY] WARNING: Using default development JWT_SECRET in production. Set JWT_SECRET env variable!'
+      '[TRIBERUSH-SECURITY] CORS_ORIGINS is empty in production; browser origins will be rejected until CORS_ORIGINS is configured.'
     );
   }
-
-  const allowedOrigins = CONFIG.CORS_ORIGINS
-    ? CONFIG.CORS_ORIGINS.split(',')
-        .map((o) => o.trim())
-        .filter(Boolean)
-    : true;
+  webSocketManager.setAllowedOrigins(allowedOrigins);
 
   await fastify.register(cors, {
-    origin: allowedOrigins,
+    origin: (origin, cb) => {
+      cb(null, isOriginAllowed(origin, allowedOrigins, CONFIG.IS_PRODUCTION));
+    },
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     allowedHeaders: ['Content-Type', 'Authorization'],
-    credentials: true
+    credentials: false
   });
 
   await fastify.register(rateLimit, {
@@ -201,6 +200,10 @@ async function main() {
       if (!verified) {
         return reply.status(401).send({ error: 'Invalid or expired token.' });
       }
+      const profile = await tribeRushAuthService.getPlayerByIdAsync(verified.playerId, undefined, false);
+      if (profile?.isBanned) {
+        return reply.status(403).send({ error: 'Your account is suspended.' });
+      }
       const body = req.body as { layout?: unknown } | null | undefined;
       if (!body || typeof body !== 'object' || !('layout' in body)) {
         return reply.status(400).send({ error: 'Missing layout field.' });
@@ -231,6 +234,10 @@ async function main() {
       if (!verified) {
         return reply.status(401).send({ error: 'Invalid or expired token.' });
       }
+      const profile = await tribeRushAuthService.getPlayerByIdAsync(verified.playerId, undefined, false);
+      if (profile?.isBanned) {
+        return reply.status(403).send({ error: 'Your account is suspended.' });
+      }
       const body = req.body as { settings?: unknown } | null | undefined;
       if (!body || typeof body !== 'object' || !('settings' in body)) {
         return reply.status(400).send({ error: 'Missing settings field.' });
@@ -252,7 +259,7 @@ async function main() {
   fastify.get('/ws', { websocket: true }, (socket, req: any) => {
     const token = String(req.query?.token || '');
     const guestName = typeof req.query?.guestName === 'string' ? req.query.guestName : undefined;
-    webSocketManager.handleConnection(socket as any, token, guestName);
+    webSocketManager.handleConnection(socket as any, token, guestName, req);
   });
 
   // Tune HTTP keep-alive above typical reverse-proxy idle windows (Render/Cloudflare 60s)

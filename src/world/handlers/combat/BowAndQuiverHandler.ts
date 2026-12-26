@@ -3,6 +3,7 @@ import { getItemDef, getMaxStack } from '../../../data/items/index.js';
 import type { ActiveWorldPlayer, InventorySlotItem, WorldPlacedChest } from '../../../models/types.js';
 import { findElevatedWatchtowerForPoint } from '../building/StructureWallOcclusionHelper.js';
 import { getPlayerWorldLayer } from '../../underground/UndergroundService.js';
+import { isPlayerGrabbedOrParalyzed } from '../player/playerStateGuards.js';
 import type { WorldRoomContext } from '../roomContext.js';
 
 export function ensureQuiverSlots(
@@ -124,6 +125,9 @@ export function computeBowMovementMultiplier(player: ActiveWorldPlayer, now: num
   speedMult: number;
   allowSprint: boolean;
 } {
+  if (player.bowChargeStartedAt && player.bowChargeStartedAt > 0 && !isHoldingHuntingBow(player)) {
+    player.bowChargeStartedAt = 0;
+  }
   if (isBowDrawing(player, now)) {
     const charge = computeBowCharge(player, now);
     const mult = Math.max(0.48, Math.min(0.86, 0.86 - 0.38 * Math.pow(charge, 1.15)));
@@ -199,6 +203,12 @@ export function handleMoveQuiverSlotCore(
   if (toSource === 'inventory' && (toSlot < 0 || toSlot >= player.unlockedSlots)) {
     return { ok: false, error: 'Cannot drop into locked Backpack slots.' };
   }
+  if (fromSource === 'chest' && (!chest || fromSlot < 0 || fromSlot >= CONFIG.CHEST_SLOTS)) {
+    return { ok: false, error: 'Invalid chest slot.' };
+  }
+  if (toSource === 'chest' && (!chest || toSlot < 0 || toSlot >= CONFIG.CHEST_SLOTS)) {
+    return { ok: false, error: 'Invalid chest slot.' };
+  }
   if (fromSource === toSource && fromSlot === toSlot) return { ok: true };
 
   const srcArr = fromSource === 'quiver' ? qSlots : fromSource === 'inventory' ? player.inventory : chest!.slots;
@@ -230,6 +240,10 @@ export function handleMoveQuiverSlotCore(
   player.urgentInventorySaveAt = Date.now() + 1500;
   ctx.syncPlayerInventory(player);
   if (chest) {
+    const chestTotem =
+      ctx.totemService.findTotemForTribe(chest.ownerTribeId, ctx.placedTotems.values()) ||
+      ctx.totemService.findTotemForOwner(chest.ownerId, ctx.placedTotems.values());
+    ctx.syncStandingBaseAutosave(chestTotem?.tribeId || chestTotem?.ownerId || chest.ownerTribeId || chest.ownerId);
     ctx.emitPlayerEvent(player.id, { type: 'CHEST_STATE', chestId: chest.id, slots: chest.slots });
   }
   return { ok: true };
@@ -277,7 +291,13 @@ export function handleBowActionCore(
 ): { ok: boolean; fired?: boolean; charge?: number; damage?: number; error?: string } {
   const player = ctx.playersById.get(playerId);
   if (!player || player.isDead) return { ok: false, error: 'Player not available.' };
-  if (player.seatedBenchId || player.aboardBoatId) {
+  if (
+    player.seatedBenchId ||
+    player.aboardBoatId ||
+    player.aboardTankId ||
+    player.aboardViperId ||
+    isPlayerGrabbedOrParalyzed(player, now)
+  ) {
     clearBowStateForPlayer(player);
     return { ok: false };
   }
@@ -355,6 +375,8 @@ export function handleBowActionCore(
       isNpc: false,
       x: muzzleX,
       y: muzzleY,
+      originX: player.x,
+      originY: player.y,
       angle: player.angle,
       charge,
       elevatedWatchtowerId: shooterWatchtower ? shooterWatchtower.id : null,
@@ -368,11 +390,16 @@ export function handleBowActionCore(
   ctx.syncPlayerInventory(player);
   const def = getItemDef('wooden_bow');
   if (def) {
-    ctx.broadcastProximityEvent(player.x, player.y, {
+    const reloadPayload = {
       type: 'PLAYER_BOW_RELOAD',
       shortId: player.shortId,
       reloadMs: CONFIG.BOW_RELOAD_MS
-    });
+    };
+    if (arrowLayer === 'surface') {
+      ctx.broadcastProximityEvent(player.x, player.y, reloadPayload);
+    } else {
+      ctx.undergroundService.broadcastToLayer(ctx, arrowLayer, arrowInst, reloadPayload, { x: player.x, y: player.y, maxDist: CONFIG.EVENT_AOI_RADIUS });
+    }
   }
   return { ok: true, fired: true, charge, damage: arrow.damage };
 }

@@ -3,6 +3,9 @@ import type { ItemCombatConfig } from '../../../data/items/index.js';
 import type { ActiveWorldPlayer, ItemId } from '../../../models/types.js';
 import { clearLimitlessStateForPlayer } from './AdminLimitlessHandler.js';
 import { emitInfinityDeflectFx, isPlayerProtectedByInfinity } from './LimitlessDestructionHelper.js';
+import { findOccludingWallOrClosedGate } from '../building/StructureWallOcclusionHelper.js';
+import { isSameWorldLayer } from '../../underground/UndergroundService.js';
+import { isPlayerOnSurfaceLayer } from '../player/playerStateGuards.js';
 import type { WorldRoomContext } from '../roomContext.js';
 
 export interface PolearmComboStageSpec {
@@ -159,11 +162,15 @@ export function handleAdminPolearmSwingCore(
   // Resolve PvP hits with full 360-deg ring support on N2 and extended Cryo reach on N1-N5
   let pvpHits = 0;
   const prevKills = player.pvpKills;
+  const pLayer = player.worldLayer || 'surface';
+  const pInst = pLayer === 'mineshaft' ? (player.worldLayerInstanceId || 0) : 0;
   const combatCallbacks = {
     onSpawnDrop: (itemId: ItemId, count: number, ox: number, oy: number, dur?: number) =>
-      ctx.spawnGroundDrop(itemId, count, ox, oy, undefined, undefined, false, dur),
+      ctx.spawnGroundDrop(itemId, count, ox, oy, undefined, undefined, false, dur, pLayer, pInst),
     onBroadcastProximityEvent: (x: number, y: number, payload: Record<string, unknown>) =>
-      ctx.broadcastProximityEvent(x, y, payload),
+      pLayer === 'surface'
+        ? ctx.broadcastProximityEvent(x, y, payload)
+        : ctx.undergroundService.broadcastToLayer(ctx, pLayer, pInst, payload, { x, y, maxDist: CONFIG.EVENT_AOI_RADIUS }),
     onBroadcastGlobalEvent: (payload: Record<string, unknown>) => ctx.emitRosterEvent(payload),
     onSendPlayerEvent: (pid: string, payload: Record<string, unknown>) =>
       ctx.emitPlayerEvent(pid, payload),
@@ -176,9 +183,11 @@ export function handleAdminPolearmSwingCore(
 
   for (let i = 0; i < nearbyPlayers.length; i++) {
     const target = nearbyPlayers[i];
-    if (target.id === player.id || target.isDead) continue;
+    if (target.id === player.id || target.isDead || target.isAirborneInViper) continue;
+    if (!isSameWorldLayer(player, target)) continue;
     if (ctx.tribeManager.areAllies(player, target)) continue;
     if (now - target.lastDamagedAt < CONFIG.HIT_IFRAME_MS) continue;
+    if (pLayer === 'surface' && findOccludingWallOrClosedGate(player.x, player.y, target.x, target.y, ctx.placedWalls.values(), ctx.placedStructures.values())) continue;
 
     const dx = target.x - player.x;
     const dy = target.y - player.y;
@@ -266,7 +275,8 @@ export function handleAdminPolearmSwingCore(
   }
 
   const animalStats = buildCombatStatsForPolearmStage(spec);
-  const animalHits = ctx.animalService.resolveMeleeAnimalHits(
+  const animalHits = isPlayerOnSurfaceLayer(player)
+    ? ctx.animalService.resolveMeleeAnimalHits(
     player,
     'admin_frost_polearm',
     animalStats,
@@ -289,8 +299,13 @@ export function handleAdminPolearmSwingCore(
         }
       }
     },
-    now
-  );
+    now,
+    undefined,
+    undefined,
+    ctx.placedWalls.values(),
+    ctx.placedStructures.values()
+  )
+    : 0;
 
   ctx.broadcastProximityEvent(player.x, player.y, {
     type: 'POLEARM_COMBO_FX',

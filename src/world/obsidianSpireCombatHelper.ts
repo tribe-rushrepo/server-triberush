@@ -117,7 +117,7 @@ export function collectHostilesInRadius(
 
   // 1. Enemy Players (highest priority = 0; ignores owner, Tribe members, underground, spawn-protected)
   for (const p of ctx.playersById.values()) {
-    if (p.isDead || p.id === spire.ownerId) continue;
+    if (p.isDead || p.id === spire.ownerId || p.isAirborneInViper) continue;
     if (p.worldLayer && p.worldLayer !== 'surface') continue;
     if (activeTribeId && p.tribeId === activeTribeId) continue;
     if (now < p.spawnProtectedUntil) continue;
@@ -171,7 +171,7 @@ export function detonateMagmaShellCore(
 
   // 1. Hostile Players (Owner & Tribe immune!)
   for (const victim of ctx.playersById.values()) {
-    if (victim.isDead || victim.id === spire.ownerId) continue;
+    if (victim.isDead || victim.id === spire.ownerId || victim.isAirborneInViper) continue;
     if (victim.worldLayer && victim.worldLayer !== 'surface') continue;
     if (activeTribeId && victim.tribeId === activeTribeId) continue;
     if (now < victim.spawnProtectedUntil) continue;
@@ -299,7 +299,7 @@ export function strikeElectricBoltCore(
 
   // 1. Hostile Players inside 160px massive strike hitbox -> instant shock + silent 2-minute persistent Electrified!
   for (const victim of ctx.playersById.values()) {
-    if (victim.isDead || victim.id === spire.ownerId) continue;
+    if (victim.isDead || victim.id === spire.ownerId || victim.isAirborneInViper) continue;
     if (victim.worldLayer && victim.worldLayer !== 'surface') continue;
     if (activeTribeId && victim.tribeId === activeTribeId) continue;
     if (now < victim.spawnProtectedUntil) continue;

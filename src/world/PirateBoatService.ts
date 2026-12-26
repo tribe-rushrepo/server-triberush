@@ -1,6 +1,9 @@
 import { CONFIG } from '../config/index.js';
-import type { ActiveWorldPlayer, WorldPirateBoat } from '../models/types.js';
+import type { ActiveWorldPlayer, WorldPirateBoat, WorldPlacedStructure, WorldPlacedWall } from '../models/types.js';
 import type { SeededWorld } from './SeededWorld.js';
+import { findOccludingWallOrClosedGate } from './handlers/building/StructureWallOcclusionHelper.js';
+import { clearBowStateForPlayer } from './handlers/combat/BowAndQuiverHandler.js';
+import { isPlayerGrabbedOrParalyzed, isPlayerOnSurfaceLayer } from './handlers/player/playerStateGuards.js';
 import {
   classifyArchipelagoPoint,
   getArchipelagoCoastalDistance
@@ -200,11 +203,16 @@ export class PirateBoatService {
     world: SeededWorld;
     boats: Map<number, WorldPirateBoat>;
     playersById: Map<string, ActiveWorldPlayer>;
+    placedWalls?: Iterable<WorldPlacedWall>;
+    placedStructures?: Iterable<WorldPlacedStructure>;
     onBoatUpdated: (boat: WorldPirateBoat) => void;
     onPlayerNotice?: (msg: string) => void;
   }): { ok: boolean; boarded?: boolean; steering?: boolean; error?: string } {
-    const { player, boat, action, world, boats, playersById, onBoatUpdated, onPlayerNotice } = params;
+    const { player, boat, action, world, boats, playersById, placedWalls, placedStructures, onBoatUpdated, onPlayerNotice } = params;
     if (player.isDead) return { ok: false, error: 'Cannot use boat while dead.' };
+    if (!isPlayerOnSurfaceLayer(player)) return { ok: false, error: 'Return to the surface first.' };
+    if (player.aboardTankId || player.aboardViperId || player.seatedBenchId) return { ok: false, error: 'Exit your current seat or vehicle first.' };
+    if (isPlayerGrabbedOrParalyzed(player)) return { ok: false, error: 'Cannot interact with a Boat while immobilized.' };
 
     if (action === 'ladder') {
       const ladders = getBoatLadderWorldPoints(boat);
@@ -226,13 +234,6 @@ export class PirateBoatService {
             const onPier = world.isPointOnWalkablePier(cand.x, cand.y);
             const info = classifyArchipelagoPoint(cand.x, cand.y, world.size);
             if (onPier || world.size < 50000 || !info.blocksFoot) {
-              if (boat.helmPlayerId === player.id) {
-                boat.helmPlayerId = null;
-                boat.helmShortId = 0;
-              }
-              player.aboardBoatId = null;
-              player.boatLocalX = 0;
-              player.boatLocalY = 0;
               const settled = resolvePlayerOutOfBoats(
                 boats.values(),
                 cand.x,
@@ -241,6 +242,20 @@ export class PirateBoatService {
                 world,
                 CONFIG.PLAYER_RADIUS
               );
+              if (
+                placedWalls &&
+                placedStructures &&
+                findOccludingWallOrClosedGate(boat.x, boat.y, settled.x, settled.y, placedWalls, placedStructures)
+              ) {
+                continue;
+              }
+              if (boat.helmPlayerId === player.id) {
+                boat.helmPlayerId = null;
+                boat.helmShortId = 0;
+              }
+              player.aboardBoatId = null;
+              player.boatLocalX = 0;
+              player.boatLocalY = 0;
               player.x = settled.x;
               player.y = settled.y;
               onBoatUpdated(boat);
@@ -268,6 +283,15 @@ export class PirateBoatService {
       }
 
       const boardStarboard = dStarboard < dPort;
+      const ladderTarget = boardStarboard ? ladders.starboard : ladders.port;
+      if (
+        placedWalls &&
+        placedStructures &&
+        findOccludingWallOrClosedGate(player.x, player.y, ladderTarget.x, ladderTarget.y, placedWalls, placedStructures)
+      ) {
+        return { ok: false, error: 'Blocked by a wall or closed gate.' };
+      }
+      clearBowStateForPlayer(player);
       player.aboardBoatId = boat.id;
       player.boatLocalX = BOAT_LADDER_LOCAL_X;
       player.boatLocalY = boardStarboard ? 108 : -108;
@@ -346,10 +370,12 @@ export class PirateBoatService {
     boats: Map<number, WorldPirateBoat>;
     world: SeededWorld;
     playersById: Map<string, ActiveWorldPlayer>;
+    placedWalls?: Iterable<WorldPlacedWall>;
+    placedStructures?: Iterable<WorldPlacedStructure>;
     onBoatUpdated: (boat: WorldPirateBoat) => void;
     onPlayerNotice?: (msg: string) => void;
   }): { handled: boolean; ok: boolean; error?: string } {
-    const { player, boats, world, playersById, onBoatUpdated, onPlayerNotice } = params;
+    const { player, boats, world, playersById, placedWalls, placedStructures, onBoatUpdated, onPlayerNotice } = params;
     if (boats.size === 0) return { handled: false, ok: false };
 
     if (player.aboardBoatId) {
@@ -378,6 +404,8 @@ export class PirateBoatService {
           world,
           boats,
           playersById,
+          placedWalls,
+          placedStructures,
           onBoatUpdated,
           onPlayerNotice
         });
@@ -391,6 +419,8 @@ export class PirateBoatService {
           world,
           boats,
           playersById,
+          placedWalls,
+          placedStructures,
           onBoatUpdated,
           onPlayerNotice
         });
@@ -422,6 +452,8 @@ export class PirateBoatService {
       world,
       boats,
       playersById,
+      placedWalls,
+      placedStructures,
       onBoatUpdated,
       onPlayerNotice
     });

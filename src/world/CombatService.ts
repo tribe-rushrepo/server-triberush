@@ -1,6 +1,7 @@
 import { CONFIG } from '../config/index.js';
 import { getItemDef, type ItemCombatConfig } from '../data/items/index.js';
-import type { ActiveWorldPlayer, ItemId } from '../models/types.js';
+import type { ActiveWorldPlayer, ItemId, WorldPlacedStructure, WorldPlacedWall } from '../models/types.js';
+import { findOccludingWallOrClosedGate } from './handlers/building/StructureWallOcclusionHelper.js';
 import type { TribeManager } from './TribeManager.js';
 
 export interface CombatCallbacks {
@@ -112,7 +113,9 @@ export class CombatService {
     stats: ItemCombatConfig,
     nearbyPlayers: ReadonlyArray<ActiveWorldPlayer>,
     tribeManager: TribeManager,
-    callbacks: CombatCallbacks
+    callbacks: CombatCallbacks,
+    placedWalls?: Iterable<WorldPlacedWall>,
+    placedStructures?: Iterable<WorldPlacedStructure>
   ): number {
     if (attacker.isDead || stats.combatDmg <= 0) return 0;
 
@@ -146,6 +149,14 @@ export class CombatService {
       const inSpearCorridor =
         isSpear && proj > 0 && proj <= maxReach && perpDist <= CONFIG.PLAYER_RADIUS + 20;
       if (dot < 0.32 && !inSpearCorridor) continue;
+      if (
+        placedWalls &&
+        placedStructures &&
+        (!attacker.worldLayer || attacker.worldLayer === 'surface') &&
+        findOccludingWallOrClosedGate(attacker.x, attacker.y, target.x, target.y, placedWalls, placedStructures)
+      ) {
+        continue;
+      }
 
       // Phase 5: 10s Server-Authoritative Spawn Protection Shield blocks PvP damage & knockback
       if (now < target.spawnProtectedUntil) {
@@ -292,6 +303,9 @@ export class CombatService {
     victim.kbVy = 0;
     victim.bowChargeStartedAt = 0;
     victim.bowReloadUntil = 0;
+    victim.venomUntil = 0;
+    victim.venomNextTickAt = 0;
+    victim.grabbedByAnimalId = null;
     if (victim.polearmStanceActive) {
       victim.polearmStanceActive = false;
       victim.polearmComboStage = 0;

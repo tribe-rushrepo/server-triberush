@@ -8,6 +8,40 @@ const parseIntSafe = (raw: string | undefined, fallback: number): number => {
   return Number.isFinite(n) && n > 0 ? Math.floor(n) : fallback;
 };
 
+const parseTrustProxy = (raw: string | undefined): number | false => {
+  const clean = (raw || '').trim().toLowerCase();
+  if (clean === 'false' || clean === '0') return false;
+  const n = Number(clean);
+  if (Number.isInteger(n) && n > 0 && n <= 8) return n;
+  return 1;
+};
+
+const isTestRunner =
+  process.argv.includes('--test') ||
+  process.execArgv.includes('--test') ||
+  Boolean(process.env.NODE_TEST_CONTEXT) ||
+  process.env.NODE_ENV === 'test';
+const NODE_ENV = process.env.NODE_ENV || (isTestRunner ? 'test' : 'production');
+const IS_PRODUCTION = NODE_ENV === 'production';
+
+const KNOWN_INSECURE_SECRETS = new Set([
+  'marble_games_shared_dev_jwt_secret_key_2026_wallrush',
+  'gun-roulette-dev-secret-key-change-in-prod-12345'
+]);
+
+function resolveJwtSecret(): string {
+  const raw = (process.env.JWT_SECRET || '').trim().replace(/^["']|["']$/g, '');
+  if (raw.length >= 32 && !KNOWN_INSECURE_SECRETS.has(raw)) {
+    return raw;
+  }
+  if (IS_PRODUCTION) {
+    throw new Error(
+      `[TRIBERUSH-SECURITY] JWT_SECRET must be set to a random string of at least 32 characters in production (received length ${raw.length}).`
+    );
+  }
+  return raw || crypto.randomBytes(48).toString('hex');
+}
+
 export function rollRandomWorldSeed(): number {
   return crypto.randomInt(10000000, 2147483640);
 }
@@ -15,18 +49,18 @@ export function rollRandomWorldSeed(): number {
 export const CONFIG = {
   PORT: parseIntSafe(process.env.PORT, 3004),
   HOST: process.env.HOST || '0.0.0.0',
-  NODE_ENV: process.env.NODE_ENV || 'development',
-  TRUST_PROXY: process.env.TRUST_PROXY !== 'false',
+  NODE_ENV,
+  IS_PRODUCTION,
+  TRUST_PROXY: parseTrustProxy(process.env.TRUST_PROXY),
 
   // Regional Server Identity (Asia / Europe / International)
   REGION_ID: (process.env.REGION_ID || 'asia').trim().toLowerCase(),
   REGION_NAME: (process.env.REGION_NAME || 'Asia').trim(),
   MAX_PLAYERS: parseIntSafe(process.env.MAX_PLAYERS, 100),
-  CORS_ORIGINS: (process.env.CORS_ORIGINS || '').trim(),
+  CORS_ORIGINS: (process.env.CORS_ORIGINS || process.env.CORS_ORIGIN || '').trim(),
 
   // Shared HMAC secret (matches Marble Games Hub for SSO & session verification)
-  JWT_SECRET:
-    process.env.JWT_SECRET || 'marble_games_shared_dev_jwt_secret_key_2026_wallrush',
+  JWT_SECRET: resolveJwtSecret(),
   SESSION_TTL_SECONDS: 60 * 60 * 24 * 7, // 7 days
 
   // Marble Games Hub Auth Server URL for Federated SSO Exchange

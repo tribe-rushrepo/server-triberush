@@ -13,6 +13,8 @@ import {
   VIPER_SIDEWINDER_COUNT
 } from '../../../models/viperTypes.js';
 import type { TribeRushAuthService } from '../../../services/AuthService.js';
+import { clearBowStateForPlayer } from '../combat/BowAndQuiverHandler.js';
+import { isPlayerGrabbedOrParalyzed, isPlayerOnSurfaceLayer } from '../player/playerStateGuards.js';
 import type { WorldRoomContext } from '../roomContext.js';
 
 export function isViperSummonAlias(token: string): boolean {
@@ -133,6 +135,9 @@ export async function handlePlaceAdminViperAsync(params: {
   }
 
   const grant = await authService.verifyAdminGrantAsync(player.id, VIPER_GRANT_KEY, { forceFresh: true });
+  if (ctx.playersById.get(playerId) !== player || player.isDead || !isPlayerOnSurfaceLayer(player)) {
+    return { ok: false, error: 'Player not available.' };
+  }
   if (!grant.allowed) {
     revokeAdminViperState(ctx, player, grant.reason || 'no_grant_row');
     return { ok: false, error: 'Missing active AH-1Z Viper SQL grant.' };
@@ -264,16 +269,25 @@ export async function handleViperInteractAsync(params: {
     if (viper.ownerId !== player.id && viper.pilotPlayerId !== player.id) {
       return { ok: false, error: 'Only the Viper pilot can eject the Front Gunner.' };
     }
+    if (viper.altitude > 0.14) {
+      return { ok: false, error: 'Land the AH-1Z Viper before ejecting crew.' };
+    }
     if (viper.gunnerPlayerId) {
       const g = ctx.playersById.get(viper.gunnerPlayerId);
-      if (g) ctx.adminViperService.dismountPlayerFromViper(ctx, g, true, true);
+      if (g) ctx.adminViperService.dismountPlayerFromViper(ctx, g, true, false);
     }
     return { ok: true };
   }
 
   if (action === 'recall') {
     if (!player.isAdmin || viper.ownerId !== player.id) return { ok: false, error: 'Unauthorized.' };
+    if (viper.altitude > 0.14) {
+      return { ok: false, error: 'Land the AH-1Z Viper before recalling it.' };
+    }
     const grant = await authService.verifyAdminGrantAsync(player.id, VIPER_GRANT_KEY, { forceFresh: true });
+    if (ctx.playersById.get(playerId) !== player || player.isDead || ctx.placedVipers.get(viperId) !== viper) {
+      return { ok: false, error: 'AH-1Z Viper unavailable.' };
+    }
     if (!grant.allowed) {
       revokeAdminViperState(ctx, player, grant.reason || 'revoked_on_recall');
       return { ok: false, error: 'Admin Viper grant revoked.' };
@@ -290,7 +304,8 @@ export async function handleViperInteractAsync(params: {
   if (player.aboardBoatId || player.aboardTankId) {
     return { ok: false, error: 'Exit your current vehicle before boarding the AH-1Z Viper.' };
   }
-  if (player.worldLayer && player.worldLayer !== 'surface') return { ok: false, error: 'Must be on the surface.' };
+  if (!isPlayerOnSurfaceLayer(player)) return { ok: false, error: 'Must be on the surface.' };
+  if (isPlayerGrabbedOrParalyzed(player, now)) return { ok: false, error: 'Cannot board while immobilized.' };
   if (viper.altitude > 0.22) {
     return { ok: false, error: 'The AH-1Z Viper must land before crew can board.' };
   }
@@ -309,6 +324,19 @@ export async function handleViperInteractAsync(params: {
       return { ok: false, error: 'Only authorized Admins can pilot the AH-1Z Viper.' };
     }
     const grant = await authService.verifyAdminGrantAsync(player.id, VIPER_GRANT_KEY, { forceFresh: true });
+    if (
+      ctx.playersById.get(playerId) !== player ||
+      player.isDead ||
+      !isPlayerOnSurfaceLayer(player) ||
+      player.aboardBoatId ||
+      player.aboardTankId ||
+      isPlayerGrabbedOrParalyzed(player) ||
+      ctx.placedVipers.get(viperId) !== viper ||
+      viper.altitude > 0.22 ||
+      Math.hypot(player.x - viper.x, player.y - viper.y) > 335
+    ) {
+      return { ok: false, error: 'Unable to board AH-1Z Viper.' };
+    }
     if (!grant.allowed) {
       revokeAdminViperState(ctx, player, grant.reason || 'no_grant_row');
       return { ok: false, error: 'Missing active AH-1Z Viper SQL grant.' };
@@ -317,6 +345,7 @@ export async function handleViperInteractAsync(params: {
     if (viper.pilotPlayerId && viper.pilotPlayerId !== player.id) {
       return { ok: false, error: 'Pilot seat is already occupied.' };
     }
+    clearBowStateForPlayer(player);
     viper.pilotPlayerId = player.id;
     viper.pilotShortId = player.shortId;
     player.aboardViperId = viper.id;
@@ -328,14 +357,17 @@ export async function handleViperInteractAsync(params: {
     return { ok: true };
   }
 
-  // Front CPG / Gunner Seat (near M197 chin gatling): Tribe members or Admins
-  const canBoardGunner = player.isAdmin || Boolean(viper.tribeId && player.tribeId && player.tribeId === viper.tribeId);
+  // Front CPG / Gunner Seat (near M197 chin gatling): Same-Tribe members or Viper-granted Admins
+  const canBoardGunner =
+    (player.isAdmin && Boolean(player.hasAdminViper)) ||
+    Boolean(viper.tribeId && player.tribeId && player.tribeId === viper.tribeId);
   if (!canBoardGunner) {
     return { ok: false, error: 'Only Tribe members can board the Front M197 Gunner seat.' };
   }
   if (viper.gunnerPlayerId && viper.gunnerPlayerId !== player.id) {
     return { ok: false, error: 'Front M197 Gunner seat is already occupied.' };
   }
+  clearBowStateForPlayer(player);
   viper.gunnerPlayerId = player.id;
   viper.gunnerShortId = player.shortId;
   // Hand over M197 cleanly: clear any held trigger from rear pilot!

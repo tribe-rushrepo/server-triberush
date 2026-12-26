@@ -127,7 +127,12 @@ export class AdminObsidianSpireService {
     ctx.emitRosterEvent({ type: 'SPIRE_REMOVED', spireId: spire.id });
   }
 
-  public canPlaceSpireAt(ctx: WorldRoomContext, x: number, y: number): { ok: boolean; error?: string } {
+  public canPlaceSpireAt(
+    ctx: WorldRoomContext,
+    x: number,
+    y: number,
+    opts?: { ignoreObstacles?: boolean }
+  ): { ok: boolean; error?: string } {
     const pad = 280;
     if (!Number.isFinite(x) || !Number.isFinite(y) || x < pad || x > ctx.world.size - pad || y < pad || y > ctx.world.size - pad) {
       return { ok: false, error: 'Too close to the world edge.' };
@@ -138,7 +143,7 @@ export class AdminObsidianSpireService {
     if (ctx.world.overlapsUndergroundPortal(x, y, 128)) {
       return { ok: false, error: 'Blocked by a Cave or Mineshaft entrance.' };
     }
-    if (ctx.world.overlapsAnySolid(x, y, 62)) {
+    if (!opts?.ignoreObstacles && ctx.world.overlapsAnySolid(x, y, 62)) {
       return { ok: false, error: 'Blocked by trees, rocks, or existing obstacles.' };
     }
     for (const other of ctx.placedObsidianSpires.values()) {

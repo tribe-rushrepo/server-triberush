@@ -1,6 +1,7 @@
 import { CONFIG } from '../../../config/index.js';
 import type { InventorySlotItem, WorldPlacedStructure } from '../../../models/types.js';
 import type { WorldRoomContext } from '../roomContext.js';
+import { isPlayerOnSurfaceLayer } from '../player/playerStateGuards.js';
 
 export type WindmillActionType =
   | 'load_2'
@@ -20,7 +21,7 @@ export function handleWindmillActionCore(
   count?: number
 ): { ok: boolean; structure?: WorldPlacedStructure; error?: string } {
   const player = ctx.playersById.get(playerId);
-  if (!player || player.isDead) return { ok: false, error: 'Player not available.' };
+  if (!player || player.isDead || !isPlayerOnSurfaceLayer(player)) return { ok: false, error: 'Player not available.' };
   const s = ctx.placedStructures.get(structureId);
   if (!s || s.kind !== 'windmill') return { ok: false, error: 'Windmill not found.' };
 
@@ -150,7 +151,7 @@ export function handleComposterConvertCore(
   action: 'convert' | 'load' | 'collect' = 'convert'
 ): { ok: boolean; converted?: number; collected?: number; error?: string } {
   const player = ctx.playersById.get(playerId);
-  if (!player || player.isDead) return { ok: false, error: 'Player not available.' };
+  if (!player || player.isDead || !isPlayerOnSurfaceLayer(player)) return { ok: false, error: 'Player not available.' };
   const s = ctx.placedStructures.get(structureId);
   if (!s || s.kind !== 'composter') return { ok: false, error: 'Composter not found.' };
 
@@ -318,7 +319,7 @@ export function handleToggleWallGateCore(
   structureId: number
 ): { ok: boolean; gateOpen?: boolean; error?: string } {
   const player = ctx.playersById.get(playerId);
-  if (!player || player.isDead) return { ok: false, error: 'Player not available.' };
+  if (!player || player.isDead || !isPlayerOnSurfaceLayer(player)) return { ok: false, error: 'Player not available.' };
   const s = ctx.placedStructures.get(structureId);
   if (!s || s.kind !== 'wall_gate') return { ok: false, error: 'Wall Gate not found.' };
 

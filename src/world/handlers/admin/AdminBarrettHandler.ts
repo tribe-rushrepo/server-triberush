@@ -11,6 +11,8 @@ import {
   isPlayerProtectedByInfinity
 } from './LimitlessDestructionHelper.js';
 import { isDeerProtectedFromAttacker } from '../../animals/biomeWildlifeCatalog.js';
+import { isSameWorldLayer } from '../../underground/UndergroundService.js';
+import { isPlayerGrabbedOrParalyzed, isPlayerOnSurfaceLayer } from '../player/playerStateGuards.js';
 import {
   findElevatedWatchtowerForPoint,
   getClosedWallGateHalfExtents,
@@ -246,10 +248,11 @@ export async function handleBarrettReloadAsync(params: {
   const { ctx, playerId, authService } = params;
   const now = params.now ?? Date.now();
   const player = ctx.playersById.get(playerId);
-  if (!player || player.isDead) return { ok: false };
+  if (!player || player.isDead || player.aboardTankId || player.aboardViperId) return { ok: false };
   if (player.inventory[player.activeSlot]?.itemId !== BARRETT_ITEM_ID) return { ok: false };
 
   const live = await authService.verifyAdminGrantAsync(playerId, BARRETT_M82_GRANT_KEY);
+  if (ctx.playersById.get(playerId) !== player || player.isDead || player.inventory[player.activeSlot]?.itemId !== BARRETT_ITEM_ID) return { ok: false };
   if (!live.allowed) {
     stripBarrettRevoked(ctx, player, live.reason || 'revoked_on_reload');
     return { ok: false, error: 'Barrett M82A1 grant revoked.' };
@@ -286,11 +289,13 @@ export async function handleBarrettFireAsync(params: {
   const now = params.now ?? Date.now();
   const isAds = Boolean(params.isAds);
   const player = ctx.playersById.get(playerId);
-  if (!player || player.isDead) return { ok: false };
-  if (now < (player.domainParalyzedUntil || 0)) return { ok: false };
+  if (!player || player.isDead || player.aboardTankId || player.aboardViperId) return { ok: false };
+  if (isPlayerGrabbedOrParalyzed(player, now)) return { ok: false };
   if (player.inventory[player.activeSlot]?.itemId !== BARRETT_ITEM_ID) return { ok: false };
 
   const live = await authService.verifyAdminGrantAsync(playerId, BARRETT_M82_GRANT_KEY);
+  if (ctx.playersById.get(playerId) !== player || player.isDead || player.aboardTankId || player.aboardViperId || isPlayerGrabbedOrParalyzed(player, now)) return { ok: false };
+  if (player.inventory[player.activeSlot]?.itemId !== BARRETT_ITEM_ID) return { ok: false };
   if (!live.allowed) {
     stripBarrettRevoked(ctx, player, live.reason || 'revoked_on_fire');
     return { ok: false, error: 'Barrett M82A1 grant revoked.' };
@@ -334,14 +339,13 @@ export async function handleBarrettFireAsync(params: {
 
   let bestT = 1.0001;
   let bestHit: RayHit | null = null;
-  const shooterWatchtower = findElevatedWatchtowerForPoint(
-    ctx.placedStructures.values(),
-    player.x,
-    player.y
-  );
+  const onSurface = isPlayerOnSurfaceLayer(player);
+  const shooterWatchtower = onSurface
+    ? findElevatedWatchtowerForPoint(ctx.placedStructures.values(), player.x, player.y)
+    : null;
   const isElevated = shooterWatchtower !== null;
 
-  if (!isElevated) {
+  if (onSurface && !isElevated) {
     for (const wall of ctx.placedWalls.values()) {
       const { halfW, halfH } = getWallHalfExtents(wall);
       if (Math.abs(wall.x - midX) > halfW + segHalf || Math.abs(wall.y - midY) > halfH + segHalf) continue;
@@ -353,48 +357,50 @@ export async function handleBarrettFireAsync(params: {
     }
   }
 
-  for (const s of ctx.placedStructures.values()) {
-    if (s.kind === 'wall_gate' && (s.gateOpen || isElevated)) continue;
-    if (s.kind === 'watchtower' && shooterWatchtower && s.id === shooterWatchtower.id) continue;
-    if (s.kind !== 'wall_gate' && s.kind !== 'hut' && s.kind !== 'hut_box' && s.kind !== 'townhall' && s.kind !== 'dock_hut' && s.kind !== 'watchtower') continue;
-    let halfW: number;
-    let halfH: number;
-    if (s.kind === 'wall_gate') {
-      const ext = getClosedWallGateHalfExtents(s);
-      halfW = ext.halfW;
-      halfH = ext.halfH;
-    } else {
-      const eff = getEffectiveStructureTiles(s.tilesW, s.tilesH, s.rotationQuarter);
-      halfW = (eff.tilesW * CONFIG.BUILD_GRID_SIZE) / 2;
-      halfH = (eff.tilesH * CONFIG.BUILD_GRID_SIZE) / 2;
+  if (onSurface) {
+    for (const s of ctx.placedStructures.values()) {
+      if (s.kind === 'wall_gate' && (s.gateOpen || isElevated)) continue;
+      if (s.kind === 'watchtower' && shooterWatchtower && s.id === shooterWatchtower.id) continue;
+      if (s.kind !== 'wall_gate' && s.kind !== 'hut' && s.kind !== 'hut_box' && s.kind !== 'townhall' && s.kind !== 'dock_hut' && s.kind !== 'watchtower') continue;
+      let halfW: number;
+      let halfH: number;
+      if (s.kind === 'wall_gate') {
+        const ext = getClosedWallGateHalfExtents(s);
+        halfW = ext.halfW + 3;
+        halfH = ext.halfH + 3;
+      } else {
+        const eff = getEffectiveStructureTiles(s.tilesW, s.tilesH, s.rotationQuarter);
+        halfW = (eff.tilesW * CONFIG.BUILD_GRID_SIZE) / 2;
+        halfH = (eff.tilesH * CONFIG.BUILD_GRID_SIZE) / 2;
+      }
+      if (Math.abs(s.x - midX) > halfW + segHalf || Math.abs(s.y - midY) > halfH + segHalf) continue;
+      const t = segmentIntersectsAabb(ax, ay, bx, by, s.x - halfW, s.x + halfW, s.y - halfH, s.y + halfH);
+      if (t !== null && t < bestT) {
+        bestT = t;
+        bestHit = { kind: 'structure', t, x: ax + (bx - ax) * t, y: ay + (by - ay) * t, structureId: s.id };
+      }
     }
-    if (Math.abs(s.x - midX) > halfW + segHalf || Math.abs(s.y - midY) > halfH + segHalf) continue;
-    const t = segmentIntersectsAabb(ax, ay, bx, by, s.x - halfW, s.x + halfW, s.y - halfH, s.y + halfH);
-    if (t !== null && t < bestT) {
-      bestT = t;
-      bestHit = { kind: 'structure', t, x: ax + (bx - ax) * t, y: ay + (by - ay) * t, structureId: s.id };
-    }
-  }
 
-  for (const tr of ctx.world.queryNearbyTrees(midX, midY)) {
-    if (tr.destroyedAt !== null) continue;
-    const t = segmentToCircleT(ax, ay, bx, by, tr.x, tr.y, tr.trunkRadius + 2);
-    if (t !== null && t < bestT) {
-      bestT = t;
-      bestHit = { kind: 'obstacle', t, x: ax + (bx - ax) * t, y: ay + (by - ay) * t };
+    for (const tr of ctx.world.queryNearbyTrees(midX, midY)) {
+      if (tr.destroyedAt !== null) continue;
+      const t = segmentToCircleT(ax, ay, bx, by, tr.x, tr.y, tr.trunkRadius + 2);
+      if (t !== null && t < bestT) {
+        bestT = t;
+        bestHit = { kind: 'obstacle', t, x: ax + (bx - ax) * t, y: ay + (by - ay) * t };
+      }
     }
-  }
-  for (const rk of ctx.world.queryNearbyRocks(midX, midY)) {
-    if (rk.destroyedAt !== null) continue;
-    const t = segmentToCircleT(ax, ay, bx, by, rk.x, rk.y, rk.radius + 2);
-    if (t !== null && t < bestT) {
-      bestT = t;
-      bestHit = { kind: 'obstacle', t, x: ax + (bx - ax) * t, y: ay + (by - ay) * t };
+    for (const rk of ctx.world.queryNearbyRocks(midX, midY)) {
+      if (rk.destroyedAt !== null) continue;
+      const t = segmentToCircleT(ax, ay, bx, by, rk.x, rk.y, rk.radius + 2);
+      if (t !== null && t < bestT) {
+        bestT = t;
+        bestHit = { kind: 'obstacle', t, x: ax + (bx - ax) * t, y: ay + (by - ay) * t };
+      }
     }
   }
 
   for (const p of ctx.playersById.values()) {
-    if (p.isDead || p.id === player.id || p.isAirborneInViper) continue;
+    if (p.isDead || p.id === player.id || p.isAirborneInViper || !isSameWorldLayer(player, p)) continue;
     if (ctx.tribeManager.areAllies(player, p)) continue;
     const t = segmentToCircleT(ax, ay, bx, by, p.x, p.y, CONFIG.PLAYER_RADIUS + 4);
     if (t !== null && t < bestT) {
@@ -403,7 +409,7 @@ export async function handleBarrettFireAsync(params: {
     }
   }
 
-  if (ctx.npcTribeService) {
+  if (onSurface && ctx.npcTribeService) {
     for (const n of ctx.npcTribeService.queryNearbyNpcs(midX, midY, segHalf + 40)) {
       if (n.isDead) continue;
       const t = segmentToCircleT(ax, ay, bx, by, n.x, n.y, n.radius + 5);
@@ -414,13 +420,15 @@ export async function handleBarrettFireAsync(params: {
     }
   }
 
-  for (const a of ctx.animalService.queryNearby(midX, midY, segHalf + 40)) {
-    if (a.isDead || a.isHiddenByCycle || a.isAirborne) continue;
-    if (isDeerProtectedFromAttacker(player, a.kind)) continue;
-    const t = segmentToCircleT(ax, ay, bx, by, a.x, a.y, a.radius + 5);
-    if (t !== null && t < bestT) {
-      bestT = t;
-      bestHit = { kind: 'animal', t, x: ax + (bx - ax) * t, y: ay + (by - ay) * t, animalId: a.id };
+  if (onSurface) {
+    for (const a of ctx.animalService.queryNearby(midX, midY, segHalf + 40)) {
+      if (a.isDead || a.isHiddenByCycle || a.isAirborne) continue;
+      if (isDeerProtectedFromAttacker(player, a.kind)) continue;
+      const t = segmentToCircleT(ax, ay, bx, by, a.x, a.y, a.radius + 5);
+      if (t !== null && t < bestT) {
+        bestT = t;
+        bestHit = { kind: 'animal', t, x: ax + (bx - ax) * t, y: ay + (by - ay) * t, animalId: a.id };
+      }
     }
   }
 

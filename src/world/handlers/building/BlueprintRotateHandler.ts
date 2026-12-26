@@ -1,8 +1,12 @@
 import { CONFIG } from '../../../config/index.js';
 import type { RotationQuarter, WallOrientation } from '../../../models/types.js';
-import { getEffectiveStructureTiles, releaseSeatedPlayersOnBench } from './BenchAndFloorHandler.js';
+import { getEffectiveStructureTiles } from './BenchAndFloorHandler.js';
 import { doesWallOverlapAnyStructure } from './BoxHutInteriorHelper.js';
+import { unregisterStructureCollidersCore } from './buildingLimitHelper.js';
+import { isPlayerOnSurfaceLayer } from '../player/playerStateGuards.js';
 import { snapGridLine, snapTileCenter, type WorldRoomContext } from '../roomContext.js';
+
+const BLUEPRINT_ROTATE_MAX_DIST = 340;
 
 export function handleBlueprintRotateEntityCore(
   ctx: WorldRoomContext,
@@ -12,13 +16,21 @@ export function handleBlueprintRotateEntityCore(
 ): { ok: boolean; error?: string } {
   const player = ctx.playersById.get(playerId);
   if (!player || player.isDead) return { ok: false, error: 'Player not available.' };
+  if (!isPlayerOnSurfaceLayer(player)) return { ok: false, error: 'Return to the surface to rotate structures.' };
   if (ctx.countPlayerItem(player, 'blueprint') < 1) {
     return { ok: false, error: 'Hold a Base Blueprint to rotate structures.' };
+  }
+  const now = Date.now();
+  if (now < player.combatUntil) {
+    return { ok: false, error: 'Cannot rotate structures during Combat Mode.' };
   }
 
   if (targetKind === 'torch') {
     const torch = ctx.placedTorches.get(targetId);
     if (!torch) return { ok: false, error: 'Long Torch not found.' };
+    if (Math.hypot(torch.x - player.x, torch.y - player.y) > BLUEPRINT_ROTATE_MAX_DIST) {
+      return { ok: false, error: 'Walk closer to rotate this Long Torch.' };
+    }
     if (!ctx.canTribeManageEntity(player, torch.ownerId, torch.ownerTribeId)) {
       return { ok: false, error: 'Only Tribe builders can rotate this Long Torch.' };
     }
@@ -40,6 +52,13 @@ export function handleBlueprintRotateEntityCore(
         ok: false,
         error: 'Only the Tribe Host or members with Build Permission can rotate this structure.'
       };
+    }
+    const reach = s.kind === 'townhall' ? 420 : BLUEPRINT_ROTATE_MAX_DIST;
+    if (Math.hypot(s.x - player.x, s.y - player.y) > reach) {
+      return { ok: false, error: 'Walk closer to rotate this structure.' };
+    }
+    if (s.lastDamagedAt > 0 && now - s.lastDamagedAt < CONFIG.BLUEPRINT_RAID_LOCK_MS) {
+      return { ok: false, error: 'Raid Lock active: structure took damage within the last 60s.' };
     }
     if (
       s.kind !== 'watchtower' &&
@@ -94,15 +113,7 @@ export function handleBlueprintRotateEntityCore(
       s.tilesH = eff.tilesH;
       s.rotationQuarter = nextRot;
     } else {
-      if (s.kind === 'wall_gate') {
-        ctx.world.removeBoxCollider('structure', s.id, s.x, s.y, 70, 70);
-        ctx.world.removeSolidCollider('structure', s.id, s.x, s.y, 72);
-      } else if (s.kind === 'hut_box') {
-        ctx.world.removeBoxHutColliders(s.id, s.x, s.y);
-      } else if (s.kind === 'bench_chair') {
-        ctx.world.removeBoxCollider('structure', s.id, s.x, s.y, 68, 68);
-        releaseSeatedPlayersOnBench(ctx, s.id);
-      }
+      unregisterStructureCollidersCore(ctx, s);
       s.rotationQuarter = nextRot;
       if (s.kind === 'bench_chair') {
         const eff = getEffectiveStructureTiles(2, 1, s.rotationQuarter);
@@ -127,6 +138,12 @@ export function handleBlueprintRotateEntityCore(
       ok: false,
       error: 'Only the Tribe Host or members with Build Permission can rotate this wall.'
     };
+  }
+  if (Math.hypot(wall.x - player.x, wall.y - player.y) > BLUEPRINT_ROTATE_MAX_DIST) {
+    return { ok: false, error: 'Walk closer to rotate this wall.' };
+  }
+  if (wall.lastDamagedAt > 0 && now - wall.lastDamagedAt < CONFIG.BLUEPRINT_RAID_LOCK_MS) {
+    return { ok: false, error: 'Raid Lock active: wall took damage within the last 60s.' };
   }
   const wallClaims = ctx.totemService.findClaimsForTribe(
     wall.tribeId ?? player.tribeId,

@@ -3,6 +3,7 @@ import { COOK_INPUT_COST_MAP, RAW_TO_COOKED_MEAT } from '../../../data/items/foo
 import { getItemDef } from '../../../data/items/index.js';
 import type { ItemId, StationFuelKind, WorldPlacedStructure } from '../../../models/types.js';
 import type { WorldRoomContext } from '../roomContext.js';
+import { isPlayerOnSurfaceLayer } from '../player/playerStateGuards.js';
 import { applyScaledStationFuel, formatFuelDurationMmSs } from './FurnaceSmeltHandler.js';
 
 export function isStructureLit(s: Pick<WorldPlacedStructure, 'litUntil'>, now = Date.now()): boolean {
@@ -36,7 +37,7 @@ export function handleFeedStructureCore(
   count?: number
 ): { ok: boolean; litUntil?: number; fuelUsed?: StationFuelKind; error?: string } {
   const player = ctx.playersById.get(playerId);
-  if (!player || player.isDead) return { ok: false, error: 'Player not available.' };
+  if (!player || player.isDead || !isPlayerOnSurfaceLayer(player)) return { ok: false, error: 'Player not available.' };
 
   const s = ctx.placedStructures.get(structureId);
   if (!s || (s.kind !== 'campfire' && s.kind !== 'cooking_pot' && s.kind !== 'furnace')) {
@@ -202,7 +203,7 @@ export function handleCookMeatCore(
   count?: number
 ): { ok: boolean; cookedItemId?: ItemId; cookedCount?: number; queuedCount?: number; error?: string } {
   const player = ctx.playersById.get(playerId);
-  if (!player || player.isDead) return { ok: false, error: 'Player not available.' };
+  if (!player || player.isDead || !isPlayerOnSurfaceLayer(player)) return { ok: false, error: 'Player not available.' };
 
   const s = ctx.placedStructures.get(structureId);
   if (!s || s.kind !== 'cooking_pot') {
@@ -302,7 +303,7 @@ export function handleCollectCookedCore(
   cookedItemId?: ItemId
 ): { ok: boolean; collected?: Partial<Record<ItemId, number>>; totalTaken?: number; error?: string } {
   const player = ctx.playersById.get(playerId);
-  if (!player || player.isDead) return { ok: false, error: 'Player not available.' };
+  if (!player || player.isDead || !isPlayerOnSurfaceLayer(player)) return { ok: false, error: 'Player not available.' };
 
   const s = ctx.placedStructures.get(structureId);
   if (!s || s.kind !== 'cooking_pot') {
@@ -325,7 +326,7 @@ export function handleCollectCookedCore(
   if (!out) return { ok: false, error: 'No cooked food ready to collect.' };
 
   const targets: ItemId[] = cookedItemId
-    ? (out[cookedItemId] || 0) > 0
+    ? Object.prototype.hasOwnProperty.call(out, cookedItemId) && (out[cookedItemId] || 0) > 0
       ? [cookedItemId]
       : []
     : Object.keys(out).filter((k) => (out[k] || 0) > 0);

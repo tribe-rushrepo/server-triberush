@@ -7,6 +7,9 @@ import type {
 import { classifyArchipelagoPoint } from '../../terrain/islandArchipelago.js';
 import { displacePlayersOverlappingBoat } from '../../pirateBoatCollision.js';
 import { snapGridLine, snapTileCenter, type WorldRoomContext } from '../roomContext.js';
+import { checkChestBuildLimits, checkStructureBuildLimits, checkTorchBuildLimits, checkWallBuildLimits } from './buildingLimitHelper.js';
+import { clearBowStateForPlayer } from '../combat/BowAndQuiverHandler.js';
+import { isPlayerOnSurfaceLayer } from '../player/playerStateGuards.js';
 import { placePoleBannerCore } from './PoleBannerHandler.js';
 import { isBucketItem, isHoeItem, isPickaxeItem, isShovelItem } from '../../FarmingService.js';
 import { clearCollidingResourcesAtCircle, getStructurePlacementSpec, isMultiTileStructureKind } from './StructurePlacementMeta.js';
@@ -51,6 +54,7 @@ export function handleUseOrPlaceItemCore(
   if (!itemDef) return { ok: false };
 
   const now = Date.now();
+  clearBowStateForPlayer(player);
 
   if (itemDef.food) {
     if (player.lastEatAt && now - player.lastEatAt < CONFIG.EAT_COOLDOWN_MS) {
@@ -126,6 +130,7 @@ export function placeBuildableEntityCore(
   onConsumeCost: () => number | void
 ): PlaceBuildableResult {
   if (!itemDef.placeable) return { ok: false };
+  if (!isPlayerOnSurfaceLayer(player)) return { ok: false, error: 'Structures can only be built on the surface.' };
   if (itemDef.inDevelopment) return { ok: false, error: `${itemDef.name} is currently In Development.` };
   const placeCfg = itemDef.placeable;
   const now = Date.now();
@@ -279,22 +284,10 @@ export function placeBuildableEntityCore(
       restoreRelocatedIfFailed();
       return { ok: false, error: `[${npcZone.tribeTag}] NPC Tribe spawn zone is protected. Defeat their Totem first.` };
     }
-    if (ctx.world.overlapsWaterOrMud(placeX, placeY, CONFIG.TOTEM_RADIUS + 14)) {
-      restoreRelocatedIfFailed();
-      return { ok: false, error: 'Cannot place Tribe Totem in water or mud.' };
-    }
-    if (ctx.world.isPointInTallgrass(placeX, placeY, CONFIG.TOTEM_RADIUS + 8)) {
-      restoreRelocatedIfFailed();
-      return { ok: false, error: 'Cannot place Tribe Totem in tallgrass.' };
-    }
-    if (ctx.farmingService.hasFarmlandInRect(placeX, placeY, CONFIG.TOTEM_RADIUS + 4, CONFIG.TOTEM_RADIUS + 4)) {
-      restoreRelocatedIfFailed();
-      return { ok: false, error: 'Cannot place Tribe Totem on Farmland Soil.' };
-    }
-    if (ctx.world.overlapsAnyNonResourceSolid(placeX, placeY, CONFIG.TOTEM_RADIUS + 10)) {
-      restoreRelocatedIfFailed();
-      return { ok: false, error: 'Blocked by obstacle.' };
-    }
+    if (ctx.world.overlapsWaterOrMud(placeX, placeY, CONFIG.TOTEM_RADIUS + 14)) { restoreRelocatedIfFailed(); return { ok: false, error: 'Cannot place Tribe Totem in water or mud.' }; }
+    if (ctx.world.isPointInTallgrass(placeX, placeY, CONFIG.TOTEM_RADIUS + 8)) { restoreRelocatedIfFailed(); return { ok: false, error: 'Cannot place Tribe Totem in tallgrass.' }; }
+    if (ctx.farmingService.hasFarmlandInRect(placeX, placeY, CONFIG.TOTEM_RADIUS + 4, CONFIG.TOTEM_RADIUS + 4)) { restoreRelocatedIfFailed(); return { ok: false, error: 'Cannot place Tribe Totem on Farmland Soil.' }; }
+    if (ctx.world.overlapsAnyNonResourceSolid(placeX, placeY, CONFIG.TOTEM_RADIUS + 10)) { restoreRelocatedIfFailed(); return { ok: false, error: 'Blocked by obstacle.' }; }
     for (const s of ctx.placedStructures.values()) {
       const shw = (s.tilesW * CONFIG.BUILD_GRID_SIZE) / 2;
       const shh = (s.tilesH * CONFIG.BUILD_GRID_SIZE) / 2;
@@ -391,18 +384,10 @@ export function placeBuildableEntityCore(
     return res.ok ? { ok: true, action: 'floor_tile_placed' } : { ok: false, error: res.error };
   }
 
-  // 2. Placing a Chest or Storage Barrel (capped at 20 per survivor)
+  // 2. Placing a Chest or Storage Barrel (capped per survivor & world)
   if (placeCfg.kind === 'chest') {
-    let ownedChests = 0;
-    for (const existingChest of ctx.placedChests.values()) {
-      if (existingChest.ownerId === player.id) ownedChests += 1;
-    }
-    if (ownedChests >= CONFIG.MAX_CHESTS_PER_PLAYER) {
-      return {
-        ok: false,
-        error: `Maximum ${CONFIG.MAX_CHESTS_PER_PLAYER} placed chests or barrels per survivor.`
-      };
-    }
+    const chestCapErr = checkChestBuildLimits(ctx, player.id);
+    if (chestCapErr) return { ok: false, error: chestCapErr };
     const placeX = snapTileCenter(rawX);
     const placeY = snapTileCenter(rawY);
     if (Math.hypot(placeX - player.x, placeY - player.y) > placeCfg.maxDistance + 48) {
@@ -471,6 +456,8 @@ export function placeBuildableEntityCore(
 
   // 3. Placing a Bird's-Eye Line-Placed Long Torch (snaps onto grid lines like a wall!)
   if (placeCfg.kind === 'torch') {
+    const torchCapErr = checkTorchBuildLimits(ctx, player.id);
+    if (torchCapErr) return { ok: false, error: torchCapErr };
     const torchOri: WallOrientation = orientation === 'v' ? 'v' : 'h';
     const placeX = snapGridLine(rawX);
     const placeY = snapGridLine(rawY);
@@ -510,6 +497,8 @@ export function placeBuildableEntityCore(
 
   // 4. Placing a Wall (2-tile Wooden Wall or 1x1 Wooden Wall)
   if (placeCfg.kind === 'wall') {
+    const wallCapErr = checkWallBuildLimits(ctx, player.id);
+    if (wallCapErr) return { ok: false, error: wallCapErr };
     const wallOri: WallOrientation = orientation === 'v' ? 'v' : 'h';
     const length = placeCfg.length ?? CONFIG.WALL_LENGTH;
     const is1x1Wall = length <= CONFIG.WALL_1X1_LENGTH + 4;
@@ -596,6 +585,8 @@ export function placeBuildableEntityCore(
   // 5. Multi-Tile Structures (Hut, Box Hut, Windmill, Composter, Watchtower, Campfire, Cooking Pot, Dock Hut)
   if (isMultiTileStructureKind(placeCfg.kind)) {
     const sKind: StructureKind = placeCfg.kind;
+    const structCapErr = checkStructureBuildLimits(ctx, player.id, sKind);
+    if (structCapErr) return { ok: false, error: structCapErr };
     const spec = getStructurePlacementSpec(sKind);
     const resolvedRot: RotationQuarter =
       spec.rotatable && typeof rotationQuarter === 'number'

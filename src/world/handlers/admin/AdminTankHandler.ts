@@ -10,6 +10,8 @@ import {
   TANK_ITEM_ID
 } from '../../../models/tankTypes.js';
 import type { TribeRushAuthService } from '../../../services/AuthService.js';
+import { clearBowStateForPlayer } from '../combat/BowAndQuiverHandler.js';
+import { isPlayerGrabbedOrParalyzed, isPlayerOnSurfaceLayer } from '../player/playerStateGuards.js';
 import type { WorldRoomContext } from '../roomContext.js';
 
 export function isTankSummonAlias(token: string): boolean {
@@ -131,6 +133,9 @@ export async function handlePlaceAdminTankAsync(params: {
   }
 
   const grant = await authService.verifyAdminGrantAsync(player.id, TANK_GRANT_KEY, { forceFresh: true });
+  if (ctx.playersById.get(playerId) !== player || player.isDead || !isPlayerOnSurfaceLayer(player)) {
+    return { ok: false, error: 'Player not available.' };
+  }
   if (!grant.allowed) {
     revokeAdminTankState(ctx, player, grant.reason || 'no_grant_row');
     return { ok: false, error: 'Missing active M1A2 Abrams SQL grant.' };
@@ -278,8 +283,9 @@ export async function handleTankInteractAsync(params: {
     ctx.adminTankService.dismountPlayerFromTank(ctx, player, true);
     return { ok: true };
   }
-  if (player.aboardBoatId) return { ok: false, error: 'Leave the Boat before boarding a Tank.' };
-  if (player.worldLayer && player.worldLayer !== 'surface') return { ok: false, error: 'Must be on the surface.' };
+  if (player.aboardBoatId || player.aboardViperId) return { ok: false, error: 'Exit your current vehicle before boarding a Tank.' };
+  if (!isPlayerOnSurfaceLayer(player)) return { ok: false, error: 'Must be on the surface.' };
+  if (isPlayerGrabbedOrParalyzed(player, now)) return { ok: false, error: 'Cannot board while immobilized.' };
   if (Math.hypot(player.x - tank.x, player.y - tank.y) > 250) {
     return { ok: false, error: 'Walk closer to board the M1A2 Abrams.' };
   }
@@ -295,6 +301,18 @@ export async function handleTankInteractAsync(params: {
       return { ok: false, error: 'Only authorized Admins can drive the M1A2 Abrams.' };
     }
     const grant = await authService.verifyAdminGrantAsync(player.id, TANK_GRANT_KEY, { forceFresh: true });
+    if (
+      ctx.playersById.get(playerId) !== player ||
+      player.isDead ||
+      !isPlayerOnSurfaceLayer(player) ||
+      player.aboardBoatId ||
+      player.aboardViperId ||
+      isPlayerGrabbedOrParalyzed(player) ||
+      ctx.placedTanks.get(tankId) !== tank ||
+      Math.hypot(player.x - tank.x, player.y - tank.y) > 250
+    ) {
+      return { ok: false, error: 'Unable to board Tank.' };
+    }
     if (!grant.allowed) {
       revokeAdminTankState(ctx, player, grant.reason || 'no_grant_row');
       return { ok: false, error: 'Missing active M1A2 Abrams SQL grant.' };
@@ -303,6 +321,7 @@ export async function handleTankInteractAsync(params: {
     if (tank.driverPlayerId && tank.driverPlayerId !== player.id) {
       return { ok: false, error: 'Driver seat is already occupied.' };
     }
+    clearBowStateForPlayer(player);
     tank.driverPlayerId = player.id;
     tank.driverShortId = player.shortId;
     tank.desiredTurretAngle = tank.turretAngle;
@@ -322,6 +341,7 @@ export async function handleTankInteractAsync(params: {
   if (tank.gunnerPlayerId && tank.gunnerPlayerId !== player.id) {
     return { ok: false, error: 'Top .50 cal Machine Gunner seat is already occupied.' };
   }
+  clearBowStateForPlayer(player);
   tank.gunnerPlayerId = player.id;
   tank.gunnerShortId = player.shortId;
   tank.desiredGunnerAngle = tank.gunnerAngle;

@@ -15,6 +15,7 @@ import type {
 import type { BlueprintSlotSummary } from '../../BlueprintService.js';
 import { findUndergroundPortalOverlappingSquare } from '../../underground/portalClearingsAndColliders.js';
 import { packFloorTilesInTotemCore } from './BenchAndFloorHandler.js';
+import { isPlayerOnSurfaceLayer } from '../player/playerStateGuards.js';
 import type { WorldRoomContext } from '../roomContext.js';
 
 export function countPlayersAboardBoat(
@@ -85,7 +86,7 @@ export function handleBlueprintRetrieveBoatCore(
   playerId: string
 ): { ok: boolean; boatId?: number; storedCount?: number; error?: string } {
   const player = ctx.playersById.get(playerId);
-  if (!player || player.isDead) return { ok: false, error: 'Player not available.' };
+  if (!player || player.isDead || !isPlayerOnSurfaceLayer(player)) return { ok: false, error: 'Player not available.' };
   if (ctx.countPlayerItem(player, 'blueprint') < 1) {
     return { ok: false, error: 'Hold or carry a Base Blueprint to retrieve your Boat.' };
   }

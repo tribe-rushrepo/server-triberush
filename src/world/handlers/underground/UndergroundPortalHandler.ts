@@ -8,6 +8,8 @@ import {
 import { MINESHAFT_PORTAL_INTERACT_RADIUS } from '../../underground/mineshaftGenerator.js';
 import { clearPlayerInputQueue } from '../player/PlayerMovementStepHelper.js';
 import { clearSeatedBenchForPlayer } from '../building/BenchAndFloorHandler.js';
+import { clearBowStateForPlayer } from '../combat/BowAndQuiverHandler.js';
+import { isPlayerGrabbedOrParalyzed } from '../player/playerStateGuards.js';
 import type { WorldRoomContext } from '../roomContext.js';
 
 export type UndergroundPortalAction =
@@ -54,6 +56,7 @@ function transitionPlayerToLayer(
   now: number
 ): void {
   if (player.seatedBenchId) clearSeatedBenchForPlayer(ctx, player, true);
+  clearBowStateForPlayer(player);
   clearPlayerInputQueue(player);
   player.worldLayer = targetLayer;
   player.worldLayerInstanceId = targetLayer === 'mineshaft' ? targetInstanceId : 0;
@@ -104,7 +107,8 @@ export function handleUndergroundPortalCore(
 ): { ok: boolean; error?: string; layer?: 'surface' | 'cave' | 'mineshaft'; instanceId?: number } {
   const player = ctx.playersById.get(playerId);
   if (!player || player.isDead) return { ok: false, error: 'Player not available.' };
-  if (player.aboardBoatId) return { ok: false, error: 'Climb off your Boat before entering underground.' };
+  if (player.aboardBoatId || player.aboardTankId || player.aboardViperId) return { ok: false, error: 'Exit your vehicle before entering underground.' };
+  if (isPlayerGrabbedOrParalyzed(player, now)) return { ok: false, error: 'Cannot use portals while immobilized.' };
   if (now < (player.undergroundPortalCooldownUntil || 0)) {
     return { ok: false };
   }

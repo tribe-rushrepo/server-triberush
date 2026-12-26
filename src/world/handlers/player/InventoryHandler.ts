@@ -20,7 +20,9 @@ import { handleUndergroundPortalCore } from '../underground/UndergroundPortalHan
 import { getWatchtowerLadderPoints } from '../../terrain/islandArchipelago.js';
 import { MUSHROOM_KIND_TO_ITEM } from '../../terrain/mushroomWorldGen.js';
 import { BUSH_FRUIT_ITEMS, type WorldRoomContext } from '../roomContext.js';
-import { addArrowsToQuiverFirst, handleDropQuiverSlotCore, handleEquipQuiverCore, handleMoveQuiverSlotCore } from '../combat/BowAndQuiverHandler.js';
+import { addArrowsToQuiverFirst, clearBowStateForPlayer, handleDropQuiverSlotCore, handleEquipQuiverCore, handleMoveQuiverSlotCore } from '../combat/BowAndQuiverHandler.js';
+import { findOccludingWallOrClosedGate } from '../building/StructureWallOcclusionHelper.js';
+import { isPlayerGrabbedOrParalyzed, isPlayerOnSurfaceLayer } from './playerStateGuards.js';
 import { handleEquipCosmeticCore, handleMoveCosmeticSlotCore } from './CosmeticSlotHandler.js';
 import { clampSlotDurability } from './ToolDurabilityHelper.js';
 
@@ -163,25 +165,17 @@ export function handlePickupOrHarvestCore(
   playerId: string
 ): { ok: boolean; pickedCount: number; harvestedBushId?: number; boatInteracted?: boolean } {
   const player = ctx.playersById.get(playerId);
-  if (!player || player.isDead) return { ok: false, pickedCount: 0 };
+  if (!player || player.isDead || player.aboardTankId || player.aboardViperId) return { ok: false, pickedCount: 0 };
 
   if (player.aboardBoatId) {
     const boatAct = ctx.pirateBoatService.tryNearestFKeyBoatInteraction({
-      player,
-      boats: ctx.placedBoats,
-      world: ctx.world,
-      playersById: ctx.playersById,
-      onBoatUpdated: (b) =>
-        ctx.emitRosterEvent({
-          type: 'BOAT_UPDATED',
-          boat: ctx.pirateBoatService.serializeBoat(b, ctx.playersById)
-        }),
+      player, boats: ctx.placedBoats, world: ctx.world, playersById: ctx.playersById,
+      placedWalls: ctx.placedWalls.values(), placedStructures: ctx.placedStructures.values(),
+      onBoatUpdated: (b) => ctx.emitRosterEvent({ type: 'BOAT_UPDATED', boat: ctx.pirateBoatService.serializeBoat(b, ctx.playersById) }),
       onPlayerNotice: (message) => ctx.emitPlayerEvent(player.id, { type: 'ACTION_NOTICE', message })
     });
     if (boatAct.handled) {
-      if (!boatAct.ok && boatAct.error) {
-        ctx.emitPlayerEvent(player.id, { type: 'ACTION_NOTICE', message: boatAct.error });
-      }
+      if (!boatAct.ok && boatAct.error) ctx.emitPlayerEvent(player.id, { type: 'ACTION_NOTICE', message: boatAct.error });
       return { ok: boatAct.ok, pickedCount: 0, boatInteracted: boatAct.ok };
     }
   }
@@ -314,6 +308,8 @@ export function handlePickupOrHarvestCore(
     boats: ctx.placedBoats,
     world: ctx.world,
     playersById: ctx.playersById,
+    placedWalls: ctx.placedWalls.values(),
+    placedStructures: ctx.placedStructures.values(),
     onBoatUpdated: (b) =>
       ctx.emitRosterEvent({
         type: 'BOAT_UPDATED',
@@ -342,12 +338,10 @@ export function handlePickupOrHarvestCore(
       return { ok: true, pickedCount: 0 };
     }
     if (Math.hypot(player.x - pts.ladderX, player.y - pts.ladderY) <= 98) {
-      player.x = s.x;
-      player.y = s.y;
-      ctx.emitPlayerEvent(player.id, {
-        type: 'ACTION_NOTICE',
-        message: 'Climbed onto Watchtower'
-      });
+      if (isPlayerGrabbedOrParalyzed(player, now) || findOccludingWallOrClosedGate(player.x, player.y, s.x, s.y, ctx.placedWalls.values(), ctx.placedStructures.values())) continue;
+      clearBowStateForPlayer(player);
+      player.x = s.x; player.y = s.y;
+      ctx.emitPlayerEvent(player.id, { type: 'ACTION_NOTICE', message: 'Climbed onto Watchtower' });
       return { ok: true, pickedCount: 0 };
     }
   }
@@ -362,7 +356,7 @@ function resolveAccessibleChestForPlayer(
   player: ActiveWorldPlayer,
   chestId: number
 ): { ok: true; chest?: WorldPlacedChest; slots: Array<InventorySlotItem | null> } | { ok: false; error: string } {
-  const chest = ctx.placedChests.get(chestId);
+  const chest = isPlayerOnSurfaceLayer(player) ? ctx.placedChests.get(chestId) : undefined;
   if (chest) {
     if (Math.hypot(chest.x - player.x, chest.y - player.y) > CONFIG.CHEST_INTERACT_RADIUS) {
       return { ok: false, error: 'Too far from chest.' };
@@ -439,6 +433,7 @@ export function handleDropHeldItemCore(
     slotArr[targetSlot] = null;
   }
 
+  if (source === 'inventory' && targetSlot === player.activeSlot) clearBowStateForPlayer(player);
   const { layer: dropLayer, instanceId: dropInst } = getPlayerWorldLayer(player);
   const targetX = player.x + Math.cos(player.angle) * 56;
   const targetY = player.y + Math.sin(player.angle) * 56;
@@ -472,7 +467,7 @@ export function handleMoveSlotCore(
   if (fromSource === 'quiver' || toSource === 'quiver') {
     let chestForQ: WorldPlacedChest | undefined;
     if (fromSource === 'chest' || toSource === 'chest') {
-      if (typeof chestId !== 'number') return { ok: false, error: 'Missing chestId.' };
+      if (typeof chestId !== 'number' || !isPlayerOnSurfaceLayer(player)) return { ok: false, error: 'Chest not reachable.' };
       chestForQ = ctx.placedChests.get(chestId);
       if (!chestForQ || Math.hypot(chestForQ.x - player.x, chestForQ.y - player.y) > CONFIG.CHEST_INTERACT_RADIUS) return { ok: false, error: 'Chest not reachable.' };
       if (!ctx.tribeManager.canAccessChest(player, chestForQ, ctx.playersById).allowed) return { ok: false, error: 'Chest locked.' };
@@ -544,6 +539,9 @@ export function handleMoveSlotCore(
     ctx.syncStandingBaseAutosave(
       chestTotem?.tribeId || chestTotem?.ownerId || chest.ownerTribeId || chest.ownerId
     );
+  }
+  if ((fromSource === 'inventory' && fromSlot === player.activeSlot) || (toSource === 'inventory' && toSlot === player.activeSlot)) {
+    clearBowStateForPlayer(player);
   }
   ctx.syncPlayerInventory(player);
   if (chestSlotsRef && typeof chestId === 'number') {
@@ -671,7 +669,7 @@ export function handleSetChestSignCore(
 ): { ok: boolean; chest?: WorldPlacedChest; error?: string } {
   const player = ctx.playersById.get(playerId);
   if (!player || player.isDead) return { ok: false, error: 'Player not available.' };
-  const chest = ctx.placedChests.get(chestId);
+  const chest = isPlayerOnSurfaceLayer(player) ? ctx.placedChests.get(chestId) : undefined;
   if (!chest) {
     const mChest = ctx.undergroundService.findAccessibleMineshaftChest(player, chestId, ctx.getDayCycleSnapshot().dayNumber);
     if (!mChest) return { ok: false, error: 'Chest not found.' };

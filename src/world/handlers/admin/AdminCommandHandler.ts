@@ -15,6 +15,9 @@ import { handleAdminGiveBarrettAsync, isBarrettAlias } from './AdminBarrettHandl
 import { handleAdminSummonTankAsync, isTankSummonAlias } from './AdminTankHandler.js';
 import { handleAdminSummonViperAsync, isViperSummonAlias } from './AdminViperHandler.js';
 import { handleAdminSummonSpireAsync, resolveObsidianSpireSummonVariant } from './AdminObsidianSpireHandler.js';
+import { clearSeatedBenchForPlayer } from '../building/BenchAndFloorHandler.js';
+import { releasePlayerFromGrabBiteCore } from '../combat/WildlifeStatusHandler.js';
+import { emitUndergroundLayerStateToPlayer } from '../underground/UndergroundPortalHandler.js';
 import type { WorldRoomContext } from '../roomContext.js';
 
 export type ForceDisconnectPlayerFn = (
@@ -131,7 +134,9 @@ function teleportPlayerSafelyNear(
   destY: number,
   destBoatId?: number | null,
   destBoatLocalX?: number,
-  destBoatLocalY?: number
+  destBoatLocalY?: number,
+  destLayer: 'surface' | 'cave' | 'mineshaft' = 'surface',
+  destLayerInstanceId: number = 0
 ): { x: number; y: number } {
   const emitBoatUpdate = (b: NonNullable<ReturnType<typeof ctx.placedBoats.get>>) =>
     ctx.emitRosterEvent({
@@ -142,9 +147,20 @@ function teleportPlayerSafelyNear(
   if (mover.aboardBoatId) {
     ctx.pirateBoatService.releasePlayerFromBoats(mover, ctx.placedBoats, emitBoatUpdate);
   }
+  if (mover.aboardTankId) ctx.adminTankService.dismountPlayerFromTank(ctx, mover, true);
+  if (mover.aboardViperId) ctx.adminViperService.dismountPlayerFromViper(ctx, mover, true, true);
+  if (mover.seatedBenchId) clearSeatedBenchForPlayer(ctx, mover, false);
+  if (typeof mover.grabbedByAnimalId === 'number') releasePlayerFromGrabBiteCore(ctx, mover, false);
+
+  const prevLayer = mover.worldLayer || 'surface';
+  const prevInst = prevLayer === 'mineshaft' ? (mover.worldLayerInstanceId || 0) : 0;
+  const nextInst = destLayer === 'mineshaft' ? destLayerInstanceId : 0;
+  const layerChanged = prevLayer !== destLayer || prevInst !== nextInst;
+  mover.worldLayer = destLayer;
+  mover.worldLayerInstanceId = nextInst;
 
   // If destination player is sailing aboard a Pirate Ship (even mid-ocean), board mover safely onto that deck!
-  const targetBoat = destBoatId ? ctx.placedBoats.get(destBoatId) : undefined;
+  const targetBoat = destLayer === 'surface' && destBoatId ? ctx.placedBoats.get(destBoatId) : undefined;
   if (targetBoat) {
     const baseLx = Number.isFinite(destBoatLocalX) ? (destBoatLocalX as number) : 0;
     const baseLy = Number.isFinite(destBoatLocalY) ? (destBoatLocalY as number) : 0;
@@ -182,19 +198,25 @@ function teleportPlayerSafelyNear(
   ];
   let safeX = destX;
   let safeY = destY;
-  for (const [ox, oy] of offsets) {
-    const cand = ctx.world.resolvePlayerPosition(destX + ox, destY + oy, CONFIG.PLAYER_RADIUS);
-    const boatSafe = resolvePlayerOutOfBoats(
-      ctx.placedBoats.values(),
-      cand.x,
-      cand.y,
-      null,
-      ctx.world,
-      CONFIG.PLAYER_RADIUS
-    );
-    safeX = boatSafe.x;
-    safeY = boatSafe.y;
-    if (Math.hypot(safeX - destX, safeY - destY) >= 42) break;
+  if (destLayer === 'surface') {
+    for (const [ox, oy] of offsets) {
+      const cand = ctx.world.resolvePlayerPosition(destX + ox, destY + oy, CONFIG.PLAYER_RADIUS);
+      const boatSafe = resolvePlayerOutOfBoats(
+        ctx.placedBoats.values(),
+        cand.x,
+        cand.y,
+        null,
+        ctx.world,
+        CONFIG.PLAYER_RADIUS
+      );
+      safeX = boatSafe.x;
+      safeY = boatSafe.y;
+      if (Math.hypot(safeX - destX, safeY - destY) >= 42) break;
+    }
+  } else {
+    const uSafe = ctx.undergroundService.resolvePlayerPosition(mover, destX, destY, CONFIG.PLAYER_RADIUS);
+    safeX = uSafe.x;
+    safeY = uSafe.y;
   }
 
   mover.x = safeX;
@@ -207,6 +229,9 @@ function teleportPlayerSafelyNear(
   mover.inputTimeCredit = 0;
   ctx.spatialGrid.insert(mover);
 
+  if (layerChanged) {
+    emitUndergroundLayerStateToPlayer(ctx, mover, destLayer === 'surface' ? 'Surface' : destLayer === 'cave' ? 'Underground Cave' : 'Ruined Mineshaft');
+  }
   ctx.emitPlayerEvent(mover.id, {
     type: 'PLAYER_TELEPORTED',
     x: Math.round(mover.x * 10) / 10,
@@ -241,24 +266,34 @@ export async function handleAdminSlashCommandCore(params: {
   const now = params.now ?? Date.now();
   const cmd = parsed.command;
 
-  // Existing Phase 17 shortcuts: /polearm (requires hasFrostPolearm) & dev-only /mapkit
   if (cmd === 'polearm') {
     if (!canPlayerUseFrostPolearm(actor)) return { handled: true, ok: false };
+    const lastPolearmAt = adminCmdCooldownByPlayer.get(actor.id) || 0;
+    if (now - lastPolearmAt < 500) return { handled: true, ok: false, command: cmd, error: 'Rate limited.' };
+    adminCmdCooldownByPlayer.set(actor.id, now);
+    const livePolearm = await authService.getPlayerByIdAsync(actor.id, undefined, true);
+    if (!livePolearm || livePolearm.isBanned || !livePolearm.isAdmin || !livePolearm.hasFrostPolearm) {
+      actor.hasFrostPolearm = false;
+      actor.polearmStanceActive = false;
+      return { handled: true, ok: false, command: cmd, error: 'Unauthorized.' };
+    }
     actor.lastChatAt = now;
     const res = handleToggleAdminPolearmCore(ctx, playerId);
     return { handled: true, ok: res.ok, command: cmd, error: res.error };
   }
 
-  // Phase 19: /limitless or /gojo (Zero-Trust live DB check against triberush_admin_grants)
   if (cmd === 'limitless' || cmd === 'gojo') {
+    if (!actor.isAdmin) return { handled: true, ok: false };
+    const lastLimAt = adminCmdCooldownByPlayer.get(actor.id) || 0;
+    if (now - lastLimAt < 1000) return { handled: true, ok: false, command: cmd, error: 'Rate limited.' };
+    adminCmdCooldownByPlayer.set(actor.id, now);
     actor.lastChatAt = now;
     const res = await handleToggleLimitlessAsync({ ctx, playerId, authService });
     return { handled: true, ok: res.ok, command: cmd };
   }
 
-  // Admin M1A2 Abrams Tank: /summon tank [recall] — Zero-Trust live SQL grant check (vehicle_m1_abrams)
   if (cmd === 'summon' && isTankSummonAlias(parsed.targetToken)) {
-    if (!actor.isAdmin) return { handled: true, ok: false };
+    if (!actor.isAdmin || actor.isDead) return { handled: true, ok: false };
     const lastCmdAtTank = adminCmdCooldownByPlayer.get(actor.id) || 0;
     if (now - lastCmdAtTank < 1000) {
       ctx.emitPlayerEvent(actor.id, { type: 'ACTION_NOTICE', message: 'Wait a moment before running another admin command.' });
@@ -269,9 +304,8 @@ export async function handleAdminSlashCommandCore(params: {
     return { handled: true, ok: res.ok, command: cmd, error: res.error };
   }
 
-  // Admin AH-1Z Viper Helicopter: /summon viper [recall] — Zero-Trust live SQL grant check (vehicle_ah1z_viper)
   if (cmd === 'summon' && isViperSummonAlias(parsed.targetToken)) {
-    if (!actor.isAdmin) return { handled: true, ok: false };
+    if (!actor.isAdmin || actor.isDead) return { handled: true, ok: false };
     const lastCmdAtViper = adminCmdCooldownByPlayer.get(actor.id) || 0;
     if (now - lastCmdAtViper < 1000) {
       ctx.emitPlayerEvent(actor.id, { type: 'ACTION_NOTICE', message: 'Wait a moment before running another admin command.' });
@@ -282,10 +316,9 @@ export async function handleAdminSlashCommandCore(params: {
     return { handled: true, ok: res.ok, command: cmd, error: res.error };
   }
 
-  // Admin 2x2 Obsidian Crucible Spires: /summon artillery [recall] | /summon lightning [recall] (limit 4 each)
   const spireVariant = cmd === 'summon' ? resolveObsidianSpireSummonVariant(parsed.targetToken) : null;
   if (spireVariant) {
-    if (!actor.isAdmin) return { handled: true, ok: false };
+    if (!actor.isAdmin || actor.isDead) return { handled: true, ok: false };
     const lastCmdAtSpire = adminCmdCooldownByPlayer.get(actor.id) || 0;
     if (now - lastCmdAtSpire < 1000) {
       ctx.emitPlayerEvent(actor.id, { type: 'ACTION_NOTICE', message: 'Wait a moment before running another admin command.' });
@@ -302,7 +335,7 @@ export async function handleAdminSlashCommandCore(params: {
     const selfM82 = isBarrettAlias(parsed.targetToken) && restPartsM82.length === 0;
     const targetM82 = !selfM82 && restPartsM82.length >= 1 && isBarrettAlias(restPartsM82[0]);
     if (selfM82 || targetM82) {
-      if (!actor.isAdmin) return { handled: true, ok: false };
+      if (!actor.isAdmin || actor.isDead) return { handled: true, ok: false };
       const lastCmdAtM82 = adminCmdCooldownByPlayer.get(actor.id) || 0;
       if (now - lastCmdAtM82 < 1000) {
         ctx.emitPlayerEvent(actor.id, { type: 'ACTION_NOTICE', message: 'Wait a moment before running another admin command.' });
@@ -457,6 +490,10 @@ export async function handleAdminSlashCommandCore(params: {
       notifyActor('You are already at your own position.');
       return { handled: true, ok: false, command: cmd, error: 'Self teleport.' };
     }
+    if (resolved.target.isDead) {
+      notifyActor(`Cannot /tp to dead player ${resolved.target.username}.`);
+      return { handled: true, ok: false, command: cmd, error: 'Target is dead.' };
+    }
     const dest = teleportPlayerSafelyNear(
       ctx,
       actor,
@@ -464,7 +501,9 @@ export async function handleAdminSlashCommandCore(params: {
       resolved.target.y,
       resolved.target.aboardBoatId,
       resolved.target.boatLocalX,
-      resolved.target.boatLocalY
+      resolved.target.boatLocalY,
+      resolved.target.worldLayer || 'surface',
+      resolved.target.worldLayerInstanceId || 0
     );
     console.log(
       `[TRIBERUSH-ADMIN-AUDIT] TP actor=${actor.id}(${actor.username}) -> target=${resolved.target.id}(${resolved.target.username}) at (${Math.round(dest.x)},${Math.round(dest.y)})`
@@ -491,6 +530,10 @@ export async function handleAdminSlashCommandCore(params: {
       notifyActor('Cannot forcibly move another Admin.');
       return { handled: true, ok: false, command: cmd, error: 'Admin immunity.' };
     }
+    if (resolved.target.isDead) {
+      notifyActor(`Cannot /tphere dead player ${resolved.target.username}.`);
+      return { handled: true, ok: false, command: cmd, error: 'Target is dead.' };
+    }
     teleportPlayerSafelyNear(
       ctx,
       resolved.target,
@@ -498,7 +541,9 @@ export async function handleAdminSlashCommandCore(params: {
       actor.y,
       actor.aboardBoatId,
       actor.boatLocalX,
-      actor.boatLocalY
+      actor.boatLocalY,
+      actor.worldLayer || 'surface',
+      actor.worldLayerInstanceId || 0
     );
     console.log(
       `[TRIBERUSH-ADMIN-AUDIT] TPHERE actor=${actor.id}(${actor.username}) pulled target=${resolved.target.id}(${resolved.target.username})`

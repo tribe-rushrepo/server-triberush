@@ -8,6 +8,7 @@ import { worldPersistenceService } from '../services/WorldPersistenceService.js'
 import { WorldRoom } from '../world/WorldRoom.js';
 import { decodeBinarySnapshotToJson } from '../world/handlers/player/SnapshotHandler.js';
 import { dispatchClientMessage } from './messageRouter.js';
+import { extractSafeClientIp, isLoopbackIp, isOriginAllowed } from './originAndIpHelper.js';
 import { packetRateGuard } from './packetRateGuard.js';
 import { ClientMessageSchema } from './schemas.js';
 
@@ -28,6 +29,8 @@ type TrackedWebSocket = WebSocket & {
   __lastBinaryErrLogAt?: number;
   __clientIp?: string;
   __hasJoinedWorld?: boolean;
+  __joiningInFlight?: boolean;
+  __dispatchChain?: Promise<void>;
   __msgWindowStart?: number;
   __msgCountInWindow?: number;
   __struckThisWindow?: boolean;
@@ -39,8 +42,13 @@ export class WebSocketManager {
   public readonly worldRoom: WorldRoom;
   private socketsByPlayer: Map<string, Set<TrackedWebSocket>> = new Map();
   private connectionCountByIp: Map<string, number> = new Map();
+  private allowedOrigins: Set<string> = new Set();
   private heartbeatInterval: ReturnType<typeof setInterval>;
   private isShuttingDown = false;
+
+  public setAllowedOrigins(origins: Set<string>): void {
+    this.allowedOrigins = origins;
+  }
 
   constructor() {
     const blueprintFile = path.resolve(process.cwd(), 'data', 'saved_blueprints.json');
@@ -307,7 +315,19 @@ export class WebSocketManager {
     packetRateGuard.clearPlayer(playerId);
   }
 
-  public handleConnection(socket: TrackedWebSocket, token: string, guestName?: string): void {
+  public handleConnection(
+    socket: TrackedWebSocket,
+    token: string,
+    guestName?: string,
+    req?: { ip?: string; headers?: { origin?: string }; socket?: { remoteAddress?: string } }
+  ): void {
+    const originHeader = typeof req?.headers?.origin === 'string' ? req.headers.origin : undefined;
+    if (!isOriginAllowed(originHeader, this.allowedOrigins, CONFIG.IS_PRODUCTION)) {
+      socket.send(JSON.stringify({ type: 'ERROR', message: 'Origin not allowed.' }));
+      socket.close(4003, 'Origin not allowed');
+      return;
+    }
+
     let verified = token ? tribeRushAuthService.verifyToken(token) : null;
 
     if (!verified && CONFIG.NODE_ENV === 'development') {
@@ -327,9 +347,9 @@ export class WebSocketManager {
       return;
     }
 
-    const rawIp = String((socket as any)?._socket?.remoteAddress || '127.0.0.1');
-    const isLocalIp = rawIp === '127.0.0.1' || rawIp === '::1' || rawIp.endsWith('127.0.0.1');
-    const isProd = CONFIG.NODE_ENV === 'production';
+    const rawIp = req ? extractSafeClientIp(req) : String((socket as any)?._socket?.remoteAddress || '127.0.0.1');
+    const isLocalIp = isLoopbackIp(rawIp);
+    const isProd = CONFIG.IS_PRODUCTION;
 
     if (!packetRateGuard.allowIpConnect(rawIp, isProd, isLocalIp)) {
       socket.send(
@@ -353,6 +373,8 @@ export class WebSocketManager {
     socket.__useJsonSnapshots = false;
     socket.__clientIp = rawIp;
     socket.__hasJoinedWorld = false;
+    socket.__joiningInFlight = false;
+    socket.__dispatchChain = Promise.resolve();
     socket.__msgWindowStart = Date.now();
     socket.__msgCountInWindow = 0;
     socket.__struckThisWindow = false;
@@ -391,22 +413,38 @@ export class WebSocketManager {
     }
     set.add(socket);
 
-    if (socket.readyState === 1) {
-      socket.send(
-        JSON.stringify({
-          type: 'WORLD_WELCOME',
-          regionId: CONFIG.REGION_ID,
-          regionName: CONFIG.REGION_NAME,
-          worldSeed: this.worldRoom.world.seed,
-          worldSize: CONFIG.WORLD_SIZE,
-          maxPlayers: CONFIG.MAX_PLAYERS,
-          onlinePlayers: this.getOnlinePlayerCount(),
-          roster: this.worldRoom.getAllPlayersMeta(),
-          tribes: this.worldRoom.getTribeSummaries(),
-          serverNow: Date.now()
-        })
-      );
-    }
+    socket.__dispatchChain = (async () => {
+      if (!playerId.startsWith('dev-')) {
+        const profile = await tribeRushAuthService.getPlayerByIdAsync(playerId, username, true);
+        if (socket.readyState !== 1) return;
+        if (profile?.isBanned) {
+          socket.send(
+            JSON.stringify({
+              type: 'ERROR',
+              message: `Your account is banned. Reason: ${profile.banReason || 'Banned by Admin'}`
+            })
+          );
+          socket.close(4003, 'Account banned');
+          return;
+        }
+      }
+      if (socket.readyState === 1) {
+        socket.send(
+          JSON.stringify({
+            type: 'WORLD_WELCOME',
+            regionId: CONFIG.REGION_ID,
+            regionName: CONFIG.REGION_NAME,
+            worldSeed: this.worldRoom.world.seed,
+            worldSize: CONFIG.WORLD_SIZE,
+            maxPlayers: CONFIG.MAX_PLAYERS,
+            onlinePlayers: this.getOnlinePlayerCount(),
+            roster: this.worldRoom.getAllPlayersMeta(),
+            tribes: this.worldRoom.getTribeSummaries(),
+            serverNow: Date.now()
+          })
+        );
+      }
+    })().catch(() => {});
 
     socket.on('message', async (raw) => {
       try {
@@ -428,7 +466,11 @@ export class WebSocketManager {
               socket.__struckThisWindow = true;
               socket.__ddosStrikes = (socket.__ddosStrikes || 0) + 1;
               if (socket.__ddosStrikes >= 10) {
-                socket.close(4008, 'Sustained flood detected');
+                try {
+                  socket.terminate?.();
+                } catch {
+                  socket.close(4008, 'Sustained flood detected');
+                }
               }
             }
             return;
@@ -464,30 +506,43 @@ export class WebSocketManager {
           return;
         }
 
-        await dispatchClientMessage(
-          {
-            worldRoom: this.worldRoom,
-            playerId,
-            username,
-            socket,
-            hasJoinedWorld: () => Boolean(socket.__hasJoinedWorld),
-            markJoinedWorld: () => {
-              socket.__hasJoinedWorld = true;
-            },
-            isConnectionActive: () =>
-              !this.isShuttingDown &&
-              socket.readyState === 1 &&
-              Boolean(this.socketsByPlayer.get(playerId)?.has(socket)),
-            getOnlinePlayerCount: () => this.getOnlinePlayerCount(),
-            sendJsonToPlayer: (pid, payload) => this.sendJsonToPlayer(pid, payload),
-            forceDisconnectPlayer: (pid, code, reason, errMsg) =>
-              this.forceDisconnectPlayer(pid, code, reason, errMsg),
-            setUseJsonSnapshots: (enabled) => {
-              socket.__useJsonSnapshots = enabled;
-            }
-          },
-          validated.data
-        );
+        const prevChain = socket.__dispatchChain || Promise.resolve();
+        const nextTask = prevChain
+          .catch(() => {})
+          .then(async () => {
+            if (socket.readyState !== 1) return;
+            await dispatchClientMessage(
+              {
+                worldRoom: this.worldRoom,
+                playerId,
+                username,
+                socket,
+                hasJoinedWorld: () => Boolean(socket.__hasJoinedWorld),
+                markJoinedWorld: () => {
+                  socket.__hasJoinedWorld = true;
+                },
+                isJoiningInFlight: () => Boolean(socket.__joiningInFlight),
+                setJoiningInFlight: (v: boolean) => {
+                  socket.__joiningInFlight = v;
+                },
+                isConnectionActive: () =>
+                  !this.isShuttingDown &&
+                  socket.readyState === 1 &&
+                  Boolean(this.socketsByPlayer.get(playerId)?.has(socket)),
+                getOnlinePlayerCount: () => this.getOnlinePlayerCount(),
+                sendJsonToPlayer: (pid, payload) => this.sendJsonToPlayer(pid, payload),
+                forceDisconnectPlayer: (pid, code, reason, errMsg) =>
+                  this.forceDisconnectPlayer(pid, code, reason, errMsg),
+                setUseJsonSnapshots: (enabled) => {
+                  socket.__useJsonSnapshots = enabled;
+                }
+              },
+              validated.data
+            );
+          })
+          .catch(() => {});
+        socket.__dispatchChain = nextTask;
+        await nextTask;
       } catch {
         // Ignore unexpected frame error
       }

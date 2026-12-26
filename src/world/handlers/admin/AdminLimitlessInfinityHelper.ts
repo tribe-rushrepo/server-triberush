@@ -1,4 +1,6 @@
+import { CONFIG } from '../../../config/index.js';
 import type { ActiveWorldPlayer, WorldAnimalEntity } from '../../../models/types.js';
+import { isSameWorldLayer } from '../../underground/UndergroundService.js';
 import { isPlayerProtectedByInfinity } from './LimitlessDestructionHelper.js';
 import type { WorldRoomContext } from '../roomContext.js';
 
@@ -21,6 +23,7 @@ export function applyLimitlessInfinityMovement(
 
   for (const defender of ctx.playersById.values()) {
     if (defender.id === mover.id || !isPlayerProtectedByInfinity(defender)) continue;
+    if (!isSameWorldLayer(defender, mover)) continue;
     if (ctx.tribeManager.areAllies(defender, mover)) continue;
     const dx = defender.x - mover.x;
     const dy = defender.y - mover.y;
@@ -45,8 +48,14 @@ export function applyLimitlessInfinityMovement(
     outVy = ny * adjInward + ty * tangentScale;
 
     if (dist < INFINITY_FREEZE_RADIUS + 2) {
-      mover.x = defender.x - nx * (INFINITY_FREEZE_RADIUS + 2);
-      mover.y = defender.y - ny * (INFINITY_FREEZE_RADIUS + 2);
+      const targetX = defender.x - nx * (INFINITY_FREEZE_RADIUS + 2);
+      const targetY = defender.y - ny * (INFINITY_FREEZE_RADIUS + 2);
+      const resolved =
+        !mover.worldLayer || mover.worldLayer === 'surface'
+          ? ctx.world.resolvePlayerPosition(targetX, targetY, CONFIG.PLAYER_RADIUS)
+          : ctx.undergroundService.resolvePlayerPosition(mover, targetX, targetY, CONFIG.PLAYER_RADIUS);
+      mover.x = resolved.x;
+      mover.y = resolved.y;
     }
   }
   return { vx: outVx, vy: outVy };

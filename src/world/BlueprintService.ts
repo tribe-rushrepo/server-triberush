@@ -630,11 +630,15 @@ export class BlueprintService {
         ...(s.hp < s.maxHp ? { hp: Math.max(1, Math.round(s.hp)) } : {})
       })),
       chests: chests.map((c) => {
-        const sparseItems: Array<[number, ItemId, number]> = [];
+        const sparseItems: Array<[number, ItemId, number] | [number, ItemId, number, number]> = [];
         for (let idx = 0; idx < c.slots.length; idx++) {
           const item = c.slots[idx];
           if (item && item.count > 0 && item.itemId !== 'tribe_totem') {
-            sparseItems.push([idx, item.itemId, Math.floor(item.count)]);
+            if (typeof item.durability === 'number' && Number.isFinite(item.durability)) {
+              sparseItems.push([idx, item.itemId, Math.floor(item.count), Math.floor(item.durability)]);
+            } else {
+              sparseItems.push([idx, item.itemId, Math.floor(item.count)]);
+            }
           }
         }
         return {

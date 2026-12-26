@@ -8,6 +8,8 @@ import {
   isPlayerProtectedByInfinity
 } from './LimitlessDestructionHelper.js';
 import { isDeerProtectedFromAttacker } from '../../animals/biomeWildlifeCatalog.js';
+import { isSameWorldLayer } from '../../underground/UndergroundService.js';
+import { isPlayerOnSurfaceLayer } from '../player/playerStateGuards.js';
 import {
   ABILITY_COOLDOWNS_MS,
   DOMAIN_RADIUS,
@@ -63,7 +65,7 @@ export function stepAdminLimitlessWorldCore(ctx: WorldRoomContext, dt: number, n
 
     const nearP = ctx.spatialGrid.queryNearby(b.x, b.y, 340);
     for (const p of nearP) {
-      if (p.id === owner.id || p.isDead || ctx.tribeManager.areAllies(owner, p)) continue;
+      if (p.id === owner.id || p.isDead || !isSameWorldLayer(owner, p) || ctx.tribeManager.areAllies(owner, p)) continue;
       if (isPlayerProtectedByInfinity(p)) continue;
       const dx = b.x - p.x;
       const dy = b.y - p.y;
@@ -74,7 +76,7 @@ export function stepAdminLimitlessWorldCore(ctx: WorldRoomContext, dt: number, n
         p.kbVy += ((dy / d) * pull + (dx / d) * pull * 0.35 + b.vy * 0.3) * dt * 4.2;
       }
     }
-    const nearA = ctx.animalService.queryNearby(b.x, b.y, 320);
+    const nearA = isPlayerOnSurfaceLayer(owner) ? ctx.animalService.queryNearby(b.x, b.y, 320) : [];
     for (const a of nearA) {
       if (a.isDead || isDeerProtectedFromAttacker(owner, a.kind)) continue;
       const dx = b.x - a.x;
@@ -504,13 +506,13 @@ export function stepAdminLimitlessWorldCore(ctx: WorldRoomContext, dt: number, n
 
     const nearP = ctx.spatialGrid.queryNearby(dom.originX, dom.originY, DOMAIN_RADIUS);
     for (const p of nearP) {
-      if (p.id === owner.id || p.isDead || ctx.tribeManager.areAllies(owner, p)) continue;
+      if (p.id === owner.id || p.isDead || !isSameWorldLayer(owner, p) || ctx.tribeManager.areAllies(owner, p)) continue;
       if (Math.hypot(p.x - dom.originX, p.y - dom.originY) <= DOMAIN_RADIUS) {
         p.domainParalyzedUntil = now + 260;
         p.domainDamageAmpUntil = now + 260;
       }
     }
-    const nearA = ctx.animalService.queryNearby(dom.originX, dom.originY, DOMAIN_RADIUS);
+    const nearA = isPlayerOnSurfaceLayer(owner) ? ctx.animalService.queryNearby(dom.originX, dom.originY, DOMAIN_RADIUS) : [];
     for (const a of nearA) {
       if (a.isDead) continue;
       if (Math.hypot(a.x - dom.originX, a.y - dom.originY) <= DOMAIN_RADIUS) {
@@ -567,6 +569,17 @@ export function stepAdminLimitlessWorldCore(ctx: WorldRoomContext, dt: number, n
     const targetAnimal: WorldAnimalEntity | undefined =
       rf.targetKind === 'animal' ? ctx.animalService.animalsById.get(Number(rf.targetId)) : undefined;
 
+    if (
+      targetPlayer &&
+      (targetPlayer.isDead ||
+        !isSameWorldLayer(owner, targetPlayer) ||
+        targetPlayer.isAirborneInViper ||
+        isPlayerProtectedByInfinity(targetPlayer) ||
+        now < targetPlayer.spawnProtectedUntil)
+    ) {
+      st.redFlashes.splice(i, 1);
+      continue;
+    }
     if (targetPlayer && !targetPlayer.isDead) targetPlayer.domainParalyzedUntil = now + 260;
     if (targetAnimal && !targetAnimal.isDead) targetAnimal.domainParalyzedUntil = now + 260;
 

@@ -211,14 +211,19 @@ export class TribeRushAuthService {
         });
       }
       if (res.status === 401 || res.status === 403) {
-        if (!localVerified) {
-          throw new Error(res.data?.error || 'Hub session expired. Please relaunch from Marble Games Hub.');
-        }
+        const authErr = new Error(
+          res.data?.error || (res.status === 403 ? 'Your account is suspended.' : 'Hub session expired. Please relaunch from Marble Games Hub.')
+        ) as Error & { statusCode?: number };
+        authErr.statusCode = res.status;
+        throw authErr;
       }
       console.warn(
         `[TRIBERUSH-AUTH] Hub /api/auth/me returned HTTP ${res.status}, using local HMAC verification.`
       );
     } catch (err: any) {
+      if (err?.statusCode === 401 || err?.statusCode === 403) {
+        throw err;
+      }
       if (
         !localVerified &&
         err?.statusCode !== 502 &&
@@ -457,6 +462,9 @@ export class TribeRushAuthService {
     else if (grantKey === 'weapon_barrett_m82a1') profile.hasAdminBarrettM82 = val;
     else if (grantKey === 'deer_friend_hart') profile.hasDeerFriendGrant = val;
     else if (grantKey === 'vehicle_m1_abrams') profile.hasAdminTank = val;
+    else if (grantKey === 'vehicle_ah1z_viper') profile.hasAdminViper = val;
+    else if (grantKey === 'defense_magma_spire') profile.hasAdminMagmaSpire = val;
+    else if (grantKey === 'defense_electric_spire') profile.hasAdminElectricSpire = val;
   }
 
   public async verifyAdminGrantAsync(

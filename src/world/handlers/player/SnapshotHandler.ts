@@ -489,6 +489,7 @@ export function broadcastWatchtowerRadars(ctx: WorldRoomContext): void {
     const blips: WatchtowerRadarBlip[] = [];
     for (const candidate of ctx.playersById.values()) {
       if (candidate.isDead || candidate.tribeId === tribeId) continue;
+      if (candidate.worldLayer && candidate.worldLayer !== 'surface') continue;
       for (let i = 0; i < towers.length; i++) {
         const dx = candidate.x - towers[i].x;
         const dy = candidate.y - towers[i].y;

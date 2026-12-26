@@ -10,6 +10,9 @@ import type {
   WorldPlacedTotem
 } from '../../../models/types.js';
 import { snapTileCenter, type WorldRoomContext } from '../roomContext.js';
+import { findOccludingWallOrClosedGate } from './StructureWallOcclusionHelper.js';
+import { clearBowStateForPlayer } from '../combat/BowAndQuiverHandler.js';
+import { isPlayerGrabbedOrParalyzed, isPlayerOnSurfaceLayer } from '../player/playerStateGuards.js';
 
 export function floorTileKey(gx: number, gy: number): string {
   return `${gx},${gy}`;
@@ -55,9 +58,20 @@ export function getBenchStandPosition(
   seatIdx: 0 | 1
 ): { x: number; y: number } {
   const pose = getBenchSeatPose(bench, seatIdx);
-  const outX = pose.x + Math.cos(pose.angle) * 44;
-  const outY = pose.y + Math.sin(pose.angle) * 44;
-  return ctx.world.resolvePlayerPosition(outX, outY, CONFIG.PLAYER_RADIUS);
+  const offsets: Array<[number, number]> = [
+    [Math.cos(pose.angle) * 44, Math.sin(pose.angle) * 44],
+    [-Math.cos(pose.angle) * 44, -Math.sin(pose.angle) * 44],
+    [0, 0]
+  ];
+  for (let i = 0; i < offsets.length; i++) {
+    const outX = pose.x + offsets[i][0];
+    const outY = pose.y + offsets[i][1];
+    const resolved = ctx.world.resolvePlayerPosition(outX, outY, CONFIG.PLAYER_RADIUS);
+    if (!findOccludingWallOrClosedGate(pose.x, pose.y, resolved.x, resolved.y, ctx.placedWalls.values(), ctx.placedStructures.values())) {
+      return resolved;
+    }
+  }
+  return ctx.world.resolvePlayerPosition(pose.x, pose.y, CONFIG.PLAYER_RADIUS);
 }
 
 export function clearSeatedBenchForPlayer(
@@ -116,7 +130,9 @@ export function handleSitBenchCore(
 ): { ok: boolean; seated?: boolean; seatIdx?: 0 | 1; error?: string } {
   const player = ctx.playersById.get(playerId);
   if (!player || player.isDead) return { ok: false, error: 'Player not available.' };
-  if (player.aboardBoatId) return { ok: false, error: 'Disembark the Boat first.' };
+  if (!isPlayerOnSurfaceLayer(player)) return { ok: false, error: 'Return to the surface first.' };
+  if (player.aboardBoatId || player.aboardTankId || player.aboardViperId) return { ok: false, error: 'Exit your vehicle first.' };
+  if (isPlayerGrabbedOrParalyzed(player)) return { ok: false, error: 'Cannot sit while immobilized.' };
 
   const bench = ctx.placedStructures.get(structureId);
   if (!bench || bench.kind !== 'bench_chair') {
@@ -137,6 +153,9 @@ export function handleSitBenchCore(
   if (Math.hypot(bench.x - player.x, bench.y - player.y) > CONFIG.BENCH_INTERACT_RADIUS) {
     return { ok: false, error: 'Walk closer to sit on this Bench Chair.' };
   }
+  if (findOccludingWallOrClosedGate(player.x, player.y, bench.x, bench.y, ctx.placedWalls.values(), ctx.placedStructures.values())) {
+    return { ok: false, error: 'Blocked by a wall or closed gate.' };
+  }
 
   const occupied = new Set<0 | 1>();
   for (const other of ctx.playersById.values()) {
@@ -150,6 +169,7 @@ export function handleSitBenchCore(
   }
 
   const pose = getBenchSeatPose(bench, seatIdx);
+  clearBowStateForPlayer(player);
   player.seatedBenchId = bench.id;
   player.seatedSeatIdx = seatIdx;
   player.x = pose.x;

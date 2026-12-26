@@ -76,6 +76,8 @@ export class ProjectileService {
       npcClanId?: 'fang' | 'ward' | 'sun' | 'iron';
       x: number;
       y: number;
+      originX?: number;
+      originY?: number;
       angle: number;
       charge: number;
       elevatedWatchtowerId?: number | null;
@@ -124,6 +126,27 @@ export class ProjectileService {
       worldLayer: arrowLayer,
       worldLayerInstanceId: arrowInst
     };
+    if (
+      typeof params.originX === 'number' &&
+      typeof params.originY === 'number' &&
+      Number.isFinite(params.originX) &&
+      Number.isFinite(params.originY)
+    ) {
+      const muzzleHit = this.resolveEarliestArrowHit(
+        ctx,
+        arrow,
+        params.originX,
+        params.originY,
+        params.x,
+        params.y,
+        now
+      );
+      if (muzzleHit) {
+        this.applyArrowHit(ctx, arrow, muzzleHit, now);
+        return arrow;
+      }
+    }
+
     this.arrows.set(arrow.id, arrow);
 
     const firedPayload = {
@@ -312,8 +335,8 @@ export class ProjectileService {
       let halfH: number;
       if (s.kind === 'wall_gate') {
         const ext = getClosedWallGateHalfExtents(s);
-        halfW = ext.halfW;
-        halfH = ext.halfH;
+        halfW = ext.halfW + 3;
+        halfH = ext.halfH + 3;
       } else {
         const eff = getEffectiveStructureTiles(s.tilesW, s.tilesH, s.rotationQuarter);
         halfW = (eff.tilesW * CONFIG.BUILD_GRID_SIZE) / 2;
@@ -504,7 +527,7 @@ export class ProjectileService {
       target.kbVx = dirX * arrow.knockback;
       target.kbVy = dirY * arrow.knockback;
 
-      ctx.broadcastProximityEvent(target.x, target.y, {
+      const hitPayload = {
         type: 'PLAYER_HIT',
         targetShortId: target.shortId,
         attackerShortId: arrow.ownerShortId,
@@ -516,7 +539,12 @@ export class ProjectileService {
         weaponId: 'wooden_bow',
         attackerCombatRemainingMs: attackerPlayer ? Math.max(0, attackerPlayer.combatUntil - now) : 0,
         targetCombatRemainingMs: Math.max(0, target.combatUntil - now)
-      });
+      };
+      if (arrow.worldLayer === 'surface') {
+        ctx.broadcastProximityEvent(target.x, target.y, hitPayload);
+      } else {
+        ctx.undergroundService.broadcastToLayer(ctx, arrow.worldLayer, arrow.worldLayerInstanceId, hitPayload, { x: target.x, y: target.y, maxDist: CONFIG.EVENT_AOI_RADIUS });
+      }
 
       if (target.hp <= 0) {
         if (attackerPlayer) {

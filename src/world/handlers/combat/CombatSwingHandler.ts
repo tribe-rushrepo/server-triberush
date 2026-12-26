@@ -10,6 +10,8 @@ import { BUSH_FRUIT_ITEMS, type WorldRoomContext } from '../roomContext.js';
 import { handleLimitlessBasicCore } from '../admin/AdminLimitlessHandler.js';
 import { handleAdminPolearmSwingCore } from '../admin/AdminPolearmHandler.js';
 import { clearSeatedBenchForPlayer } from '../building/BenchAndFloorHandler.js';
+import { clearBowStateForPlayer } from './BowAndQuiverHandler.js';
+import { isPlayerGrabbedOrParalyzed } from '../player/playerStateGuards.js';
 import {
   findOccludingWallOrClosedGate,
   getStructureNearestPoint
@@ -35,7 +37,9 @@ export function handleSwingCore(
 } {
   const player = ctx.playersById.get(playerId);
   if (!player || player.isDead) return { ok: false, blockedReason: 'Cannot swing while dead' };
-  if (Date.now() < (player.domainParalyzedUntil || 0)) return { ok: false };
+  const nowCheck = Date.now();
+  if (player.aboardTankId || player.aboardViperId || isPlayerGrabbedOrParalyzed(player, nowCheck)) return { ok: false };
+  clearBowStateForPlayer(player);
   if (player.seatedBenchId) clearSeatedBenchForPlayer(ctx, player, true);
 
   const limitlessBasicRes = handleLimitlessBasicCore(ctx, playerId, angle);
@@ -53,7 +57,7 @@ export function handleSwingCore(
 
   const activeItem = player.inventory[player.activeSlot];
   const itemDef = activeItem ? getItemDef(activeItem.itemId) : BARE_HANDS_DEF;
-  if (!itemDef || !itemDef.combat) return { ok: false };
+  if (!itemDef || !itemDef.combat || itemDef.id === 'wooden_bow' || itemDef.handStyle === 'bow_draw') return { ok: false };
 
   const stats = itemDef.combat;
   const now = Date.now();
@@ -341,7 +345,9 @@ export function handleSwingCore(
         ctx.clearPlayerInventoryPersistence(victim.id);
         ctx.clearSessionResume(victim.id);
       }
-    }
+    },
+    ctx.placedWalls.values(),
+    ctx.placedStructures.values()
   );
   if (player.pvpKills > prevKills) {
     ctx.emitRosterEvent({
@@ -391,6 +397,7 @@ export function handleSwingCore(
     if (dist > stats.reach + npc.radius) continue;
     const dot = dist > 0.001 ? (dx / dist) * dirX + (dy / dist) * dirY : 1;
     if (dot < 0.28) continue;
+    if (findOccludingWallOrClosedGate(player.x, player.y, npc.x, npc.y, ctx.placedWalls.values(), ctx.placedStructures.values())) continue;
     ctx.npcTribeService.damageNpcWarrior(
       ctx,
       npc.id,
@@ -611,6 +618,7 @@ export function handleSwingCore(
       if (dist > stats.reach + CONFIG.PLAYER_RADIUS + 14) continue;
       const dot = dist > 0.001 ? (dx / dist) * dirX + (dy / dist) * dirY : 1;
       if (dist > CONFIG.PLAYER_RADIUS + 16 && dot < 0.2) continue;
+      if (findOccludingWallOrClosedGate(player.x, player.y, cx, cy, ctx.placedWalls.values(), ctx.placedStructures.values())) continue;
       if (ctx.adminObsidianSpireService.damageSpire(ctx, sp.id, siegeDmg, player, now)) {
         hitStructureEntity = true;
         break;
@@ -639,7 +647,8 @@ export function handleRespawnCore(
 ): { ok: boolean; error?: string } {
   const player = ctx.playersById.get(playerId);
   if (!player) return { ok: false, error: 'Player not found.' };
-  if (player.isDead && Date.now() - player.diedAt < CONFIG.RESPAWN_COOLDOWN_MS) {
+  if (!player.isDead) return { ok: false, error: 'Player is already alive.' };
+  if (Date.now() - player.diedAt < CONFIG.RESPAWN_COOLDOWN_MS) {
     return { ok: false, error: 'Respawning shortly...' };
   }
 

@@ -20,7 +20,9 @@ import {
   doesWallOverlapAnyStructure,
   getStructureFootprintHalfExtents
 } from './BoxHutInteriorHelper.js';
-import { findFloorTileByIdCore, getEffectiveStructureTiles, releaseSeatedPlayersOnBench } from './BenchAndFloorHandler.js';
+import { findFloorTileByIdCore, getEffectiveStructureTiles } from './BenchAndFloorHandler.js';
+import { unregisterStructureCollidersCore } from './buildingLimitHelper.js';
+import { isPlayerOnSurfaceLayer } from '../player/playerStateGuards.js';
 import { removePoleBannerCore } from './PoleBannerHandler.js';
 import {
   countPlayersAboardBoat,
@@ -51,6 +53,7 @@ export function handleBlueprintPlaceBuildCore(
 } {
   const player = ctx.playersById.get(playerId);
   if (!player || player.isDead) return { ok: false, error: 'Player not available.' };
+  if (!isPlayerOnSurfaceLayer(player)) return { ok: false, error: 'Structures can only be built on the surface.' };
   if (ctx.countPlayerItem(player, 'blueprint') < 1) {
     return { ok: false, error: 'Hold a Base Blueprint to build structures.' };
   }
@@ -65,22 +68,13 @@ export function handleBlueprintPlaceBuildCore(
     itemDef.id !== 'tribe_totem' &&
     itemDef.id !== 'pole_banner';
   if (requiresTotem || itemDef.id === 'tribe_totem' || itemDef.id === 'pole_banner') {
-    if (!player.tribeId) {
-      return { ok: false, error: 'Create or join a Tribe before building on the Blueprint.' };
-    }
-    if (!ctx.tribeManager.hasBuildPermission(player)) {
-      return {
-        ok: false,
-        error: 'Only the Chief, High Chief, or Chieftains can build on the Blueprint.'
-      };
-    }
+    if (!player.tribeId) return { ok: false, error: 'Create or join a Tribe before building on the Blueprint.' };
+    if (!ctx.tribeManager.hasBuildPermission(player)) return { ok: false, error: 'Only the Chief, High Chief, or Chieftains can build on the Blueprint.' };
   }
 
   const vaultKey = player.tribeId || player.id;
   const storedCount = ctx.blueprintService.getStoredBuildCount(vaultKey, itemDef.id);
-  if (placementMode === 'stored' && storedCount <= 0) {
-    return { ok: false, error: 'No stored copies left in Blueprint Vault.' };
-  }
+  if (placementMode === 'stored' && storedCount <= 0) return { ok: false, error: 'No stored copies left in Blueprint Vault.' };
   const useStored = placementMode === 'craft' ? false : storedCount > 0;
 
   if (itemDef.id === 'pirate_boat') {
@@ -168,12 +162,15 @@ export function handleBlueprintRemoveEntityCore(
 ): { ok: boolean; storedItemId?: ItemId; storedCount?: number; error?: string } {
   const player = ctx.playersById.get(playerId);
   if (!player || player.isDead) return { ok: false, error: 'Player not available.' };
+  if (!isPlayerOnSurfaceLayer(player)) return { ok: false, error: 'Return to the surface to remove structures.' };
   if (ctx.countPlayerItem(player, 'blueprint') < 1) {
     return { ok: false, error: 'Hold a Base Blueprint to remove structures.' };
   }
-  if (Date.now() < player.combatUntil) {
+  const nowRm = Date.now();
+  if (nowRm < player.combatUntil) {
     return { ok: false, error: 'Cannot remove structures during Combat Mode.' };
   }
+  const maxRmDist = 360;
 
   let mappedItemId: ItemId | null = null;
   let storedDamagedHp: { hp: number; maxHp: number } | undefined;
@@ -190,6 +187,8 @@ export function handleBlueprintRemoveEntityCore(
         error: 'Only the Tribe Host or members with Build Permission can remove this wall.'
       };
     }
+    if (Math.hypot(wall.x - player.x, wall.y - player.y) > maxRmDist) return { ok: false, error: 'Walk closer to remove this wall.' };
+    if (wall.lastDamagedAt > 0 && nowRm - wall.lastDamagedAt < CONFIG.BLUEPRINT_RAID_LOCK_MS) return { ok: false, error: 'Raid Lock active: wall took damage within the last 60s.' };
     const halfW = wall.orientation === 'h' ? wall.length / 2 : wall.thickness / 2;
     const halfH = wall.orientation === 'h' ? wall.thickness / 2 : wall.length / 2;
     ctx.placedWalls.delete(wall.id);
@@ -221,6 +220,8 @@ export function handleBlueprintRemoveEntityCore(
         error: 'Only the Tribe Host or members with Build Permission can remove this structure.'
       };
     }
+    if (Math.hypot(s.x - player.x, s.y - player.y) > (s.kind === 'townhall' ? 440 : maxRmDist)) return { ok: false, error: 'Walk closer to remove this structure.' };
+    if (s.lastDamagedAt > 0 && nowRm - s.lastDamagedAt < CONFIG.BLUEPRINT_RAID_LOCK_MS) return { ok: false, error: 'Raid Lock active: structure took damage within the last 60s.' };
     if (s.kind === 'haybale' && s.hp < s.maxHp) {
       return { ok: false, error: 'Cannot pick up a damaged Haybale.' };
     }
@@ -260,18 +261,12 @@ export function handleBlueprintRemoveEntityCore(
         error: 'Only the Tribe Host or members with Build Permission can remove this chest.'
       };
     }
+    if (Math.hypot(chest.x - player.x, chest.y - player.y) > maxRmDist) return { ok: false, error: 'Walk closer to remove this chest.' };
     for (let i = 0; i < chest.slots.length; i++) {
       const slot = chest.slots[i];
       if (!slot || slot.count <= 0) continue;
-      const leftover = ctx.addItemToSlots(
-        player.inventory,
-        player.unlockedSlots,
-        slot.itemId,
-        slot.count
-      );
-      if (leftover > 0) {
-        ctx.spawnGroundDrop(slot.itemId, leftover, chest.x, chest.y);
-      }
+      const leftover = ctx.addItemToSlots(player.inventory, player.unlockedSlots, slot.itemId, slot.count, slot.durability);
+      if (leftover > 0) ctx.spawnGroundDrop(slot.itemId, leftover, chest.x, chest.y, undefined, undefined, false, slot.durability);
       chest.slots[i] = null;
     }
     ctx.placedChests.delete(chest.id);
@@ -287,6 +282,7 @@ export function handleBlueprintRemoveEntityCore(
     if (!ctx.canTribeManageEntity(player, ft.ownerId, ft.tribeId)) {
       return { ok: false, error: 'Only Tribe builders can remove this floor tile.' };
     }
+    if (Math.hypot(ft.gx - player.x, ft.gy - player.y) > maxRmDist) return { ok: false, error: 'Walk closer to remove this floor tile.' };
     ctx.placedFloorTiles.delete(ft.key);
     ctx.emitRosterEvent({ type: 'FLOOR_TILE_REMOVED', key: ft.key, id: ft.id });
     mappedItemId = ft.kind;
@@ -302,6 +298,7 @@ export function handleBlueprintRemoveEntityCore(
         error: 'Only the Tribe Host or members with Build Permission can remove this torch.'
       };
     }
+    if (Math.hypot(torch.x - player.x, torch.y - player.y) > maxRmDist) return { ok: false, error: 'Walk closer to remove this torch.' };
     ctx.placedTorches.delete(torch.id);
     ctx.emitRosterEvent({ type: 'TORCH_REMOVED', id: torch.id });
     mappedItemId = 'torch';
@@ -348,6 +345,9 @@ export function handleBlueprintRemoveEntityCore(
     entityY = boat.y;
     label = 'Boat';
   } else if (targetKind === 'totem') {
+    const tBanner = ctx.placedTotems.get(targetId);
+    if (tBanner && Math.hypot(tBanner.x - player.x, tBanner.y - player.y) > maxRmDist) return { ok: false, error: 'Walk closer to remove this Pole Banner.' };
+    if (tBanner && tBanner.lastDamagedAt > 0 && nowRm - tBanner.lastDamagedAt < CONFIG.BLUEPRINT_RAID_LOCK_MS) return { ok: false, error: 'Raid Lock active: Pole Banner took damage within the last 60s.' };
     const rmBanner = removePoleBannerCore(ctx, player, targetId);
     if (!rmBanner.ok) return { ok: false, error: rmBanner.error };
     mappedItemId = 'pole_banner';
@@ -405,10 +405,12 @@ export function handleBlueprintMoveEntityCore(
 ): { ok: boolean; error?: string } {
   const player = ctx.playersById.get(playerId);
   if (!player || player.isDead) return { ok: false, error: 'Player not available.' };
+  if (!isPlayerOnSurfaceLayer(player)) return { ok: false, error: 'Return to the surface to move structures.' };
   if (ctx.countPlayerItem(player, 'blueprint') < 1) {
     return { ok: false, error: 'Hold a Base Blueprint to move structures.' };
   }
-  if (Date.now() < player.combatUntil) {
+  const nowMv = Date.now();
+  if (nowMv < player.combatUntil) {
     return { ok: false, error: 'Cannot move structures during Combat Mode.' };
   }
 
@@ -437,6 +439,8 @@ export function handleBlueprintMoveEntityCore(
         error: 'Only the Tribe Host or members with Build Permission can move this wall.'
       };
     }
+    if (Math.hypot(wall.x - player.x, wall.y - player.y) > 360) return { ok: false, error: 'Walk closer to the wall before moving it.' };
+    if (wall.lastDamagedAt > 0 && nowMv - wall.lastDamagedAt < CONFIG.BLUEPRINT_RAID_LOCK_MS) return { ok: false, error: 'Raid Lock active: wall took damage within the last 60s.' };
     const nextOri: WallOrientation =
       orientation === 'h' || orientation === 'v' ? orientation : wall.orientation;
     const is1x1Wall = wall.length <= CONFIG.WALL_1X1_LENGTH + 4;
@@ -513,6 +517,8 @@ export function handleBlueprintMoveEntityCore(
         error: 'Only the Tribe Host or members with Build Permission can move this structure.'
       };
     }
+    if (Math.hypot(s.x - player.x, s.y - player.y) > (s.kind === 'townhall' ? 440 : 360)) return { ok: false, error: 'Walk closer to the structure before moving it.' };
+    if (s.lastDamagedAt > 0 && nowMv - s.lastDamagedAt < CONFIG.BLUEPRINT_RAID_LOCK_MS) return { ok: false, error: 'Raid Lock active: structure took damage within the last 60s.' };
     const nextRot: RotationQuarter =
       (s.kind === 'watchtower' || s.kind === 'dock_hut' || s.kind === 'hut_box' || s.kind === 'townhall' || s.kind === 'bench_chair' || s.kind === 'windmill' || s.kind === 'wall_gate' || s.kind === 'water_wheel' || s.kind === 'well_water' || s.kind === 'haybale') && typeof rotationQuarter === 'number'
         ? ((Math.floor(rotationQuarter) & 3) as RotationQuarter)
@@ -556,19 +562,7 @@ export function handleBlueprintMoveEntityCore(
         return { ok: false, error: 'Overlaps another structure.' };
       }
     }
-    const prevX = s.x;
-    const prevY = s.y;
-    if (s.kind === 'hut') ctx.world.removeHutColliders(s.id, prevX, prevY);
-    else if (s.kind === 'hut_box') ctx.world.removeBoxHutColliders(s.id, prevX, prevY);
-    else if (s.kind === 'townhall') ctx.world.removeBoxCollider('structure', s.id, prevX, prevY, 232, 232);
-    else if (s.kind === 'bench_chair') { ctx.world.removeBoxCollider('structure', s.id, prevX, prevY, 68, 68); releaseSeatedPlayersOnBench(ctx, s.id); }
-    else if (s.kind === 'windmill' || s.kind === 'water_wheel') ctx.world.removeSolidCollider('structure', s.id, prevX, prevY, 74);
-    else if (s.kind === 'well_water') ctx.world.removeSolidCollider('structure', s.id, prevX, prevY, 44);
-    else if (s.kind === 'composter' || s.kind === 'haybale') ctx.world.removeSolidCollider('structure', s.id, prevX, prevY, 26);
-    else if (s.kind === 'wall_gate') { ctx.world.removeBoxCollider('structure', s.id, prevX, prevY, 70, 70); ctx.world.removeSolidCollider('structure', s.id, prevX, prevY, 72); }
-    else if (s.kind === 'dock_hut') ctx.world.removeDockHutColliders(s.id, prevX, prevY);
-    else if (s.kind === 'watchtower') ctx.world.removeWatchtowerColliders(s.id, prevX, prevY);
-    else ctx.world.removeSolidCollider('structure', s.id, prevX, prevY, 38);
+    unregisterStructureCollidersCore(ctx, s);
     const checkR = s.kind === 'wall_gate' ? 14 : Math.max(18, Math.min(halfW, halfH) - 10);
     const blockedMove =
       ctx.farmingService.hasFarmlandInRect(placeX, placeY, Math.max(4, fpHalfW - 4), Math.max(4, fpHalfH - 4)) ||
@@ -600,6 +594,7 @@ export function handleBlueprintMoveEntityCore(
         error: 'Only the Tribe Host or members with Build Permission can move this chest.'
       };
     }
+    if (Math.hypot(chest.x - player.x, chest.y - player.y) > 360) return { ok: false, error: 'Walk closer to the chest before moving it.' };
     const placeX = snapTileCenter(targetX);
     const placeY = snapTileCenter(targetY);
     if (Math.hypot(placeX - player.x, placeY - player.y) > 260) {
@@ -667,6 +662,7 @@ export function handleBlueprintMoveEntityCore(
         error: 'Only the Tribe Host or members with Build Permission can move this torch.'
       };
     }
+    if (Math.hypot(torch.x - player.x, torch.y - player.y) > 360) return { ok: false, error: 'Walk closer to the Long Torch before moving it.' };
     const nextTorchOri: WallOrientation =
       orientation === 'h' || orientation === 'v' ? orientation : (torch.orientation || 'h');
     const placeX = snapGridLine(targetX);

@@ -175,6 +175,7 @@ export function stepViperProjectilesCore(
 
     if (p.kind === 'm197') {
       for (const w of ctx.placedWalls.values()) {
+        if (shooter && isOwnProtectedBuild(shooter, w.ownerId, w.tribeId)) continue;
         const t = segmentToCircleT(prevX, prevY, nextX, nextY, w.x, w.y, Math.max(w.length, w.thickness) * 0.42 + rPad);
         if (t !== null && t < bestT) {
           bestT = t; hitX = prevX + stepX * t; hitY = prevY + stepY * t;
@@ -182,6 +183,7 @@ export function stepViperProjectilesCore(
         }
       }
       for (const s of ctx.placedStructures.values()) {
+        if (shooter && isOwnProtectedBuild(shooter, s.ownerId, s.tribeId)) continue;
         const eff = getEffectiveStructureTiles(s.tilesW, s.tilesH, s.rotationQuarter);
         const rad = Math.max(eff.tilesW, eff.tilesH) * CONFIG.BUILD_GRID_SIZE * 0.4 + rPad;
         const t = segmentToCircleT(prevX, prevY, nextX, nextY, s.x, s.y, rad);

@@ -33,6 +33,11 @@ import { handleGrabStruggleCore } from '../world/handlers/combat/WildlifeStatusH
 import { handleFurnaceActionCore } from '../world/handlers/building/FurnaceSmeltHandler.js';
 import { handleWallHammerActionCore } from '../world/handlers/building/WallHammerHandler.js';
 import { packetRateGuard } from './packetRateGuard.js';
+import {
+  isAllowedBeforeWorldJoin,
+  verifyLivePolearmToggleAsync,
+  verifySavedSpireOwnersForLoadAsync
+} from './routerSecurityHelper.js';
 import type { ClientMessage } from './schemas.js';
 
 export interface MessageRouterContext {
@@ -42,6 +47,8 @@ export interface MessageRouterContext {
   socket: WebSocket;
   hasJoinedWorld: () => boolean;
   markJoinedWorld: () => void;
+  isJoiningInFlight?: () => boolean;
+  setJoiningInFlight?: (joining: boolean) => void;
   isConnectionActive: () => boolean;
   getOnlinePlayerCount: () => number;
   sendJsonToPlayer: (playerId: string, payload: Record<string, unknown>) => void;
@@ -70,6 +77,9 @@ export async function dispatchClientMessage(
   if (!packetRateGuard.allowAction(playerId, msg.type)) {
     return;
   }
+  if (!ctx.hasJoinedWorld() && !isAllowedBeforeWorldJoin(msg.type)) {
+    return;
+  }
 
   switch (msg.type) {
     case 'PING': {
@@ -94,157 +104,142 @@ export async function dispatchClientMessage(
       return;
     }
     case 'JOIN_WORLD': {
-      if (ctx.hasJoinedWorld() && worldRoom.getPlayer(playerId)) {
+      if ((ctx.hasJoinedWorld() && worldRoom.getPlayer(playerId)) || ctx.isJoiningInFlight?.()) {
         return;
       }
-      const profile = await tribeRushAuthService.getPlayerByIdAsync(playerId, username, true);
-      if (!profile || profile.isBanned) {
+      ctx.setJoiningInFlight?.(true);
+      try {
+        const profile = await tribeRushAuthService.getPlayerByIdAsync(playerId, username, true);
+        if (!profile || profile.isBanned) {
+          ctx.sendJsonToPlayer(playerId, {
+            type: 'ERROR',
+            message: profile?.isBanned
+              ? `Your account is banned. Reason: ${profile.banReason || 'Banned by Admin'}`
+              : 'Account not found or suspended.'
+          });
+          return;
+        }
+        if (profile.isAdmin) {
+          const [limitlessGrant, kitsuneGrant, barrettGrant, deerFriendGrant, tankGrant, viperGrant, magmaSpireGrant, electricSpireGrant] = await Promise.all([
+            tribeRushAuthService.verifyAdminGrantAsync(playerId, LIMITLESS_GRANT_KEY, { forceFresh: true }),
+            tribeRushAuthService.verifyAdminGrantAsync(playerId, KITSUNE_MASK_GRANT_KEY, { forceFresh: true }),
+            tribeRushAuthService.verifyAdminGrantAsync(playerId, BARRETT_M82_GRANT_KEY, { forceFresh: true }),
+            tribeRushAuthService.verifyAdminGrantAsync(playerId, 'deer_friend_hart', { forceFresh: true }),
+            tribeRushAuthService.verifyAdminGrantAsync(playerId, TANK_GRANT_KEY, { forceFresh: true }),
+            tribeRushAuthService.verifyAdminGrantAsync(playerId, VIPER_GRANT_KEY, { forceFresh: true }),
+            tribeRushAuthService.verifyAdminGrantAsync(playerId, MAGMA_SPIRE_GRANT_KEY, { forceFresh: true }),
+            tribeRushAuthService.verifyAdminGrantAsync(playerId, ELECTRIC_SPIRE_GRANT_KEY, { forceFresh: true })
+          ]);
+          profile.hasLimitless = limitlessGrant.allowed; profile.hasAdminKitsuneMask = kitsuneGrant.allowed;
+          profile.hasAdminBarrettM82 = barrettGrant.allowed; profile.hasDeerFriendGrant = deerFriendGrant.allowed;
+          profile.hasAdminTank = tankGrant.allowed; profile.hasAdminViper = viperGrant.allowed;
+          profile.hasAdminMagmaSpire = magmaSpireGrant.allowed; profile.hasAdminElectricSpire = electricSpireGrant.allowed;
+        } else {
+          profile.hasLimitless = false; profile.hasAdminKitsuneMask = false;
+          profile.hasAdminBarrettM82 = false; profile.hasDeerFriendGrant = false;
+          profile.hasAdminTank = false; profile.hasAdminViper = false;
+          profile.hasAdminMagmaSpire = false; profile.hasAdminElectricSpire = false;
+        }
+        const alreadyInWorld = Boolean(worldRoom.getPlayer(playerId));
+        if (
+          !alreadyInWorld &&
+          worldPersistenceService.isSupabaseConfigured() &&
+          !worldPersistenceService.isHydrated() &&
+          worldRoom.getPlayerCount() === 0
+        ) {
+          await worldPersistenceService.hydrateWorldRoom(worldRoom, CONFIG.REGION_ID, 2, 500);
+        }
+
+        const saveLoad = !alreadyInWorld
+          ? await playerSaveService.loadPlayerSaveStrict(playerId)
+          : { ok: true, save: null, attempts: 0 };
+
+        if (!ctx.isConnectionActive()) return;
+
+        if (!saveLoad.ok) {
+          ctx.sendJsonToPlayer(playerId, {
+            type: 'ERROR',
+            message:
+              saveLoad.code === '42501'
+                ? 'Database permission error loading your saved items (check SUPABASE_SERVICE_ROLE_KEY on server). Your save was NOT overwritten.'
+                : 'Could not reach the save database right now (waking up after pause). Please retry in a few seconds — your saved items were NOT overwritten.'
+          });
+          return;
+        }
+        const saved = saveLoad.save;
+        if (saved) {
+          worldRoom.blueprintService.hydrateOwnerState(playerId, saved.blueprint, saved.lastBlueprintDeployAt, saved.storedBuilds);
+        }
+        const restoredInventory = saved?.inventory ? decodeCompactInventory(saved.inventory) : null;
+        const res = worldRoom.joinPlayer(profile, msg.colorIndex, restoredInventory, saved?.playerState ?? null);
+        if (!res.ok || !res.player) {
+          ctx.sendJsonToPlayer(playerId, { type: 'ERROR', message: res.error || 'Could not enter world.' });
+          return;
+        }
+
+        // Keep `inventory_save` intact on join; anti-dupe is enforced via urgent checkpoints & clear-on-death/combat-log.
+        ctx.markJoinedWorld();
+        const dynamicState = worldRoom.getDynamicWorldStateSnapshot();
+        const nowMsJoin = Date.now();
         ctx.sendJsonToPlayer(playerId, {
-          type: 'ERROR',
-          message: profile?.isBanned
-            ? `Your account is banned. Reason: ${profile.banReason || 'Banned by Admin'}`
-            : 'Account not found or suspended.'
-        });
-        return;
-      }
-      if (profile.isAdmin) {
-        const [limitlessGrant, kitsuneGrant, barrettGrant, deerFriendGrant, tankGrant, viperGrant, magmaSpireGrant, electricSpireGrant] = await Promise.all([
-          tribeRushAuthService.verifyAdminGrantAsync(playerId, LIMITLESS_GRANT_KEY, { forceFresh: true }),
-          tribeRushAuthService.verifyAdminGrantAsync(playerId, KITSUNE_MASK_GRANT_KEY, { forceFresh: true }),
-          tribeRushAuthService.verifyAdminGrantAsync(playerId, BARRETT_M82_GRANT_KEY, { forceFresh: true }),
-          tribeRushAuthService.verifyAdminGrantAsync(playerId, 'deer_friend_hart', { forceFresh: true }),
-          tribeRushAuthService.verifyAdminGrantAsync(playerId, TANK_GRANT_KEY, { forceFresh: true }),
-          tribeRushAuthService.verifyAdminGrantAsync(playerId, VIPER_GRANT_KEY, { forceFresh: true }),
-          tribeRushAuthService.verifyAdminGrantAsync(playerId, MAGMA_SPIRE_GRANT_KEY, { forceFresh: true }),
-          tribeRushAuthService.verifyAdminGrantAsync(playerId, ELECTRIC_SPIRE_GRANT_KEY, { forceFresh: true })
-        ]);
-        profile.hasLimitless = limitlessGrant.allowed; profile.hasAdminKitsuneMask = kitsuneGrant.allowed;
-        profile.hasAdminBarrettM82 = barrettGrant.allowed; profile.hasDeerFriendGrant = deerFriendGrant.allowed;
-        profile.hasAdminTank = tankGrant.allowed; profile.hasAdminViper = viperGrant.allowed;
-        profile.hasAdminMagmaSpire = magmaSpireGrant.allowed; profile.hasAdminElectricSpire = electricSpireGrant.allowed;
-      } else {
-        profile.hasLimitless = false; profile.hasAdminKitsuneMask = false;
-        profile.hasAdminBarrettM82 = false; profile.hasDeerFriendGrant = false;
-        profile.hasAdminTank = false; profile.hasAdminViper = false;
-        profile.hasAdminMagmaSpire = false; profile.hasAdminElectricSpire = false;
-      }
-      const alreadyInWorld = Boolean(worldRoom.getPlayer(playerId));
-      if (
-        !alreadyInWorld &&
-        worldPersistenceService.isSupabaseConfigured() &&
-        !worldPersistenceService.isHydrated() &&
-        worldRoom.getPlayerCount() === 0
-      ) {
-        await worldPersistenceService.hydrateWorldRoom(worldRoom, CONFIG.REGION_ID, 2, 500);
-      }
-
-      const saveLoad = !alreadyInWorld
-        ? await playerSaveService.loadPlayerSaveStrict(playerId)
-        : { ok: true, save: null, attempts: 0 };
-
-      if (!ctx.isConnectionActive()) return;
-
-      if (!saveLoad.ok) {
-        ctx.sendJsonToPlayer(playerId, {
-          type: 'ERROR',
-          message:
-            saveLoad.code === '42501'
-              ? 'Database permission error loading your saved items (check SUPABASE_SERVICE_ROLE_KEY on server). Your save was NOT overwritten.'
-              : 'Could not reach the save database right now (waking up after pause). Please retry in a few seconds — your saved items were NOT overwritten.'
-        });
-        return;
-      }
-      const saved = saveLoad.save;
-
-      if (saved) {
-        worldRoom.blueprintService.hydrateOwnerState(
-          playerId,
-          saved.blueprint,
-          saved.lastBlueprintDeployAt,
-          saved.storedBuilds
-        );
-      }
-      const restoredInventory = saved?.inventory
-        ? decodeCompactInventory(saved.inventory)
-        : null;
-
-      const res = worldRoom.joinPlayer(
-        profile,
-        msg.colorIndex,
-        restoredInventory,
-        saved?.playerState ?? null
-      );
-      if (!res.ok || !res.player) {
-        ctx.sendJsonToPlayer(playerId, {
-          type: 'ERROR',
-          message: res.error || 'Could not enter world.'
-        });
-        return;
-      }
-
-      // Never wipe `inventory_save` to NULL on join: if Render suspends for quota or restarts
-      // abruptly while a player is online, their last saved inventory remains safely intact in DB.
-      // Anti-dupe is still strictly enforced via urgent drop/chest checkpoints, disconnect saves,
-      // and immediate clear-on-death / clear-on-combat-log.
-      ctx.markJoinedWorld();
-      const dynamicState = worldRoom.getDynamicWorldStateSnapshot();
-      const nowMsJoin = Date.now();
-      ctx.sendJsonToPlayer(playerId, {
-        type: 'WORLD_JOINED',
-        region: CONFIG.REGION_NAME,
-        regionId: CONFIG.REGION_ID,
-        maxPlayers: CONFIG.MAX_PLAYERS,
-        onlinePlayers: ctx.getOnlinePlayerCount(),
-        worldSeed: worldRoom.world.seed,
-        worldSize: CONFIG.WORLD_SIZE,
-        tickRateHz: CONFIG.TICK_RATE_HZ,
-        selfShortId: res.player.shortId,
-        x: res.player.x,
-        y: res.player.y,
-        colorIndex: res.player.colorIndex,
-        color: res.player.color,
-        activeSlot: res.player.activeSlot,
-        self: {
-          id: res.player.id,
-          shortId: res.player.shortId,
-          username: res.player.username,
-          elo: res.player.elo,
-          title: res.player.title,
-          isAdmin: res.player.isAdmin,
-          hasFrostPolearm: Boolean(res.player.hasFrostPolearm),
-          hasLimitless: Boolean(res.player.hasLimitless),
-          limitlessActive: Boolean(res.player.limitlessActive),
-          infinityActive: Boolean(res.player.infinityActive),
-          polearmActive: Boolean(res.player.polearmStanceActive),
-          colorIndex: res.player.colorIndex,
-          color: res.player.color,
+          type: 'WORLD_JOINED',
+          region: CONFIG.REGION_NAME,
+          regionId: CONFIG.REGION_ID,
+          maxPlayers: CONFIG.MAX_PLAYERS,
+          onlinePlayers: ctx.getOnlinePlayerCount(),
+          worldSeed: worldRoom.world.seed,
+          worldSize: CONFIG.WORLD_SIZE,
+          tickRateHz: CONFIG.TICK_RATE_HZ,
+          selfShortId: res.player.shortId,
           x: res.player.x,
           y: res.player.y,
+          colorIndex: res.player.colorIndex,
+          color: res.player.color,
           activeSlot: res.player.activeSlot,
-          unlockedSlots: res.player.unlockedSlots,
-          hasBackpack: res.player.hasBackpack,
-          hasQuiver: Boolean(res.player.hasQuiver),
-          quiverSlots: res.player.quiverSlots ?? [null, null],
-          equippedMaskId: res.player.equippedMaskId ?? null,
-          unlockedAdminCosmetics: getUnlockedAdminCosmetics(res.player),
-          inventory: res.player.inventory.slice(0, res.player.unlockedSlots),
-          hp: Math.round(res.player.hp),
-          maxHp: res.player.maxHp,
-          stamina: Math.round(res.player.stamina),
-          maxStamina: res.player.maxStamina,
-          hunger: Math.round(res.player.hunger),
-          maxHunger: res.player.maxHunger,
-          tribeId: res.player.tribeId,
-          tribeTag: res.player.tribeTag,
-          spawnProtectionRemainingMs: Math.max(0, res.player.spawnProtectedUntil - nowMsJoin),
-          combatRemainingMs: Math.max(0, res.player.combatUntil - nowMsJoin),
-          blueprintSlot: worldRoom.getBlueprintSummaryForPlayer(res.player, nowMsJoin)
-        },
-        roster: worldRoom.getAllPlayersMeta(),
-        tribes: worldRoom.getTribeSummaries(),
-        catalog: getClientCatalogPayload(),
-        worldState: dynamicState
-      });
+          self: {
+            id: res.player.id,
+            shortId: res.player.shortId,
+            username: res.player.username,
+            elo: res.player.elo,
+            title: res.player.title,
+            isAdmin: res.player.isAdmin,
+            hasFrostPolearm: Boolean(res.player.hasFrostPolearm),
+            hasLimitless: Boolean(res.player.hasLimitless),
+            limitlessActive: Boolean(res.player.limitlessActive),
+            infinityActive: Boolean(res.player.infinityActive),
+            polearmActive: Boolean(res.player.polearmStanceActive),
+            colorIndex: res.player.colorIndex,
+            color: res.player.color,
+            x: res.player.x,
+            y: res.player.y,
+            activeSlot: res.player.activeSlot,
+            unlockedSlots: res.player.unlockedSlots,
+            hasBackpack: res.player.hasBackpack,
+            hasQuiver: Boolean(res.player.hasQuiver),
+            quiverSlots: res.player.quiverSlots ?? [null, null],
+            equippedMaskId: res.player.equippedMaskId ?? null,
+            unlockedAdminCosmetics: getUnlockedAdminCosmetics(res.player),
+            inventory: res.player.inventory.slice(0, res.player.unlockedSlots),
+            hp: Math.round(res.player.hp),
+            maxHp: res.player.maxHp,
+            stamina: Math.round(res.player.stamina),
+            maxStamina: res.player.maxStamina,
+            hunger: Math.round(res.player.hunger),
+            maxHunger: res.player.maxHunger,
+            tribeId: res.player.tribeId,
+            tribeTag: res.player.tribeTag,
+            spawnProtectionRemainingMs: Math.max(0, res.player.spawnProtectedUntil - nowMsJoin),
+            combatRemainingMs: Math.max(0, res.player.combatUntil - nowMsJoin),
+            blueprintSlot: worldRoom.getBlueprintSummaryForPlayer(res.player, nowMsJoin)
+          },
+          roster: worldRoom.getAllPlayersMeta(),
+          tribes: worldRoom.getTribeSummaries(),
+          catalog: getClientCatalogPayload(),
+          worldState: dynamicState
+        });
+      } finally {
+        ctx.setJoiningInFlight?.(false);
+      }
       return;
     }
     case 'LEAVE_WORLD': {
@@ -320,8 +315,11 @@ export async function dispatchClientMessage(
     case 'EQUIP_COSMETIC': {
       if (msg.itemId && isAdminOnlyCosmeticItem(msg.itemId)) {
         const p = worldRoom.getPlayer(playerId);
-        const check = await tribeRushAuthService.verifyAdminGrantAsync(playerId, KITSUNE_MASK_GRANT_KEY, { forceFresh: true });
-        if (p) p.hasAdminKitsuneMask = Boolean(check.allowed);
+        if (p?.isAdmin) {
+          const check = await tribeRushAuthService.verifyAdminGrantAsync(playerId, KITSUNE_MASK_GRANT_KEY, { forceFresh: true });
+          const cur = worldRoom.getPlayer(playerId);
+          if (cur) cur.hasAdminKitsuneMask = Boolean(check.allowed);
+        }
       }
       sendNoticeIfError(ctx, worldRoom.handleEquipCosmetic(playerId, { slotIndex: msg.slotIndex, itemId: msg.itemId }));
       return;
@@ -364,10 +362,9 @@ export async function dispatchClientMessage(
       return;
     }
     case 'LOAD_BLUEPRINT_BUILD': {
-      sendNoticeIfError(
-        ctx,
-        worldRoom.handleLoadBlueprintBuild(playerId, msg.targetX, msg.targetY)
-      );
+      const verifiedSpireOwners = await verifySavedSpireOwnersForLoadAsync(worldRoom, playerId);
+      if (!ctx.isConnectionActive()) return;
+      sendNoticeIfError(ctx, worldRoom.handleLoadBlueprintBuild(playerId, msg.targetX, msg.targetY, { verifiedSpireOwners }));
       return;
     }
     case 'BLUEPRINT_PLACE_BUILD': {
@@ -590,6 +587,9 @@ export async function dispatchClientMessage(
       return;
     }
     case 'ADMIN_TOGGLE_POLEARM': {
+      const gate = await verifyLivePolearmToggleAsync(worldRoom, playerId, username);
+      if (!ctx.isConnectionActive()) return;
+      if (!gate.ok) { sendNoticeIfError(ctx, gate); return; }
       sendNoticeIfError(ctx, worldRoom.handleToggleAdminPolearm(playerId, msg.active));
       return;
     }

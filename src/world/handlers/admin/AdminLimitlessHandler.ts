@@ -4,8 +4,11 @@ import type { TribeRushAuthService } from '../../../services/AuthService.js';
 import {
   applyLimitlessDamageToAnimal,
   applyLimitlessDamageToPlayer,
-  destroyEnvironmentInLimitlessRadius
+  destroyEnvironmentInLimitlessRadius,
+  isPlayerProtectedByInfinity
 } from './LimitlessDestructionHelper.js';
+import { isSameWorldLayer } from '../../underground/UndergroundService.js';
+import { isPlayerGrabbedOrParalyzed, isPlayerOnSurfaceLayer } from '../player/playerStateGuards.js';
 import {
   ABILITY_COOLDOWNS_MS,
   BLUE_LEASH_RADIUS,
@@ -99,9 +102,11 @@ export async function handleToggleLimitlessAsync(params: {
   const { ctx, playerId, authService, explicitActive } = params;
   const player = ctx.playersById.get(playerId);
   if (!player || player.isDead) return { ok: false };
+  if (!player.isAdmin) return { ok: false };
 
   if (!canPlayerUseLimitlessFast(player)) {
     const liveCheck = await authService.verifyAdminGrantAsync(playerId, LIMITLESS_GRANT_KEY, { forceFresh: true });
+    if (ctx.playersById.get(playerId) !== player || player.isDead) return { ok: false };
     if (!liveCheck.allowed) {
       console.warn(
         `[TRIBERUSH-SECURITY-ALERT] Unauthorized LIMITLESS_TOGGLE player=${player.id}(${player.username}) reason=${liveCheck.reason || 'denied'}`
@@ -119,6 +124,7 @@ export async function handleToggleLimitlessAsync(params: {
     player.hasLimitless = true;
   } else {
     const liveCheck = await authService.verifyAdminGrantAsync(playerId, LIMITLESS_GRANT_KEY, { forceFresh: true });
+    if (ctx.playersById.get(playerId) !== player || player.isDead) return { ok: false };
     if (!liveCheck.allowed) {
       stripLimitlessRevoked(ctx, player, 'grant_revoked_live');
       return { ok: false };
@@ -166,6 +172,7 @@ export function handleLimitlessBasicCore(
     return null;
   }
   const now = Date.now();
+  if (player.aboardTankId || player.aboardViperId || isPlayerGrabbedOrParalyzed(player, now)) return { ok: false };
   if (now < (player.limitlessCastLockUntil || 0)) return { ok: false };
   if (now - (player.limitlessLastBasicAt || 0) < 235) return { ok: false };
 
@@ -194,7 +201,7 @@ export function handleLimitlessBasicCore(
   const nearbyPlayers = ctx.spatialGrid.queryNearby(player.x, player.y, hitRange + CONFIG.PLAYER_RADIUS * 2);
   for (let i = 0; i < nearbyPlayers.length; i++) {
     const t = nearbyPlayers[i];
-    if (t.id === player.id || t.isDead) continue;
+    if (t.id === player.id || t.isDead || !isSameWorldLayer(player, t)) continue;
     const rx = t.x - player.x;
     const ry = t.y - player.y;
     const d = Math.hypot(rx, ry) || 1;
@@ -217,42 +224,44 @@ export function handleLimitlessBasicCore(
     }
   }
 
-  const nearbyAnimals = ctx.animalService.queryNearby(player.x, player.y, hitRange + 28);
-  for (let i = 0; i < nearbyAnimals.length; i++) {
-    const a = nearbyAnimals[i];
-    if (a.isDead) continue;
-    const rx = a.x - player.x;
-    const ry = a.y - player.y;
-    const d = Math.hypot(rx, ry) || 1;
-    if (d <= hitRange + a.radius && ((rx / d) * dx + (ry / d) * dy >= coneCos || d < 48)) {
-      if (
-        applyLimitlessDamageToAnimal({
-          ctx,
-          actor: player,
-          animal: a,
-          damage: dmg,
-          kbVx: dx * kb,
-          kbVy: dy * kb,
-          weaponId: 'limitless_basic',
-          now
-        })
-      ) {
-        landed = true;
+  if (isPlayerOnSurfaceLayer(player)) {
+    const nearbyAnimals = ctx.animalService.queryNearby(player.x, player.y, hitRange + 28);
+    for (let i = 0; i < nearbyAnimals.length; i++) {
+      const a = nearbyAnimals[i];
+      if (a.isDead) continue;
+      const rx = a.x - player.x;
+      const ry = a.y - player.y;
+      const d = Math.hypot(rx, ry) || 1;
+      if (d <= hitRange + a.radius && ((rx / d) * dx + (ry / d) * dy >= coneCos || d < 48)) {
+        if (
+          applyLimitlessDamageToAnimal({
+            ctx,
+            actor: player,
+            animal: a,
+            damage: dmg,
+            kbVx: dx * kb,
+            kbVy: dy * kb,
+            weaponId: 'limitless_basic',
+            now
+          })
+        ) {
+          landed = true;
+        }
       }
     }
-  }
 
-  const envHits = destroyEnvironmentInLimitlessRadius({
-    ctx,
-    actor: player,
-    cx: impactX + dx * 20,
-    cy: impactY + dy * 20,
-    radius: heavy ? 78 : 54,
-    dmg: heavy ? 55 : 28,
-    now,
-    maxOps: 14
-  });
-  if (envHits > 0) landed = true;
+    const envHits = destroyEnvironmentInLimitlessRadius({
+      ctx,
+      actor: player,
+      cx: impactX + dx * 20,
+      cy: impactY + dy * 20,
+      radius: heavy ? 78 : 54,
+      dmg: heavy ? 55 : 28,
+      now,
+      maxOps: 14
+    });
+    if (envHits > 0) landed = true;
+  }
 
   ctx.broadcastProximityEvent(player.x, player.y, {
     type: 'LIMITLESS_FX',
@@ -285,8 +294,13 @@ export async function handleLimitlessCastAsync(params: {
   if (!player || player.isDead || !player.limitlessActive || !canPlayerUseLimitlessFast(player)) {
     return { ok: false };
   }
+  if (player.aboardTankId || player.aboardViperId || isPlayerGrabbedOrParalyzed(player)) {
+    return { ok: false };
+  }
 
   const live = await authService.verifyAdminGrantAsync(playerId, LIMITLESS_GRANT_KEY);
+  if (ctx.playersById.get(playerId) !== player || player.isDead || !player.limitlessActive) return { ok: false };
+  if (player.aboardTankId || player.aboardViperId || isPlayerGrabbedOrParalyzed(player)) return { ok: false };
   if (!live.allowed) {
     stripLimitlessRevoked(ctx, player, `revoked_on_${ability}`);
     return { ok: false };
@@ -510,7 +524,12 @@ export async function handleLimitlessRedFlashAsync(params: {
   if (!player || player.isDead || !player.limitlessActive || !canPlayerUseLimitlessFast(player)) {
     return { ok: false };
   }
+  if (player.aboardTankId || player.aboardViperId || isPlayerGrabbedOrParalyzed(player)) {
+    return { ok: false };
+  }
   const live = await authService.verifyAdminGrantAsync(playerId, LIMITLESS_GRANT_KEY);
+  if (ctx.playersById.get(playerId) !== player || player.isDead || !player.limitlessActive) return { ok: false };
+  if (player.aboardTankId || player.aboardViperId || isPlayerGrabbedOrParalyzed(player)) return { ok: false };
   if (!live.allowed) {
     stripLimitlessRevoked(ctx, player, 'revoked_on_redflash');
     return { ok: false };
@@ -531,6 +550,10 @@ export async function handleLimitlessRedFlashAsync(params: {
   if (targetKind === 'player') {
     const target = ctx.playersByShortId.get(targetId);
     if (!target || target.isDead || target.id === player.id) return { ok: false, error: 'Target player unavailable.' };
+    if (!isSameWorldLayer(player, target)) return { ok: false, error: 'Target is on a different layer.' };
+    if (target.isAirborneInViper || now < target.spawnProtectedUntil || isPlayerProtectedByInfinity(target)) {
+      return { ok: false, error: 'Target is protected.' };
+    }
     if (ctx.tribeManager.areAllies(player, target)) return { ok: false, error: 'Cannot Red/Flash a Tribe ally.' };
     if (Math.hypot(target.x - player.x, target.y - player.y) > RED_FLASH_MAX_RANGE) {
       return { ok: false, error: 'Target is out of Red/Flash range.' };
@@ -540,6 +563,7 @@ export async function handleLimitlessRedFlashAsync(params: {
     targetName = target.username;
     resolvedTargetId = target.id;
   } else {
+    if (!isPlayerOnSurfaceLayer(player)) return { ok: false, error: 'No wildlife targets underground.' };
     const animal = ctx.animalService.animalsById.get(targetId);
     if (!animal || animal.isDead || animal.isHiddenByCycle) return { ok: false, error: 'Target animal unavailable.' };
     if (Math.hypot(animal.x - player.x, animal.y - player.y) > RED_FLASH_MAX_RANGE) {

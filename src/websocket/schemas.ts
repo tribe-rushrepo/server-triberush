@@ -86,8 +86,8 @@ export const CraftItemSchema = z.object({
 
 export const UseOrPlaceItemSchema = z.object({
   type: z.literal('USE_ITEM'),
-  targetX: z.number().optional(),
-  targetY: z.number().optional(),
+  targetX: z.number().finite().optional(),
+  targetY: z.number().finite().optional(),
   orientation: z.enum(['h', 'v']).optional(),
   rotationQuarter: z.number().int().min(0).max(3).optional()
 });
@@ -113,8 +113,8 @@ export const SaveBlueprintBuildSchema = z.object({
 
 export const LoadBlueprintBuildSchema = z.object({
   type: z.literal('LOAD_BLUEPRINT_BUILD'),
-  targetX: z.number(),
-  targetY: z.number()
+  targetX: z.number().finite(),
+  targetY: z.number().finite()
 });
 
 export const BlueprintPlaceBuildSchema = z.object({
@@ -151,8 +151,8 @@ export const BlueprintPlaceBuildSchema = z.object({
     'admin_magma_spire',
     'admin_electric_spire'
   ]),
-  targetX: z.number(),
-  targetY: z.number(),
+  targetX: z.number().finite(),
+  targetY: z.number().finite(),
   orientation: z.enum(['h', 'v']).optional(),
   rotationQuarter: z.number().int().min(0).max(3).optional(),
   placementMode: z.enum(['stored', 'craft']).optional()
@@ -229,8 +229,8 @@ export const BlueprintMoveEntitySchema = z.object({
   type: z.literal('BLUEPRINT_MOVE_ENTITY'),
   targetKind: z.enum(['wall', 'structure', 'chest', 'torch', 'totem']),
   targetId: z.number().int().positive(),
-  targetX: z.number(),
-  targetY: z.number(),
+  targetX: z.number().finite(),
+  targetY: z.number().finite(),
   orientation: z.enum(['h', 'v']).optional(),
   rotationQuarter: z.number().int().min(0).max(3).optional()
 });
@@ -426,9 +426,9 @@ export const TankInteractSchema = z.object({
 
 export const TankInputSchema = z.object({
   type: z.literal('TANK_INPUT'),
-  throttle: z.number().min(-1).max(1).optional(),
-  steer: z.number().min(-1).max(1).optional(),
-  aimAngle: z.number().optional(),
+  throttle: z.number().finite().min(-1).max(1).optional(),
+  steer: z.number().finite().min(-1).max(1).optional(),
+  aimAngle: z.number().finite().min(-Math.PI * 2).max(Math.PI * 2).optional(),
   coaxHeld: z.boolean().optional(),
   gunnerFireHeld: z.boolean().optional()
 });
@@ -436,8 +436,8 @@ export const TankInputSchema = z.object({
 export const TankFireSchema = z.object({
   type: z.literal('TANK_FIRE'),
   action: z.enum(['cannon', 'coax_start', 'coax_stop', '50cal_start', '50cal_stop', '50cal_reload']),
-  aimAngle: z.number().optional(),
-  targetDist: z.number().min(0).max(2000).optional()
+  aimAngle: z.number().finite().min(-Math.PI * 2).max(Math.PI * 2).optional(),
+  targetDist: z.number().finite().min(0).max(2000).optional()
 });
 
 export const ViperInteractSchema = z.object({
@@ -448,12 +448,12 @@ export const ViperInteractSchema = z.object({
 
 export const ViperInputSchema = z.object({
   type: z.literal('VIPER_INPUT'),
-  moveForward: z.number().min(-1).max(1).optional(),
-  strafe: z.number().min(-1).max(1).optional(),
-  yaw: z.number().min(-1).max(1).optional(),
-  lift: z.number().min(-1).max(1).optional(),
+  moveForward: z.number().finite().min(-1).max(1).optional(),
+  strafe: z.number().finite().min(-1).max(1).optional(),
+  yaw: z.number().finite().min(-1).max(1).optional(),
+  lift: z.number().finite().min(-1).max(1).optional(),
   boost: z.boolean().optional(),
-  aimAngle: z.number().optional(),
+  aimAngle: z.number().finite().min(-Math.PI * 2).max(Math.PI * 2).optional(),
   targetX: z.number().finite().optional(),
   targetY: z.number().finite().optional(),
   m197Held: z.boolean().optional()
@@ -463,7 +463,7 @@ export const ViperFireSchema = z.object({
   type: z.literal('VIPER_FIRE'),
   action: z.enum(['m197_start', 'm197_stop', 'missile', 'rearm', 'switch_missile']),
   missileKind: z.enum(['hellfire', 'sidewinder']).optional(),
-  aimAngle: z.number().optional(),
+  aimAngle: z.number().finite().min(-Math.PI * 2).max(Math.PI * 2).optional(),
   targetX: z.number().finite().optional(),
   targetY: z.number().finite().optional()
 });

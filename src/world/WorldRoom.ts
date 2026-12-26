@@ -504,7 +504,7 @@ export class WorldRoom {
   public handleRemoveTotem(playerId: string, totemId: number) { return this.dirtyIfOk(handleRemoveTotemCore(this.ctx, playerId, totemId)); }
   public handleSetHutHome(playerId: string, structureId: number) { return handleSetHutHomeCore(this.ctx, playerId, structureId); }
   public handleSaveBlueprintBuild(playerId: string) { return this.dirtyIfOk(handleSaveBlueprintBuildCore(this.ctx, playerId)); }
-  public handleLoadBlueprintBuild(playerId: string, targetX: number, targetY: number) { return this.dirtyIfOk(handleLoadBlueprintBuildCore(this.ctx, playerId, targetX, targetY)); }
+  public handleLoadBlueprintBuild(playerId: string, targetX: number, targetY: number, opts?: { verifiedSpireOwners?: ReadonlySet<string> }) { return this.dirtyIfOk(handleLoadBlueprintBuildCore(this.ctx, playerId, targetX, targetY, opts)); }
   public handleBlueprintPlaceBuild(playerId: string, itemId: ItemId, targetX: number, targetY: number, orientation?: WallOrientation, rotationQuarter?: RotationQuarter, placementMode?: BlueprintPlacementMode) {
     return this.dirtyIfOk(handleBlueprintPlaceBuildCore(this.ctx, playerId, itemId, targetX, targetY, orientation, rotationQuarter, placementMode));
   }
@@ -533,6 +533,8 @@ export class WorldRoom {
         world: this.world,
         boats: this.placedBoats,
         playersById: this.playersById,
+        placedWalls: this.placedWalls.values(),
+        placedStructures: this.placedStructures.values(),
         onBoatUpdated: (b) =>
           this.onBroadcastRosterEvent?.({
             type: 'BOAT_UPDATED',
