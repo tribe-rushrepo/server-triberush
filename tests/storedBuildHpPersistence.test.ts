@@ -20,13 +20,14 @@ const makeAcct = (id: string, username: string): PlayerProfileData => ({
 
 function findClearMeadow(room: WorldRoom, requireWideOpen = true): { x: number; y: number } {
   const ctx = room.getRoomContext();
-  const clearR = requireWideOpen ? 360 : 180;
-  for (let dy = -6400; dy <= 6400; dy += 256) {
-    for (let dx = -6400; dx <= 6400; dx += 256) {
+  const clearR = requireWideOpen ? 460 : 260;
+  const halfPx = (CONFIG.TOTEM_SIZE_TILES * CONFIG.BUILD_GRID_SIZE) / 2;
+  for (let dy = -12000; dy <= 12000; dy += 256) {
+    for (let dx = -12000; dx <= 12000; dx += 256) {
       const cx = snapGridLine(CONFIG.SPAWN_CENTER + dx);
       const cy = snapGridLine(CONFIG.SPAWN_CENTER + dy);
       if (
-        !findTerritoryObstructionCore(ctx, cx, cy, CONFIG.TOTEM_SIZE_TILES) &&
+        !findTerritoryObstructionCore(ctx, cx, cy, halfPx) &&
         !ctx.world.overlapsWaterOrMud(cx, cy, clearR) &&
         !ctx.world.isPointInTallgrass(cx, cy, clearR) &&
         !ctx.world.overlapsUndergroundPortal(cx, cy, clearR) &&

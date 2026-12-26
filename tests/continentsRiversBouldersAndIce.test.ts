@@ -12,11 +12,14 @@ import {
   getIslandSignedDistance
 } from '../src/world/terrain/islandArchipelago.js';
 import {
+  GREAT_LAKE_BASINS,
   OAK_ISLAND_RIVERS,
+  getBakedGreatLakeBasins,
   getBakedOakIslandRivers,
   getRiverCurrentVelocity,
   isPointInMainlandRiver,
-  isPointInNavigableRiver
+  isPointInNavigableRiver,
+  sampleGreatLakeBasin
 } from '../src/world/terrain/mainlandRiver.js';
 import {
   computeOpenSeaFactor,
@@ -131,14 +134,44 @@ describe('Unified Continents, Curved Rivers, Ocean Waves, Heavy Boulders & Slipp
     }
   });
 
-  it('carves 10 genuinely meandering Catmull-Rom rivers with parabolic downstream current and Boat river navigation', () => {
+  it('carves 10 genuinely meandering Catmull-Rom rivers linking 17 Massive Inland Great Lakes (zero ocean cutouts) with parabolic current and Boat navigation', () => {
     const baked = getBakedOakIslandRivers();
+    const greatLakes = getBakedGreatLakeBasins();
     assert.equal(OAK_ISLAND_RIVERS.length, 10);
     assert.equal(baked.length, 10);
+    assert.equal(GREAT_LAKE_BASINS.length, 17);
+    assert.equal(greatLakes.length, 17);
+
+    // Every Massive Inland Great Lake must sit strictly inland with zero beach/ocean overlap
+    for (const lk of greatLakes) {
+      const centerInfo = classifyArchipelagoPoint(lk.spec.cx, lk.spec.cy, CONFIG.WORLD_SIZE);
+      assert.equal(centerInfo.island?.id, lk.spec.islandId, `${lk.spec.name} center must lie on its island`);
+      assert.equal(centerInfo.isSeawater, false, `${lk.spec.name} must never touch seawater`);
+      assert.equal(centerInfo.isSandy, false, `${lk.spec.name} must sit inland clear of beach sand`);
+      for (const [px, py] of lk.poly) {
+        const ptInfo = classifyArchipelagoPoint(px, py, CONFIG.WORLD_SIZE);
+        assert.equal(ptInfo.isSeawater, false, `${lk.spec.name} perimeter must stay strictly inland`);
+        assert.equal(ptInfo.isSandy, false, `${lk.spec.name} perimeter must stay clear of ocean beaches`);
+      }
+      const sample = sampleGreatLakeBasin(lk.spec.cx, lk.spec.cy, CONFIG.WORLD_SIZE, 0);
+      assert.ok(sample && sample.isDeep, `${lk.spec.name} center must be deep freshwater`);
+    }
 
     for (const curve of baked) {
       const start = curve.pts[0];
       const end = curve.pts[curve.pts.length - 1];
+      const startLk = sampleGreatLakeBasin(start.x, start.y, CONFIG.WORLD_SIZE, 0);
+      const endLk = sampleGreatLakeBasin(end.x, end.y, CONFIG.WORLD_SIZE, 0);
+      assert.equal(startLk?.lakeId, curve.spec.startLakeId, `River '${curve.spec.name}' must start inside its paired Great Lake`);
+      assert.equal(endLk?.lakeId, curve.spec.endLakeId, `River '${curve.spec.name}' must end inside its paired Great Lake`);
+
+      // Zero river points may cut through the ocean beach or sea!
+      for (const pt of curve.pts) {
+        const ptInfo = classifyArchipelagoPoint(pt.x, pt.y, CONFIG.WORLD_SIZE);
+        assert.equal(ptInfo.isSeawater, false, `River '${curve.spec.name}' must never exit into seawater`);
+        assert.equal(ptInfo.isSandy, false, `River '${curve.spec.name}' must never cut through ocean beach sand`);
+      }
+
       const chordX = end.x - start.x;
       const chordY = end.y - start.y;
       const chordLen = Math.hypot(chordX, chordY) || 1;
@@ -153,8 +186,17 @@ describe('Unified Continents, Curved Rivers, Ocean Waves, Heavy Boulders & Slipp
       );
     }
 
-    // Verify parabolic downstream current profile (center > mid > bank) and Boat river navigation
+    // Verify parabolic downstream current profile (center > mid > bank) and Boat navigation on BOTH Rivers & Massive Great Lakes
     const room = new WorldRoom(20263001);
+    const mainNorthLake = greatLakes[0];
+    assert.equal(isPointInNavigableRiver(mainNorthLake.spec.cx, mainNorthLake.spec.cy, CONFIG.WORLD_SIZE), true);
+    const placeLakeBoat = room.pirateBoatService.canPlaceBoatAt(
+      room.world,
+      room.placedBoats.values(),
+      mainNorthLake.spec.cx,
+      mainNorthLake.spec.cy
+    );
+    assert.equal(placeLakeBoat.ok, true, placeLakeBoat.error);
     const navCurve = baked.find((c) => c.spec.navigable)!;
     const midSample = navCurve.pts[Math.floor(navCurve.pts.length * 0.5)];
     const perpX = -midSample.ty;

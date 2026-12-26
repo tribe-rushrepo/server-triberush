@@ -13,6 +13,7 @@ import { handleBowActionCore } from '../src/world/handlers/combat/BowAndQuiverHa
 import { handleGrabStruggleCore } from '../src/world/handlers/combat/WildlifeStatusHandler.js';
 import { snapGridLine, snapTileCenter } from '../src/world/handlers/roomContext.js';
 import { clearCollidingResourcesAtCircle } from '../src/world/handlers/building/StructurePlacementMeta.js';
+import { findTerritoryObstructionCore } from '../src/world/handlers/building/TotemLifecycleHandler.js';
 
 function createSecurityRoom(seed = 20269001) {
   const room = new WorldRoom(seed, null);
@@ -28,17 +29,19 @@ function createSecurityRoom(seed = 20269001) {
   });
 
   const ctx = room.getRoomContext();
+  const halfPx = (CONFIG.TOTEM_SIZE_TILES * CONFIG.BUILD_GRID_SIZE) / 2;
   let clearX = snapTileCenter(CONFIG.SPAWN_CENTER + 3200);
   let clearY = snapTileCenter(CONFIG.SPAWN_CENTER + 3200);
-  outer: for (let dy = -5600; dy <= 5600; dy += 128) {
-    for (let dx = -5600; dx <= 5600; dx += 128) {
-      const cx = snapTileCenter(CONFIG.SPAWN_CENTER + 3200 + dx);
-      const cy = snapTileCenter(CONFIG.SPAWN_CENTER + 3200 + dy);
+  outer: for (let dy = -9600; dy <= 9600; dy += 256) {
+    for (let dx = -9600; dx <= 9600; dx += 256) {
+      const cx = snapGridLine(CONFIG.SPAWN_CENTER + dx);
+      const cy = snapGridLine(CONFIG.SPAWN_CENTER + dy);
       if (
-        !ctx.world.overlapsWaterOrMud(cx, cy, 1020) &&
-        !ctx.world.isPointInTallgrass(cx, cy, 1020) &&
-        !ctx.world.overlapsUndergroundPortal(cx, cy, 1020) &&
-        !ctx.world.overlapsAnyNonResourceSolid(cx, cy, 420)
+        !findTerritoryObstructionCore(ctx, cx, cy, halfPx) &&
+        !ctx.world.overlapsWaterOrMud(cx, cy, 440) &&
+        !ctx.world.isPointInTallgrass(cx, cy, 440) &&
+        !ctx.world.overlapsUndergroundPortal(cx, cy, 440) &&
+        !ctx.world.overlapsAnyNonResourceSolid(cx, cy, 440)
       ) {
         clearX = cx;
         clearY = cy;

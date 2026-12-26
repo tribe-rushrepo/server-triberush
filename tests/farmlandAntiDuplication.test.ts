@@ -3,7 +3,7 @@ import { describe, it } from 'node:test';
 import { CONFIG } from '../src/config/index.js';
 import type { PlayerProfileData } from '../src/models/types.js';
 import { WorldRoom } from '../src/world/WorldRoom.js';
-import { packAndVanishTribeBaseCore, startBrokenTotemCollapseCore, stepDormantTotemsAndCollapseZonesCore } from '../src/world/handlers/building/TotemLifecycleHandler.js';
+import { findTerritoryObstructionCore, packAndVanishTribeBaseCore, startBrokenTotemCollapseCore, stepDormantTotemsAndCollapseZonesCore } from '../src/world/handlers/building/TotemLifecycleHandler.js';
 import { farmlandKey } from '../src/world/FarmingService.js';
 import { snapGridLine, snapTileCenter } from '../src/world/handlers/roomContext.js';
 
@@ -16,6 +16,26 @@ const makeAcct = (id: string, username: string): PlayerProfileData => ({
   isBanned: false,
   banReason: null
 });
+
+function findClearBaseSpot(room: WorldRoom): { x: number; y: number } {
+  const ctx = room.getRoomContext();
+  const halfPx = (CONFIG.TOTEM_SIZE_TILES * CONFIG.BUILD_GRID_SIZE) / 2;
+  for (let dy = -9600; dy <= 9600; dy += 256) {
+    for (let dx = -9600; dx <= 9600; dx += 256) {
+      const cx = snapGridLine(CONFIG.SPAWN_CENTER + dx);
+      const cy = snapGridLine(CONFIG.SPAWN_CENTER + dy);
+      if (
+        !findTerritoryObstructionCore(ctx, cx, cy, halfPx) &&
+        !ctx.world.overlapsWaterOrMud(cx, cy, 260) &&
+        !ctx.world.isPointInTallgrass(cx, cy, 260) &&
+        !ctx.world.overlapsAnyNonResourceSolid(cx, cy, 260)
+      ) {
+        return { x: cx, y: cy };
+      }
+    }
+  }
+  return { x: snapGridLine(CONFIG.SPAWN_CENTER - 2400), y: snapGridLine(CONFIG.SPAWN_CENTER) };
+}
 
 describe('Farmland Blueprint Pack, Load & Collapse Anti-Duplication', () => {
   it('removes Tribe farmland and crops on 15m offline pack so rejoining and loading never duplicates crops', () => {
@@ -30,8 +50,9 @@ describe('Farmland Blueprint Pack, Load & Collapse Anti-Duplication', () => {
     assert.equal(tribeRes.ok, true, tribeRes.error);
 
     // Place a Tribe Totem on clear flat grass near Spawn
-    const cx = snapGridLine(CONFIG.SPAWN_CENTER + 1600);
-    const cy = snapGridLine(CONFIG.SPAWN_CENTER);
+    const spot = findClearBaseSpot(room);
+    const cx = spot.x;
+    const cy = spot.y;
     chief.x = cx;
     chief.y = cy + 96;
     chief.inventory[0] = { itemId: 'tribe_totem', count: 1 };
@@ -101,8 +122,9 @@ describe('Farmland Blueprint Pack, Load & Collapse Anti-Duplication', () => {
     const tribeRes = room.handleCreateTribe(chief.id, 'CropGuard', 'CROP', 'public');
     assert.equal(tribeRes.ok, true, tribeRes.error);
 
-    const cx = snapGridLine(CONFIG.SPAWN_CENTER + 1600);
-    const cy = snapGridLine(CONFIG.SPAWN_CENTER);
+    const spot = findClearBaseSpot(room);
+    const cx = spot.x;
+    const cy = spot.y;
     chief.x = cx;
     chief.y = cy + 96;
     chief.inventory[0] = { itemId: 'tribe_totem', count: 1 };

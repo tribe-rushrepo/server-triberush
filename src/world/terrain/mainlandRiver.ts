@@ -7,10 +7,27 @@ import {
   getIslandSignedDistance,
   type IslandSpec
 } from './islandArchipelago.js';
+import {
+  GREAT_LAKE_BASINS,
+  getBakedGreatLakeBasins,
+  sampleGreatLakeBasin,
+  type BakedGreatLakeBasin,
+  type GreatLakeBasinSpec
+} from './greatLakeBasins.js';
+
+export {
+  GREAT_LAKE_BASINS,
+  getBakedGreatLakeBasins,
+  sampleGreatLakeBasin,
+  type BakedGreatLakeBasin,
+  type GreatLakeBasinSpec
+};
 
 export interface OakIslandRiverSpec {
   readonly id: number;
   readonly islandId: number;
+  readonly startLakeId: number;
+  readonly endLakeId: number;
   readonly name: string;
   readonly baseHalfWidth: number;
   readonly navigable: boolean;
@@ -86,120 +103,141 @@ export const OAK_ISLAND_RIVERS: readonly OakIslandRiverSpec[] = [
   {
     id: 0,
     islandId: 0,
+    startLakeId: 0,
+    endLakeId: 1,
     name: 'Great Hearthland River',
     baseHalfWidth: 460,
     navigable: true,
     phase: 0.2,
     controlPts: [
-      [258000, 214000], [282000, 232000], [250000, 246000],
-      [261650, 259400], [292000, 276000], [258000, 304000],
-      [292000, 330000], [262000, 354000], [274000, 386000]
+      [279000, 241000], [270000, 249500], [262850, 260000],
+      [288000, 276000], [260000, 298000], [286000, 318000], [274000, 336000]
     ]
   },
   {
     id: 1,
     islandId: 0,
+    startLakeId: 2,
+    endLakeId: 0,
     name: 'Goldcoast Oxbow River',
     baseHalfWidth: 360,
     navigable: true,
     phase: 1.1,
     controlPts: [
-      [178000, 258000], [212000, 244000], [226000, 264000],
-      [240000, 240000], [228000, 214000]
+      [221000, 254000], [236000, 241000], [248000, 255000],
+      [263000, 240000], [279000, 241000]
     ]
   },
   {
     id: 2,
     islandId: 6,
+    startLakeId: 3,
+    endLakeId: 4,
     name: 'Grand Sierra Serpent River',
     baseHalfWidth: 420,
     navigable: true,
     phase: 2.0,
     controlPts: [
-      [22000, 180000], [60000, 164000], [82000, 192000],
-      [114000, 174000], [104000, 206000], [84000, 224000], [116000, 236000]
+      [66000, 180000], [82000, 169000], [92000, 195000],
+      [106000, 173000], [120000, 188000]
     ]
   },
   {
     id: 3,
     islandId: 7,
+    startLakeId: 5,
+    endLakeId: 6,
     name: 'Emerald Amazon River',
     baseHalfWidth: 440,
     navigable: true,
     phase: 0.7,
     controlPts: [
-      [84000, 304000], [118000, 312000], [146000, 296000],
-      [174000, 326000], [136000, 348000], [158000, 372000], [128000, 412000]
+      [132000, 312000], [156000, 326000], [126000, 338000],
+      [154000, 349000], [141000, 359000]
     ]
   },
   {
     id: 4,
     islandId: 8,
+    startLakeId: 7,
+    endLakeId: 8,
     name: 'Imperial Danube Meander',
-    baseHalfWidth: 350,
+    baseHalfWidth: 380,
     navigable: true,
     phase: 1.8,
     controlPts: [
-      [218000, 174000], [250000, 166000], [268000, 182000],
-      [292000, 166000], [298000, 202000]
+      [262000, 174000], [286000, 162000], [310000, 184000],
+      [334000, 164000], [360000, 174000]
     ]
   },
   {
     id: 5,
     islandId: 8,
+    startLakeId: 8,
+    endLakeId: 9,
     name: 'Imperial Dragon River',
     baseHalfWidth: 460,
     navigable: true,
     phase: 2.6,
     controlPts: [
-      [334000, 134000], [356000, 160000], [380000, 176000],
-      [406000, 154000], [430000, 188000], [452000, 172000], [478000, 196000]
+      [360000, 174000], [386000, 161000], [402000, 189000],
+      [420000, 166000], [438000, 184000]
     ]
   },
   {
     id: 6,
     islandId: 8,
+    startLakeId: 8,
+    endLakeId: 10,
     name: 'Grand Monsoon Delta',
     baseHalfWidth: 380,
     navigable: true,
     phase: 0.4,
     controlPts: [
-      [380000, 176000], [390000, 194000], [368000, 214000],
-      [388000, 232000], [376000, 264000]
+      [360000, 174000], [380000, 192000], [364000, 208000],
+      [386000, 218000], [376000, 226000]
     ]
   },
   {
     id: 7,
     islandId: 9,
+    startLakeId: 11,
+    endLakeId: 12,
     name: 'Sunridge Oxbow River',
     baseHalfWidth: 380,
     navigable: true,
     phase: 1.5,
     controlPts: [
-      [364000, 348000], [398000, 330000], [424000, 358000],
-      [452000, 332000], [486000, 352000]
+      [405000, 344000], [420000, 332000], [431000, 356000],
+      [443000, 336000], [454000, 348000]
     ]
   },
   {
     id: 8,
     islandId: 13,
+    startLakeId: 13,
+    endLakeId: 14,
     name: 'Crimson Palm Stream',
     baseHalfWidth: 260,
     navigable: false,
     phase: 2.3,
     controlPts: [
-      [312000, 326000], [326000, 320000], [332000, 334000], [346000, 330000]
+      [330500, 317500], [334800, 324500], [325400, 331500],
+      [333200, 336500], [329000, 340500]
     ]
   },
   {
     id: 9,
     islandId: 17,
+    startLakeId: 15,
+    endLakeId: 16,
     name: 'Jade Canopy Stream',
     baseHalfWidth: 260,
     navigable: false,
     phase: 0.9,
     controlPts: [
-      [432000, 282000], [448000, 274000], [456000, 286000], [472000, 280000]
+      [438500, 277500], [443000, 273200], [447200, 282600],
+      [451200, 275000], [454500, 279500]
     ]
   }
 ];
@@ -292,9 +330,10 @@ function bakeRiverCurve(spec: OakIslandRiverSpec): BakedRiverCurve {
     const curvature = Math.max(-1, Math.min(1, dAng * 2.4));
 
     const coastalDist = getIslandSignedDistance(island, cur[0], cur[1]);
-    // Recessed bell-mouth estuary flare when approaching ocean coastline (-2400 -> +1480 px)
-    const coastFrac = Math.max(0, Math.min(1, (coastalDist + 2400) / 3600));
-    const estuaryFlare = 1 + coastFrac * coastFrac * 1.18;
+    // Flared inflow/outflow funnel where river joins its start & end Massive Great Lakes
+    const endDist = Math.min(i, trimmed.length - 1 - i) * 280;
+    const lakeFlareFrac = Math.max(0, 1 - endDist / 4200);
+    const estuaryFlare = 1 + lakeFlareFrac * lakeFlareFrac * 0.72;
     const organicMod =
       1 +
       Math.sin(arcLen * 0.00042 + spec.phase) * 0.11 +
@@ -505,6 +544,26 @@ export function sampleMainlandRiver(
       navigable: curve.spec.navigable,
       currentSpeed,
       walkSpeedMult
+    };
+  }
+
+  // Fallback: check if point lies inside any of the 17 Massive Inland Great Lakes
+  const lake = sampleGreatLakeBasin(x, y, worldSize, extraPad);
+  if (lake) {
+    return {
+      riverId: -(lake.lakeId + 1),
+      islandId: lake.islandId,
+      centerX: lake.centerX,
+      centerY: lake.centerY,
+      halfWidth: lake.radiusAtAngle,
+      perpDist: lake.distFromCenter,
+      normDist: lake.normDist,
+      dirX: 0,
+      dirY: 0,
+      isDeep: lake.isDeep,
+      navigable: lake.navigable,
+      currentSpeed: 0,
+      walkSpeedMult: lake.walkSpeedMult
     };
   }
   return null;

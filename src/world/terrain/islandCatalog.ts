@@ -127,7 +127,7 @@ function subdivideClosedSpline(
     }
   }
   const m = raw.length;
-  const maxAmp = isSnow ? 115 : 210;
+  const maxAmp = isSnow ? 115 : 295;
   const out: Array<readonly [number, number]> = [];
   for (let i = 0; i < m; i++) {
     const prev = raw[(i - 1 + m) % m];
@@ -137,10 +137,11 @@ function subdivideClosedSpline(
     const ty = next[1] - prev[1];
     const tLen = Math.hypot(tx, ty) || 1;
     const localEdge = Math.min(Math.hypot(curr[0] - prev[0], curr[1] - prev[1]), Math.hypot(next[0] - curr[0], next[1] - curr[1]));
-    const safeAmp = Math.min(maxAmp, localEdge * 0.16);
+    const safeAmp = Math.min(maxAmp, localEdge * 0.20);
     const wave =
-      Math.sin(curr[0] * 0.00083 + curr[1] * 0.00067 + islandId * 2.17 + 1.1) * 0.64 +
-      Math.cos(curr[0] * 0.00171 - curr[1] * 0.00129 - islandId * 1.43) * 0.36;
+      Math.sin(curr[0] * 0.00078 + curr[1] * 0.00063 + islandId * 2.17 + 1.55) * 0.56 +
+      Math.cos(curr[0] * 0.00182 - curr[1] * 0.00138 - islandId * 1.43) * 0.30 +
+      Math.sin(curr[0] * 0.00341 + curr[1] * 0.00291 + islandId * 0.87) * 0.14;
     const nx = -ty / tLen;
     const ny = tx / tLen;
     const px = Math.max(8000, Math.min(ARCHIPELAGO_WORLD_SIZE - 8000, curr[0] + nx * wave * safeAmp));
@@ -171,7 +172,7 @@ function expandOuterSmallIslandCtrl(
 
 function buildLandmassSpec(def: RawLandmassDef): IslandSpec {
   const expandedCtrl = expandOuterSmallIslandCtrl(def);
-  const subs = Math.min(9, (def.subsPerSeg ?? 6) + 2);
+  const subs = def.biome === 'snow' ? Math.min(9, (def.subsPerSeg ?? 6) + 2) : Math.min(12, (def.subsPerSeg ?? 6) + 4);
   const poly = subdivideClosedSpline(expandedCtrl, subs, def.id, def.biome === 'snow');
   let minX = Infinity;
   let maxX = -Infinity;
@@ -389,7 +390,7 @@ const RAW_LANDMASS_DEFS: readonly RawLandmassDef[] = [
     ]
   },
 
-  // 10..19: SCULPTED SINGLE-CONTOUR OUTER OAK ARCHIPELAGO ISLANDS
+  // 10..19: SCULPTED ORGANIC ASYMMETRIC OUTER OAK ARCHIPELAGO ISLANDS (Bays, Spits & Headlands — Zero Ovals)
   {
     id: 10,
     key: 'oak_crown_isle',
@@ -400,8 +401,8 @@ const RAW_LANDMASS_DEFS: readonly RawLandmassDef[] = [
     isContinent: false,
     dominantRockKind: 5,
     controlPts: [
-      [198000, 152000], [208000, 144000], [216000, 156000],
-      [214000, 172000], [202000, 172000], [196000, 162000]
+      [196000, 152000], [204000, 144000], [213000, 147000], [217000, 158000],
+      [211000, 163000], [215000, 173000], [205000, 174000], [201000, 166000], [195000, 163000]
     ]
   },
   {
@@ -414,8 +415,8 @@ const RAW_LANDMASS_DEFS: readonly RawLandmassDef[] = [
     isContinent: false,
     dominantRockKind: 6,
     controlPts: [
-      [140000, 242000], [154000, 236000], [168000, 242000],
-      [164000, 252000], [146000, 250000]
+      [139000, 243000], [148000, 236000], [156000, 240000], [166000, 237000],
+      [169000, 246000], [160000, 252000], [151000, 248000], [143000, 252000]
     ]
   },
   {
@@ -428,8 +429,8 @@ const RAW_LANDMASS_DEFS: readonly RawLandmassDef[] = [
     isContinent: false,
     dominantRockKind: 6,
     controlPts: [
-      [170000, 258000], [182000, 254000], [188000, 264000],
-      [178000, 270000], [169000, 265000]
+      [169000, 259000], [177000, 253000], [185000, 256000], [188000, 265000],
+      [180000, 266000], [177000, 272000], [170000, 269000], [172000, 263000]
     ]
   },
   {
@@ -442,8 +443,9 @@ const RAW_LANDMASS_DEFS: readonly RawLandmassDef[] = [
     isContinent: false,
     dominantRockKind: 5,
     controlPts: [
-      [324000, 308000], [336000, 310000], [342000, 330000],
-      [334000, 350000], [320000, 346000], [318000, 324000]
+      [322000, 309000], [334000, 307000], [341000, 319000], [337000, 329000],
+      [343000, 339000], [335000, 351000], [322000, 349000], [318000, 336000],
+      [322000, 326000], [317000, 318000]
     ]
   },
   {
@@ -456,8 +458,8 @@ const RAW_LANDMASS_DEFS: readonly RawLandmassDef[] = [
     isContinent: false,
     dominantRockKind: 4,
     controlPts: [
-      [488000, 164000], [498000, 168000], [500000, 188000],
-      [492000, 206000], [482000, 202000], [484000, 182000]
+      [486000, 165000], [496000, 164000], [501000, 177000], [496000, 187000],
+      [500000, 198000], [491000, 207000], [482000, 201000], [486000, 189000], [482000, 177000]
     ]
   },
   {
@@ -470,8 +472,8 @@ const RAW_LANDMASS_DEFS: readonly RawLandmassDef[] = [
     isContinent: false,
     dominantRockKind: 6,
     controlPts: [
-      [476000, 224000], [488000, 226000], [490000, 244000],
-      [482000, 254000], [474000, 244000]
+      [475000, 226000], [485000, 223000], [491000, 234000], [487000, 242000],
+      [490000, 250000], [481000, 255000], [474000, 246000], [478000, 237000]
     ]
   },
   {
@@ -484,8 +486,8 @@ const RAW_LANDMASS_DEFS: readonly RawLandmassDef[] = [
     isContinent: false,
     dominantRockKind: 5,
     controlPts: [
-      [388000, 276000], [404000, 276000], [426000, 288000],
-      [422000, 298000], [400000, 294000], [386000, 286000]
+      [386000, 279000], [398000, 274000], [409000, 279000], [422000, 281000],
+      [426000, 293000], [414000, 299000], [402000, 293000], [390000, 295000], [385000, 287000]
     ]
   },
   {
@@ -498,8 +500,8 @@ const RAW_LANDMASS_DEFS: readonly RawLandmassDef[] = [
     isContinent: false,
     dominantRockKind: 6,
     controlPts: [
-      [438000, 272000], [454000, 266000], [468000, 276000],
-      [464000, 294000], [444000, 294000], [436000, 284000]
+      [436000, 274000], [447000, 267000], [458000, 266000], [468000, 275000],
+      [464000, 284000], [467000, 293000], [454000, 296000], [444000, 291000], [435000, 286000]
     ]
   },
   {
@@ -512,8 +514,8 @@ const RAW_LANDMASS_DEFS: readonly RawLandmassDef[] = [
     isContinent: false,
     dominantRockKind: 5,
     controlPts: [
-      [474000, 286000], [490000, 282000], [504000, 292000],
-      [498000, 302000], [478000, 298000]
+      [474000, 288000], [485000, 281000], [495000, 285000], [504000, 290000],
+      [501000, 300000], [490000, 302000], [482000, 296000], [475000, 298000]
     ]
   },
   {
@@ -526,8 +528,8 @@ const RAW_LANDMASS_DEFS: readonly RawLandmassDef[] = [
     isContinent: false,
     dominantRockKind: 4,
     controlPts: [
-      [490000, 370000], [500000, 374000], [500000, 394000],
-      [488000, 404000], [482000, 394000], [486000, 380000]
+      [488000, 370000], [499000, 372000], [501000, 384000], [497000, 392000],
+      [499000, 401000], [488000, 404000], [482000, 395000], [486000, 384000], [484000, 376000]
     ]
   }
 ];
