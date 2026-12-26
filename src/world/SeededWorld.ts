@@ -165,7 +165,7 @@ export class SeededWorld {
       registerTallgrassField: (field) => this.tallgrassIndex.insert(field),
       isPointInTallgrass: (x, y, pad) => this.tallgrassIndex.isPointInTallgrass(x, y, pad),
       addWildGrass: (id, x, y, radius, rotation, isSnow) => {
-        if (!isPointInMainlandRiver(x, y, this.size, radius + 22)) this.wildGrass.add(id, x, y, radius, rotation, isSnow);
+        if (!isPointInMainlandRiver(x, y, this.size, radius + 22) && !isPointInUndergroundPortalClearing(x, y, this.seed, this.size, radius, false)) this.wildGrass.add(id, x, y, radius, rotation, isSnow);
       },
       overlapsWaterOrMud: (x, y, pad) => this.overlapsWaterOrMud(x, y, pad),
       overlapsAnySolid: (x, y, gap) => this.overlapsAnySolid(x, y, gap)
@@ -285,7 +285,10 @@ export class SeededWorld {
 
   public relocateBush(bush: WorldBushNode, isBlockedByTerritory: (x: number, y: number) => boolean): boolean {
     const onOuter = this.size >= 50000 && classifyArchipelagoPoint(bush.x, bush.y, this.size).island?.isMain === false;
-    const nextPos = this.findRandomResourceSpawn(bush.radius + 10, isBlockedByTerritory, onOuter);
+    const isBlocked = bush.kind === 13
+      ? (cx: number, cy: number) => isBlockedByTerritory(cx, cy) || (this.size >= 50000 && (() => { const info = classifyArchipelagoPoint(cx, cy, this.size); return info.isSnowy || info.isSandy || info.isSeawater || info.signedDistPx > -845; })())
+      : isBlockedByTerritory;
+    const nextPos = this.findRandomResourceSpawn(bush.radius + 10, isBlocked, onOuter);
     if (!nextPos) return false;
     if (!this.originalBushPosById.has(bush.id)) this.originalBushPosById.set(bush.id, { x: bush.x, y: bush.y });
     bush.x = nextPos.x; bush.y = nextPos.y;

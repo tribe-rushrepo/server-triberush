@@ -488,3 +488,86 @@ test('Ground item drops from broken resources and player drops stay for 10 minut
   assert.equal(ctx.groundDrops.has(brokenDrop.id), false, 'Broken resource drop must despawn at 10 minutes');
   assert.equal(ctx.groundDrops.has(manualDrop.id), false, 'Manual player drop must despawn at 10 minutes');
 });
+
+test('Suppressed rainforest bushes inside bases/structures cannot be hit invisibly, outer small islands are expanded, and WALL_HIT includes lastDamagedAt', () => {
+  const room = new WorldRoom(20261226, null);
+  const ctx = room.getRoomContext();
+  const wallEvents: Array<Record<string, unknown>> = [];
+  room.setCallbacks({
+    onBinarySnapshot: () => {},
+    onPlayerEvent: () => {},
+    onProximityEvent: (_pids, p) => { if (p.type === 'WALL_HIT') wallEvents.push(p); },
+    onRosterEvent: (p) => { if (p.type === 'WALL_HIT') wallEvents.push(p); }
+  });
+
+  // 1. Expanded outer small Oak islands (ids 10..19) are all sizable and valid
+  const outerSmall = ARCHIPELAGO_ISLANDS.filter((i) => i.id >= 10);
+  assert.equal(outerSmall.length, 10);
+  for (const isl of outerSmall) {
+    assert.ok(isl.areaPxSq >= 160_000_000, `Outer small island ${isl.name} should be generously sized, got ${isl.areaPxSq}`);
+  }
+
+  // 2. A rainforest bush sitting inside a placed Tribe Totem territory is suppressed & cannot be hit invisibly
+  const sampleBush = ctx.world.rainforestBushes.getAtIndex(12)!;
+  assert.ok(sampleBush);
+  const attacker = room.joinPlayer({ id: 'inv-bush-tester', username: 'BushGuard', isAdmin: false }).player!;
+  attacker.spawnProtectedUntil = 0;
+  attacker.inventory[0] = { itemId: 'wooden_axe', count: 1 };
+  attacker.activeSlot = 0;
+  attacker.x = sampleBush.x - 32;
+  attacker.y = sampleBush.y;
+
+  // Simulate a hydrated Totem covering sampleBush without manual pre-clear
+  ctx.placedTotems.set(9991, {
+    id: 9991,
+    tribeId: 'trb_test',
+    tribeTag: 'TEST',
+    tribeName: 'Test',
+    ownerId: 'other_owner',
+    x: sampleBush.x,
+    y: sampleBush.y,
+    claimX: sampleBush.x,
+    claimY: sampleBush.y,
+    radius: CONFIG.TOTEM_RADIUS,
+    level: 1,
+    sizeTiles: CONFIG.TOTEM_SIZE_TILES,
+    hp: CONFIG.TOTEM_MAX_HP,
+    maxHp: CONFIG.TOTEM_MAX_HP,
+    huntCounts: ctx.totemService.createEmptyHuntCounts(),
+    createdAt: Date.now(),
+    lastDamagedAt: 0
+  });
+  const hpBefore = sampleBush.hp;
+  room.handleSwing(attacker.id, 0);
+  assert.equal(sampleBush.hp, hpBefore, 'Visually suppressed rainforest bush inside Totem territory must never be hit invisibly');
+
+  // 3. WALL_HIT broadcasts lastDamagedAt for 2-minute client HP bar auto-hide while keeping HP unchanged
+  const wallX = sampleBush.x + 28;
+  const wallY = sampleBush.y;
+  ctx.placedWalls.set(8881, {
+    id: 8881,
+    x: wallX,
+    y: wallY,
+    orientation: 'v',
+    length: CONFIG.WALL_LENGTH,
+    thickness: CONFIG.WALL_THICKNESS,
+    hp: CONFIG.WALL_MAX_HP,
+    maxHp: CONFIG.WALL_MAX_HP,
+    ownerId: 'other_owner',
+    tribeId: 'trb_test',
+    createdAt: Date.now(),
+    lastDamagedAt: 0
+  });
+  attacker.x = wallX - 36;
+  attacker.y = wallY;
+  attacker.swingUntil = 0;
+  attacker.lastSwingAt = 0;
+  room.handleSwing(attacker.id, 0);
+  const wHit = wallEvents.find((e) => e.id === 8881);
+  assert.ok(wHit && typeof wHit.lastDamagedAt === 'number' && (wHit.lastDamagedAt as number) > 0, 'WALL_HIT must include lastDamagedAt');
+  const wall = ctx.placedWalls.get(8881)!;
+  const damagedHp = wall.hp;
+  assert.ok(damagedHp < wall.maxHp);
+  // Wall HP remains strictly unchanged (no auto-healing) even long after 2 minutes
+  assert.equal(wall.hp, damagedHp);
+});

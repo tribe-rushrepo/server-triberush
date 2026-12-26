@@ -369,10 +369,12 @@ export function stepBeachWildlifeEntity(params: {
 
   a.isMoving = false;
   if (now >= a.wanderWaitUntil) {
-    const waitBase = a.kind === 'starfish' ? 2400 : a.kind === 'turtle' ? 1900 : 950;
-    a.wanderWaitUntil = now + waitBase + Math.floor(Math.random() * 1800);
-    const maxStep = a.kind === 'starfish' ? 55 : a.kind === 'turtle' ? 140 : 185;
-    pickBeachWaypoint(world, a, 32, maxStep);
+    const waitBase = a.kind === 'starfish' ? 2400 : a.kind === 'turtle' ? 1900 : a.kind === 'crab' ? 750 : 950;
+    const waitSpan = a.kind === 'crab' ? 1350 : 1800;
+    a.wanderWaitUntil = now + waitBase + Math.floor(Math.random() * waitSpan);
+    const minStep = a.kind === 'crab' ? 48 : 32;
+    const maxStep = a.kind === 'starfish' ? 55 : a.kind === 'turtle' ? 140 : a.kind === 'crab' ? 165 : 185;
+    pickBeachWaypoint(world, a, minStep, maxStep);
   }
   return advanceShoreAnimal(world, a, 0, 0, dt, placedStructures);
 }

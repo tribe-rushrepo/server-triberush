@@ -115,6 +115,14 @@ export function placePoleBannerCore(
     y: banner.y,
     radius: banner.radius
   });
+  const bannerHalfPx = (sizeTiles * CONFIG.BUILD_GRID_SIZE) / 2 + 16;
+  const clearBushes = ctx.world.rainforestBushes.collectInRect(placeX, placeY, bannerHalfPx, ctx.world.alteredBushIds, ctx.world.relocatedBushIds);
+  for (let i = 0; i < clearBushes.length; i++) {
+    const b = clearBushes[i];
+    if (b.destroyedAt !== null) continue;
+    b.hp = 0; b.destroyedAt = now; ctx.world.alteredBushIds.add(b.id); ctx.pendingBushRespawns.add(b);
+    ctx.emitRosterEvent({ type: 'BUSH_HIT', id: b.id, hp: 0, maxHp: b.maxHp, hasFruit: false, destroyed: true });
+  }
   player.structuresBuilt += 1;
   player.score += 35;
 

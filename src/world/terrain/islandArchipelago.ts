@@ -17,6 +17,7 @@ import {
   ARCHIPELAGO_ISLANDS,
   ARCHIPELAGO_WORLD_SIZE,
   MAINLAND_LEGACY_OFFSET,
+  getCoastalBeachWidthOffsetPx,
   type ArchipelagoZoneKind,
   type IslandBiomeKind,
   type IslandSpec
@@ -30,6 +31,7 @@ export {
   MID_SEA_PX,
   SHALLOW_SEA_PX,
   SHELF_SEA_PX,
+  getCoastalBeachWidthOffsetPx,
   getIslandClosestCoast,
   getIslandSignedDistance,
   isPointInsidePolygon,
@@ -236,7 +238,10 @@ export function classifyArchipelagoPoint(
   }
 
   const isSnowBiome = bestIsl.biome === 'snow';
-  if (bestDist > -BEACH_BAND_PX) {
+  const localBeachPx = isSnowBiome
+    ? BEACH_BAND_PX
+    : BEACH_BAND_PX + getCoastalBeachWidthOffsetPx(bestIsl.id, x, y);
+  if (bestDist > -localBeachPx) {
     return {
       zone: isSnowBiome ? 'snow_sand' : 'beach_sand',
       island: bestIsl,

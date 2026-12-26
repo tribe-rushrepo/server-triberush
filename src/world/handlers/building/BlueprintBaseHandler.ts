@@ -158,8 +158,8 @@ export function handleLoadBlueprintBuildCore(
   const consumed = ctx.blueprintService.consumeSlot(player.tribeId);
   if (!consumed) return { ok: false, error: 'Blueprint slot unavailable.' };
 
-  // Auto-trim passable wild/long grass (kind === 12) inside the deployed base territory
-  const grassInRect = ctx.world.collectWildGrassInRect(cx, cy, halfPx);
+  // Auto-trim passable wild/long grass (kind === 12) & rainforest undergrowth (kind === 13) inside deployed territory
+  const grassInRect = ctx.world.collectWildGrassInRect(cx, cy, halfPx + 16);
   for (let i = 0; i < grassInRect.length; i++) {
     const b = grassInRect[i];
     if (b.destroyedAt !== null) continue;

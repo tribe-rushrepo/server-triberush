@@ -6,6 +6,7 @@ import {
   type EncodedSlotTuple
 } from '../world/handlers/player/ToolDurabilityHelper.js';
 import type { WorldRoom } from '../world/WorldRoom.js';
+import { clearSuppressedRainforestBushesForHydratedRoom } from '../world/handlers/building/rainforestBushSuppressionHelper.js';
 
 export function encodeChestSlots(slots: ReadonlyArray<InventorySlotItem | null>): EncodedSlotTuple[] {
   const items: EncodedSlotTuple[] = [];
@@ -113,4 +114,5 @@ export function clearOverlappingNaturalNodesForHydratedBase(room: WorldRoom): vo
       }
     }
   }
+  clearSuppressedRainforestBushesForHydratedRoom(room);
 }

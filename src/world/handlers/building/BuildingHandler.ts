@@ -335,7 +335,7 @@ export function placeBuildableEntityCore(
     };
     ctx.placedTotems.set(totem.id, totem);
     ctx.world.addSolidCollider({ kind: 'totem', id: totem.id, x: totem.x, y: totem.y, radius: totem.radius });
-    const totemHalfPx = (sizeTiles * CONFIG.BUILD_GRID_SIZE) / 2;
+    const totemHalfPx = (sizeTiles * CONFIG.BUILD_GRID_SIZE) / 2 + 16;
     const clearBushes = ctx.world.rainforestBushes.collectInRect(claimX, claimY, totemHalfPx, ctx.world.alteredBushIds, ctx.world.relocatedBushIds);
     for (let i = 0; i < clearBushes.length; i++) {
       const b = clearBushes[i];

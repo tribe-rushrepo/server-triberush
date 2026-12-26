@@ -20,6 +20,7 @@ import { startBrokenTotemCollapseCore } from '../building/TotemLifecycleHandler.
 import { consumeEquippedToolDurabilityCore } from '../player/ToolDurabilityHelper.js';
 import { getPlayerWorldLayer, isSameWorldLayer } from '../../underground/UndergroundService.js';
 import { emitUndergroundLayerStateToPlayer } from '../underground/UndergroundPortalHandler.js';
+import { isRainforestBushSuppressedByBuilds } from '../building/rainforestBushSuppressionHelper.js';
 
 export function handleSwingCore(
   ctx: WorldRoomContext,
@@ -248,6 +249,7 @@ export function handleSwingCore(
       const dot = dist > 0.001 ? (dx / dist) * dirX + (dy / dist) * dirY : 1;
       if (dist > CONFIG.PLAYER_RADIUS + bush.radius + 18 && dot < 0.15) continue;
       if (bush.kind === 13) {
+        if ((blockedRock && dist >= bestRockDist) || isRainforestBushSuppressedByBuilds(ctx, bush.x, bush.y)) continue;
         if (dist < bestUndergrowthDist) { bestUndergrowthDist = dist; bestUndergrowthBush = bush; }
       } else if (dist < bestPrimaryDist) {
         bestPrimaryDist = dist; bestPrimaryBush = bush;
@@ -469,7 +471,7 @@ export function handleSwingCore(
       ctx.syncStandingBaseAutosave(wall.tribeId || wall.ownerId, now);
       ctx.markWorldStateDirty();
     }
-    const wallPayload = { type: 'WALL_HIT', id: wall.id, hp: wall.hp, maxHp: wall.maxHp, destroyed };
+    const wallPayload = { type: 'WALL_HIT', id: wall.id, hp: wall.hp, maxHp: wall.maxHp, lastDamagedAt: wall.lastDamagedAt, destroyed };
     if (destroyed) ctx.emitRosterEvent(wallPayload);
     else ctx.broadcastProximityEvent(wall.x, wall.y, wallPayload);
     hitStructureEntity = true;

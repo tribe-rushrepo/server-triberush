@@ -66,15 +66,41 @@ interface RawLandmassDef {
   readonly controlPts: ReadonlyArray<readonly [number, number]>;
 }
 
+const SMALL_ISLAND_TRANSFORMS: Readonly<Record<number, { scale: number; dx: number; dy: number }>> = {
+  10: { scale: 1.18, dx: -1200, dy: 0 },
+  11: { scale: 1.20, dx: -1000, dy: -600 },
+  12: { scale: 1.20, dx: -2600, dy: 2400 },
+  13: { scale: 1.30, dx: 1200, dy: 0 },
+  14: { scale: 1.28, dx: 0, dy: 0 },
+  15: { scale: 1.32, dx: 0, dy: 0 },
+  16: { scale: 1.20, dx: -4800, dy: 800 },
+  17: { scale: 1.18, dx: -3600, dy: -1400 },
+  18: { scale: 1.18, dx: 2600, dy: 2800 },
+  19: { scale: 1.22, dx: 0, dy: 0 }
+};
+
 /**
- * Deterministic closed Catmull-Rom spline subdivision producing a smooth,
- * non-self-intersecting continuous coastal polygon for every continent and island.
+ * Deterministic variable beach width modulation (shared 1:1 backend & frontend) so sheltered
+ * crescent bays widen into sweeping sunlit beaches (~1020px) while headlands hold ~780px.
+ */
+export function getCoastalBeachWidthOffsetPx(islandId: number, x: number, y: number): number {
+  const s =
+    Math.sin(x * 0.00052 + y * 0.00037 + islandId * 1.93) * 0.62 +
+    Math.cos(x * 0.00117 - y * 0.00089 + islandId * 3.11) * 0.38;
+  return Math.round((s * 0.5 + 0.5) * 240);
+}
+
+/**
+ * Deterministic closed Catmull-Rom spline subdivision with gentle multi-octave coastal cove
+ * & headland scalloping producing natural non-self-intersecting bays and spits.
  */
 function subdivideClosedSpline(
   ctrl: ReadonlyArray<readonly [number, number]>,
-  subsPerSeg: number
+  subsPerSeg: number,
+  islandId: number,
+  isSnow: boolean
 ): Array<readonly [number, number]> {
-  const out: Array<readonly [number, number]> = [];
+  const raw: Array<readonly [number, number]> = [];
   const n = ctrl.length;
   for (let i = 0; i < n; i++) {
     const p0 = ctrl[(i - 1 + n) % n];
@@ -97,14 +123,56 @@ function subdivideClosedSpline(
           (-p0[1] + p2[1]) * t +
           (2 * p0[1] - 5 * p1[1] + 4 * p2[1] - p3[1]) * t2 +
           (-p0[1] + 3 * p1[1] - 3 * p2[1] + p3[1]) * t3);
-      out.push([Math.round(x), Math.round(y)]);
+      raw.push([x, y]);
     }
+  }
+  const m = raw.length;
+  const maxAmp = isSnow ? 115 : 210;
+  const out: Array<readonly [number, number]> = [];
+  for (let i = 0; i < m; i++) {
+    const prev = raw[(i - 1 + m) % m];
+    const curr = raw[i];
+    const next = raw[(i + 1) % m];
+    const tx = next[0] - prev[0];
+    const ty = next[1] - prev[1];
+    const tLen = Math.hypot(tx, ty) || 1;
+    const localEdge = Math.min(Math.hypot(curr[0] - prev[0], curr[1] - prev[1]), Math.hypot(next[0] - curr[0], next[1] - curr[1]));
+    const safeAmp = Math.min(maxAmp, localEdge * 0.16);
+    const wave =
+      Math.sin(curr[0] * 0.00083 + curr[1] * 0.00067 + islandId * 2.17 + 1.1) * 0.64 +
+      Math.cos(curr[0] * 0.00171 - curr[1] * 0.00129 - islandId * 1.43) * 0.36;
+    const nx = -ty / tLen;
+    const ny = tx / tLen;
+    const px = Math.max(8000, Math.min(ARCHIPELAGO_WORLD_SIZE - 8000, curr[0] + nx * wave * safeAmp));
+    const py = Math.max(8000, Math.min(ARCHIPELAGO_WORLD_SIZE - 8000, curr[1] + ny * wave * safeAmp));
+    out.push([Math.round(px), Math.round(py)]);
   }
   return out;
 }
 
+function expandOuterSmallIslandCtrl(
+  def: RawLandmassDef
+): ReadonlyArray<readonly [number, number]> {
+  const tr = SMALL_ISLAND_TRANSFORMS[def.id];
+  if (!tr) return def.controlPts;
+  let sx = 0;
+  let sy = 0;
+  for (let i = 0; i < def.controlPts.length; i++) {
+    sx += def.controlPts[i][0];
+    sy += def.controlPts[i][1];
+  }
+  const cx = sx / def.controlPts.length;
+  const cy = sy / def.controlPts.length;
+  return def.controlPts.map(([x, y]) => [
+    Math.max(10000, Math.min(509000, Math.round(cx + tr.dx + (x - cx) * tr.scale))),
+    Math.max(141000, Math.min(404200, Math.round(cy + tr.dy + (y - cy) * tr.scale)))
+  ] as const);
+}
+
 function buildLandmassSpec(def: RawLandmassDef): IslandSpec {
-  const poly = subdivideClosedSpline(def.controlPts, def.subsPerSeg ?? 6);
+  const expandedCtrl = expandOuterSmallIslandCtrl(def);
+  const subs = Math.min(9, (def.subsPerSeg ?? 6) + 2);
+  const poly = subdivideClosedSpline(expandedCtrl, subs, def.id, def.biome === 'snow');
   let minX = Infinity;
   let maxX = -Infinity;
   let minY = Infinity;

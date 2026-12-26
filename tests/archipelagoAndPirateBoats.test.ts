@@ -437,10 +437,16 @@ describe('Phase 15: The Beach, Archipelago & Pirate Seas', () => {
 
     // Clear trees/rocks around shoreline claim
     for (const t of room.world.trees) {
-      if (Math.abs(t.x - captain.x) < 1250 && Math.abs(t.y - captain.y) < 1250) t.destroyedAt = 1;
+      if (Math.abs(t.x - captain.x) < 1250 && Math.abs(t.y - captain.y) < 1250) {
+        t.destroyedAt = 1;
+        room.world.removeSolidCollider('tree', t.id, t.x, t.y, t.trunkRadius);
+      }
     }
     for (const rk of room.world.rocks) {
-      if (Math.abs(rk.x - captain.x) < 1250 && Math.abs(rk.y - captain.y) < 1250) rk.destroyedAt = 1;
+      if (Math.abs(rk.x - captain.x) < 1250 && Math.abs(rk.y - captain.y) < 1250) {
+        rk.destroyedAt = 1;
+        room.world.removeSolidCollider('rock', rk.id, rk.x, rk.y, rk.radius);
+      }
     }
     for (const b of room.world.bushes) {
       if (Math.abs(b.x - captain.x) < 1250 && Math.abs(b.y - captain.y) < 1250) b.destroyedAt = 1;
