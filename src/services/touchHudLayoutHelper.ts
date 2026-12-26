@@ -30,10 +30,13 @@ export type GameKeybindAction =
 
 export type GameKeybindMap = Record<GameKeybindAction, string>;
 
+export type ShaderQualityPreset = 'vanilla' | 'high' | 'ultra';
+
 export interface SavedGameSettings {
   v: 1;
   mainVolume: number;
   ambienceVolume: number;
+  shaderQuality?: ShaderQualityPreset;
   keybinds: GameKeybindMap;
 }
 
@@ -63,6 +66,7 @@ export const DEFAULT_GAME_SETTINGS: Readonly<SavedGameSettings> = {
   v: 1,
   mainVolume: 100,
   ambienceVolume: 85,
+  shaderQuality: 'vanilla',
   keybinds: { ...DEFAULT_GAME_KEYBINDS }
 };
 
@@ -189,7 +193,11 @@ export function sanitizeGameSettings(raw: unknown): SavedGameSettings | null {
     }
   }
 
-  return { v: 1, mainVolume, ambienceVolume, keybinds };
+  const rawShader = obj.shaderQuality;
+  const shaderQuality: ShaderQualityPreset =
+    rawShader === 'high' || rawShader === 'ultra' ? rawShader : 'vanilla';
+
+  return { v: 1, mainVolume, ambienceVolume, shaderQuality, keybinds };
 }
 
 export function extractTouchHudLayoutFromColumn(raw: unknown): SavedTouchHudLayout | null {

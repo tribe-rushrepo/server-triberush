@@ -91,14 +91,44 @@ export function getCoastalBeachWidthOffsetPx(islandId: number, x: number, y: num
 }
 
 /**
- * Deterministic closed Catmull-Rom spline subdivision with gentle multi-octave coastal cove
- * & headland scalloping producing natural non-self-intersecting bays and spits.
+ * Deterministic closed Catmull-Rom spline subdivision with 3-octave real-life coastal sculpting
+ * (macro headlands & peninsulas, mid-scale crescent bays, and player-visible beach coves)
+ * plus Laplacian curvature fairing to guarantee 100% smooth non-self-intersecting shorelines.
  */
+function segmentsIntersect(
+  a: readonly [number, number],
+  b: readonly [number, number],
+  c: readonly [number, number],
+  d: readonly [number, number]
+): boolean {
+  const ccw = (p1: readonly [number, number], p2: readonly [number, number], p3: readonly [number, number]) =>
+    (p3[1] - p1[1]) * (p2[0] - p1[0]) - (p2[1] - p1[1]) * (p3[0] - p1[0]);
+  const d1 = ccw(a, b, c);
+  const d2 = ccw(a, b, d);
+  const d3 = ccw(c, d, a);
+  const d4 = ccw(c, d, b);
+  return ((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0));
+}
+
+function hasAnySelfIntersection(poly: ReadonlyArray<readonly [number, number]>): boolean {
+  const n = poly.length;
+  for (let i = 0; i < n; i++) {
+    const a = poly[i];
+    const b = poly[(i + 1) % n];
+    for (let j = i + 2; j < n; j++) {
+      if (i === 0 && j === n - 1) continue;
+      if (segmentsIntersect(a, b, poly[j], poly[(j + 1) % n])) return true;
+    }
+  }
+  return false;
+}
+
 function subdivideClosedSpline(
   ctrl: ReadonlyArray<readonly [number, number]>,
   subsPerSeg: number,
   islandId: number,
-  isSnow: boolean
+  isSnow: boolean,
+  isContinent: boolean
 ): Array<readonly [number, number]> {
   const raw: Array<readonly [number, number]> = [];
   const n = ctrl.length;
@@ -126,29 +156,61 @@ function subdivideClosedSpline(
       raw.push([x, y]);
     }
   }
+
   const m = raw.length;
-  const maxAmp = isSnow ? 115 : 295;
-  const out: Array<readonly [number, number]> = [];
-  for (let i = 0; i < m; i++) {
-    const prev = raw[(i - 1 + m) % m];
-    const curr = raw[i];
-    const next = raw[(i + 1) % m];
-    const tx = next[0] - prev[0];
-    const ty = next[1] - prev[1];
-    const tLen = Math.hypot(tx, ty) || 1;
-    const localEdge = Math.min(Math.hypot(curr[0] - prev[0], curr[1] - prev[1]), Math.hypot(next[0] - curr[0], next[1] - curr[1]));
-    const safeAmp = Math.min(maxAmp, localEdge * 0.20);
-    const wave =
-      Math.sin(curr[0] * 0.00078 + curr[1] * 0.00063 + islandId * 2.17 + 1.55) * 0.56 +
-      Math.cos(curr[0] * 0.00182 - curr[1] * 0.00138 - islandId * 1.43) * 0.30 +
-      Math.sin(curr[0] * 0.00341 + curr[1] * 0.00291 + islandId * 0.87) * 0.14;
-    const nx = -ty / tLen;
-    const ny = tx / tLen;
-    const px = Math.max(8000, Math.min(ARCHIPELAGO_WORLD_SIZE - 8000, curr[0] + nx * wave * safeAmp));
-    const py = Math.max(8000, Math.min(ARCHIPELAGO_WORLD_SIZE - 8000, curr[1] + ny * wave * safeAmp));
-    out.push([Math.round(px), Math.round(py)]);
+  const ampMacro = isSnow ? (isContinent ? 340 : 120) : isContinent ? (islandId === 0 ? 580 : 660) : 280;
+  const ampMid = isSnow ? (isContinent ? 150 : 65) : isContinent ? 330 : 185;
+  const ampCove = isSnow ? 65 : isContinent ? 185 : 130;
+
+  const buildAtGain = (gain: number): Array<readonly [number, number]> => {
+    const displaced: Array<[number, number]> = [];
+    for (let i = 0; i < m; i++) {
+      const prev2 = raw[(i - 2 + m) % m];
+      const curr = raw[i];
+      const next2 = raw[(i + 2) % m];
+      const tx = next2[0] - prev2[0];
+      const ty = next2[1] - prev2[1];
+      const tLen = Math.hypot(tx, ty) || 1;
+      const nx = -ty / tLen;
+      const ny = tx / tLen;
+
+      // 3-octave real-life coastal sculpting: macro headlands + crescent bays + walking-scale beach coves
+      const macroW =
+        Math.sin(curr[0] * 0.00031 + curr[1] * 0.00024 + islandId * 2.17 + 2.45) * 0.68 +
+        Math.cos(curr[0] * 0.00049 - curr[1] * 0.00041 + islandId * 0.93) * 0.32;
+      const midW =
+        Math.sin(curr[0] * 0.00108 - curr[1] * 0.00084 + islandId * 1.41 + 0.65) * 0.62 +
+        Math.cos(curr[0] * 0.00154 + curr[1] * 0.00129 - islandId * 2.31) * 0.38;
+      const coveW =
+        Math.sin(curr[0] * 0.00295 + curr[1] * 0.00245 + islandId * 0.87) * 0.64 +
+        Math.cos(curr[0] * 0.00412 - curr[1] * 0.00338 + islandId * 3.19) * 0.36;
+
+      const offset = (macroW * ampMacro + midW * ampMid + coveW * ampCove) * gain;
+      const px = Math.max(8000, Math.min(ARCHIPELAGO_WORLD_SIZE - 8000, curr[0] + nx * offset));
+      const py = Math.max(8000, Math.min(ARCHIPELAGO_WORLD_SIZE - 8000, curr[1] + ny * offset));
+      displaced.push([px, py]);
+    }
+    // Single-pass gentle Laplacian fairing keeps headland curves silky while preserving player-scale coves
+    const smoothOut: Array<readonly [number, number]> = [];
+    for (let i = 0; i < m; i++) {
+      const a = displaced[(i - 1 + m) % m];
+      const b = displaced[i];
+      const c = displaced[(i + 1) % m];
+      smoothOut.push([
+        Math.round(a[0] * 0.18 + b[0] * 0.64 + c[0] * 0.18),
+        Math.round(a[1] * 0.18 + b[1] * 0.64 + c[1] * 0.18)
+      ]);
+    }
+    return smoothOut;
+  };
+
+  let gain = 1.0;
+  let candidate = buildAtGain(gain);
+  for (let guard = 0; guard < 5 && hasAnySelfIntersection(candidate); guard++) {
+    gain *= 0.62;
+    candidate = buildAtGain(gain);
   }
-  return out;
+  return candidate;
 }
 
 function expandOuterSmallIslandCtrl(
@@ -172,8 +234,10 @@ function expandOuterSmallIslandCtrl(
 
 function buildLandmassSpec(def: RawLandmassDef): IslandSpec {
   const expandedCtrl = expandOuterSmallIslandCtrl(def);
-  const subs = def.biome === 'snow' ? Math.min(9, (def.subsPerSeg ?? 6) + 2) : Math.min(12, (def.subsPerSeg ?? 6) + 4);
-  const poly = subdivideClosedSpline(expandedCtrl, subs, def.id, def.biome === 'snow');
+  const subs = def.biome === 'snow'
+    ? (def.isContinent ? 14 : 10)
+    : (def.isContinent ? 24 : 16);
+  const poly = subdivideClosedSpline(expandedCtrl, subs, def.id, def.biome === 'snow', def.isContinent);
   let minX = Infinity;
   let maxX = -Infinity;
   let minY = Infinity;

@@ -4,6 +4,7 @@ import { CONFIG } from '../src/config/index.js';
 import { getItemDef } from '../src/data/items/index.js';
 import type { PlayerProfileData } from '../src/models/types.js';
 import { WorldRoom } from '../src/world/WorldRoom.js';
+import { COASTAL_SHOAL_ROCK_ID_BASE } from '../src/world/terrain/coastalShoalRockGen.js';
 import {
   ARCHIPELAGO_ISLANDS,
   BEACH_BAND_PX,
@@ -296,6 +297,18 @@ describe('Unified Continents, Curved Rivers, Ocean Waves, Heavy Boulders & Slipp
       assert.ok(seenTiers.has(`${tier}:stone`), `World must contain ${tier} stone boulders`);
       assert.ok(seenTiers.has(`${tier}:coal`), `World must contain ${tier} coal boulders`);
     }
+
+    // Real solid mineable 2x HiDPI coastal sea-rocks must spawn in shallow Oak sea across all 7 kinds
+    const seaRocks = room.world.rocks.filter((r) => r.id >= COASTAL_SHOAL_ROCK_ID_BASE);
+    assert.ok(seaRocks.length >= 250, `Expected >= 250 real coastal sea-rocks, got ${seaRocks.length}`);
+    const seaKinds = new Set<number>();
+    for (const sr of seaRocks) {
+      seaKinds.add(sr.kind);
+      const info = classifyArchipelagoPoint(sr.x, sr.y, room.world.size);
+      assert.equal(info.zone, 'shallow_sea', `Coastal sea-rock ${sr.id} must sit in wadeable shallow_sea, got ${info.zone}`);
+      assert.equal(sr.hasCoal, false);
+    }
+    assert.equal(seaKinds.size, 7, `Coastal sea-rocks must use all 7 real HiDPI rock kinds (0..6), got ${seaKinds.size}`);
   });
 
   it('applies slippery low-traction momentum, curved drift turns, and smooth coasting on Frozen Lakes', () => {

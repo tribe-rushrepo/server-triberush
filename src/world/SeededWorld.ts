@@ -5,6 +5,7 @@ import type {
   WorldTallgrassFieldNode, WorldTreeNode
 } from '../models/types.js';
 import { populateOakBiome } from './terrain/biomeGenerator.js';
+import { COASTAL_SHOAL_ROCK_ID_BASE, populateCoastalShoalRocks } from './terrain/coastalShoalRockGen.js';
 import { CompactColliderIndex } from './terrain/CompactColliderIndex.js';
 import { CompactNodeSpatialIndex } from './terrain/CompactNodeSpatialIndex.js';
 import { CompactRainforestBushStore } from './terrain/CompactRainforestBushStore.js';
@@ -18,28 +19,13 @@ import { resetSeededWorldSameSeedInPlace } from './terrain/worldNodeResetHelper.
 import { carveUndergroundPortalClearingsAndColliders, isPointInUndergroundPortalClearing } from './underground/portalClearingsAndColliders.js';
 import { buildBoxHutWallColliders } from './handlers/building/BoxHutInteriorHelper.js';
 import {
-  ARCHIPELAGO_ISLANDS,
-  MAINLAND_LEGACY_OFFSET,
-  SHALLOW_SEA_MAX_RATIO,
-  clampFootPositionWithPiers,
-  classifyArchipelagoPoint,
-  getArchipelagoRadialRatioFast,
-  getArchipelagoSpeedMultFast,
-  getDockHutWingBoxes,
-  getNormalizedIslandRadialRatio,
-  getWatchtowerParapetBoxes,
-  isPointInsideAnyPier,
-  type WalkablePierZone
+  ARCHIPELAGO_ISLANDS, MAINLAND_LEGACY_OFFSET, SHALLOW_SEA_MAX_RATIO, clampFootPositionWithPiers,
+  classifyArchipelagoPoint, getArchipelagoRadialRatioFast, getArchipelagoSpeedMultFast, getDockHutWingBoxes,
+  getNormalizedIslandRadialRatio, getWatchtowerParapetBoxes, isPointInsideAnyPier, type WalkablePierZone
 } from './terrain/islandArchipelago.js';
 import {
-  BAKED_LAKE_POLYGONS,
-  BAKED_POND_POLYGONS,
-  createSeededRng,
-  isPointInIceSpeedZones,
-  isPointInsideFreeformZone,
-  type BoxCollider,
-  type SolidCollider,
-  type SpeedZone
+  BAKED_LAKE_POLYGONS, BAKED_POND_POLYGONS, createSeededRng, isPointInIceSpeedZones,
+  isPointInsideFreeformZone, type BoxCollider, type SolidCollider, type SpeedZone
 } from './terrain/terrainContours.js';
 
 export { createSeededRng, type BoxCollider, type SolidCollider };
@@ -201,6 +187,12 @@ export class SeededWorld {
       overlapsWaterOrMud: (x, y, pad) => this.overlapsWaterOrMud(x, y, pad),
       overlapsAnySolid: (x, y, gap) => this.overlapsAnySolid(x, y, gap)
     });
+    populateCoastalShoalRocks({
+      seed: this.seed, size: this.size, rocks: this.rocks, rocksById: this.rocksById,
+      addSolidCollider: (col) => this.addSolidCollider(col),
+      registerRockBucket: (node) => this.rockIndex.insert(node, this.rocks.length - 1),
+      overlapsAnySolid: (x, y, gap) => this.overlapsAnySolid(x, y, gap)
+    });
     this.isGeneratingBiome = false;
     this.isGenerated = true;
   }
@@ -263,6 +255,7 @@ export class SeededWorld {
   }
 
   public relocateRock(rock: WorldRockNode, isBlockedByTerritory: (x: number, y: number) => boolean): boolean {
+    if (rock.id >= COASTAL_SHOAL_ROCK_ID_BASE) return false;
     const isBlocked = (cx: number, cy: number): boolean => {
       if (isBlockedByTerritory(cx, cy)) return true;
       const trees = this.queryNearbyTrees(cx, cy);

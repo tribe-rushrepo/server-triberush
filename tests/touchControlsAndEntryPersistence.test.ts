@@ -152,6 +152,7 @@ describe('Account-Synced Mobile Touch Controls & Entry Lobby Clan Tag Persistenc
     const cleanSettings = sanitizeGameSettings({
       mainVolume: 145,
       ambienceVolume: -10,
+      shaderQuality: 'ultra',
       keybinds: {
         moveUp: 'KeyI',
         moveLeft: 'MetaLeft', // Blocked OS key must fall back cleanly to default KeyA
@@ -162,6 +163,10 @@ describe('Account-Synced Mobile Touch Controls & Entry Lobby Clan Tag Persistenc
     assert.ok(cleanSettings);
     assert.equal(cleanSettings.mainVolume, 100);
     assert.equal(cleanSettings.ambienceVolume, 0);
+    assert.equal(cleanSettings.shaderQuality, 'ultra');
+    assert.equal(sanitizeGameSettings({ mainVolume: 80, ambienceVolume: 50, shaderQuality: 'high' })?.shaderQuality, 'high');
+    assert.equal(sanitizeGameSettings({ mainVolume: 80, ambienceVolume: 50, shaderQuality: 'hacked' })?.shaderQuality, 'vanilla');
+    assert.equal(sanitizeGameSettings({ mainVolume: 80, ambienceVolume: 50 })?.shaderQuality, 'vanilla');
     assert.equal(cleanSettings.keybinds.moveUp, 'KeyI');
     assert.equal(cleanSettings.keybinds.moveLeft, 'KeyA');
     assert.equal(cleanSettings.keybinds.pickup, 'KeyH');
