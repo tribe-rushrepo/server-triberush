@@ -152,7 +152,26 @@ describe('Account-Synced Mobile Touch Controls & Entry Lobby Clan Tag Persistenc
     const cleanSettings = sanitizeGameSettings({
       mainVolume: 145,
       ambienceVolume: -10,
-      shaderQuality: 'ultra',
+      shaderQuality: 'custom',
+      graphicsConfig: {
+        shadows: true,
+        shadowDarkness: 999,
+        shadowLength: 20,
+        contactAo: false,
+        cloudShadows: true,
+        sunWarmth: 120,
+        moonGlow: -40,
+        airHaze: 75,
+        acesGrading: true,
+        waterCaustics: true,
+        waterRefl: 135,
+        leafSss: true,
+        fireGi: 110,
+        fireShadows: true,
+        embers: false,
+        webglPbr: true,
+        resScale: 50
+      },
       keybinds: {
         moveUp: 'KeyI',
         moveLeft: 'MetaLeft', // Blocked OS key must fall back cleanly to default KeyA
@@ -163,10 +182,16 @@ describe('Account-Synced Mobile Touch Controls & Entry Lobby Clan Tag Persistenc
     assert.ok(cleanSettings);
     assert.equal(cleanSettings.mainVolume, 100);
     assert.equal(cleanSettings.ambienceVolume, 0);
-    assert.equal(cleanSettings.shaderQuality, 'ultra');
-    assert.equal(sanitizeGameSettings({ mainVolume: 80, ambienceVolume: 50, shaderQuality: 'high' })?.shaderQuality, 'high');
-    assert.equal(sanitizeGameSettings({ mainVolume: 80, ambienceVolume: 50, shaderQuality: 'hacked' })?.shaderQuality, 'vanilla');
-    assert.equal(sanitizeGameSettings({ mainVolume: 80, ambienceVolume: 50 })?.shaderQuality, 'vanilla');
+    assert.equal(cleanSettings.shaderQuality, 'custom');
+    assert.equal(cleanSettings.graphicsConfig?.shadowDarkness, 100);
+    assert.equal(cleanSettings.graphicsConfig?.shadowLength, 50);
+    assert.equal(cleanSettings.graphicsConfig?.moonGlow, 0);
+    assert.equal(cleanSettings.graphicsConfig?.resScale, 50);
+    assert.equal(cleanSettings.graphicsConfig?.embers, false);
+    assert.equal(sanitizeGameSettings({ mainVolume: 80, ambienceVolume: 50, shaderQuality: 'vanilla' })?.shaderQuality, 'vanilla');
+    assert.equal(sanitizeGameSettings({ mainVolume: 80, ambienceVolume: 50, shaderQuality: 'ultra' })?.shaderQuality, 'ultra');
+    assert.equal(sanitizeGameSettings({ mainVolume: 80, ambienceVolume: 50, shaderQuality: 'hacked' })?.shaderQuality, 'high');
+    assert.equal(sanitizeGameSettings({ mainVolume: 80, ambienceVolume: 50 })?.shaderQuality, 'high');
     assert.equal(cleanSettings.keybinds.moveUp, 'KeyI');
     assert.equal(cleanSettings.keybinds.moveLeft, 'KeyA');
     assert.equal(cleanSettings.keybinds.pickup, 'KeyH');

@@ -30,13 +30,58 @@ export type GameKeybindAction =
 
 export type GameKeybindMap = Record<GameKeybindAction, string>;
 
-export type ShaderQualityPreset = 'vanilla' | 'high' | 'ultra';
+export type ShaderQualityPreset = 'vanilla' | 'high' | 'ultra' | 'custom';
+export type ShaderResolutionScale = 50 | 75 | 100;
+
+export interface CustomGraphicsConfig {
+  shadows: boolean;
+  shadowDarkness: number; // 0..100
+  shadowLength: number;   // 50..180
+  contactAo: boolean;
+  cloudShadows: boolean;
+  sunWarmth: number;      // 0..150
+  moonGlow: number;       // 0..150
+  airHaze: number;        // 0..100
+  acesGrading: boolean;
+  waterCaustics: boolean;
+  waterRefl: number;      // 0..150
+  leafSss: boolean;
+  fireGi: number;         // 0..150
+  fireShadows: boolean;
+  embers: boolean;
+  webglPbr: boolean;
+  resScale: ShaderResolutionScale;
+}
+
+export const GRAPHICS_PRESET_CONFIGS: Readonly<
+  Record<'vanilla' | 'high' | 'ultra', Readonly<CustomGraphicsConfig>>
+> = {
+  vanilla: {
+    shadows: false, shadowDarkness: 0, shadowLength: 100, contactAo: false, cloudShadows: true,
+    sunWarmth: 0, moonGlow: 0, airHaze: 0, acesGrading: false,
+    waterCaustics: false, waterRefl: 0, leafSss: false,
+    fireGi: 0, fireShadows: false, embers: false, webglPbr: false, resScale: 75
+  },
+  high: {
+    shadows: true, shadowDarkness: 68, shadowLength: 112, contactAo: true, cloudShadows: true,
+    sunWarmth: 92, moonGlow: 90, airHaze: 50, acesGrading: true,
+    waterCaustics: true, waterRefl: 85, leafSss: true,
+    fireGi: 90, fireShadows: false, embers: true, webglPbr: false, resScale: 75
+  },
+  ultra: {
+    shadows: true, shadowDarkness: 78, shadowLength: 122, contactAo: true, cloudShadows: true,
+    sunWarmth: 112, moonGlow: 108, airHaze: 62, acesGrading: true,
+    waterCaustics: true, waterRefl: 120, leafSss: true,
+    fireGi: 115, fireShadows: true, embers: true, webglPbr: true, resScale: 100
+  }
+};
 
 export interface SavedGameSettings {
   v: 1;
   mainVolume: number;
   ambienceVolume: number;
   shaderQuality?: ShaderQualityPreset;
+  graphicsConfig?: CustomGraphicsConfig;
   keybinds: GameKeybindMap;
 }
 
@@ -66,7 +111,8 @@ export const DEFAULT_GAME_SETTINGS: Readonly<SavedGameSettings> = {
   v: 1,
   mainVolume: 100,
   ambienceVolume: 85,
-  shaderQuality: 'vanilla',
+  shaderQuality: 'high',
+  graphicsConfig: { ...GRAPHICS_PRESET_CONFIGS.high },
   keybinds: { ...DEFAULT_GAME_KEYBINDS }
 };
 
@@ -165,6 +211,42 @@ function isValidKeyCode(raw: unknown): raw is string {
   return !BLOCKED_KEY_CODES.has(raw);
 }
 
+function clampInt(raw: unknown, fallback: number, min: number, max: number): number {
+  const n = Number(raw);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.round(Math.max(min, Math.min(max, n)));
+}
+
+function sanitizeGraphicsConfig(
+  raw: unknown,
+  fallbackPreset: 'vanilla' | 'high' | 'ultra'
+): CustomGraphicsConfig {
+  const base = GRAPHICS_PRESET_CONFIGS[fallbackPreset];
+  if (!raw || typeof raw !== 'object') return { ...base };
+  const o = raw as Record<string, unknown>;
+  const rawRes = Number(o.resScale);
+  const resScale: ShaderResolutionScale = rawRes === 50 ? 50 : rawRes === 100 ? 100 : rawRes === 75 ? 75 : base.resScale;
+  return {
+    shadows: typeof o.shadows === 'boolean' ? o.shadows : base.shadows,
+    shadowDarkness: clampInt(o.shadowDarkness, base.shadowDarkness, 0, 100),
+    shadowLength: clampInt(o.shadowLength, base.shadowLength, 50, 180),
+    contactAo: typeof o.contactAo === 'boolean' ? o.contactAo : base.contactAo,
+    cloudShadows: typeof o.cloudShadows === 'boolean' ? o.cloudShadows : base.cloudShadows,
+    sunWarmth: clampInt(o.sunWarmth, base.sunWarmth, 0, 150),
+    moonGlow: clampInt(o.moonGlow, base.moonGlow, 0, 150),
+    airHaze: clampInt(o.airHaze, base.airHaze, 0, 100),
+    acesGrading: typeof o.acesGrading === 'boolean' ? o.acesGrading : base.acesGrading,
+    waterCaustics: typeof o.waterCaustics === 'boolean' ? o.waterCaustics : base.waterCaustics,
+    waterRefl: clampInt(o.waterRefl, base.waterRefl, 0, 150),
+    leafSss: typeof o.leafSss === 'boolean' ? o.leafSss : base.leafSss,
+    fireGi: clampInt(o.fireGi, base.fireGi, 0, 150),
+    fireShadows: typeof o.fireShadows === 'boolean' ? o.fireShadows : base.fireShadows,
+    embers: typeof o.embers === 'boolean' ? o.embers : base.embers,
+    webglPbr: typeof o.webglPbr === 'boolean' ? o.webglPbr : base.webglPbr,
+    resScale
+  };
+}
+
 export function sanitizeGameSettings(raw: unknown): SavedGameSettings | null {
   if (!raw || typeof raw !== 'object') return null;
   const obj = raw as Record<string, unknown>;
@@ -195,9 +277,16 @@ export function sanitizeGameSettings(raw: unknown): SavedGameSettings | null {
 
   const rawShader = obj.shaderQuality;
   const shaderQuality: ShaderQualityPreset =
-    rawShader === 'high' || rawShader === 'ultra' ? rawShader : 'vanilla';
+    rawShader === 'vanilla' || rawShader === 'high' || rawShader === 'ultra' || rawShader === 'custom'
+      ? rawShader
+      : 'high';
+  const baseForPreset = shaderQuality === 'custom' ? 'high' : shaderQuality;
+  const graphicsConfig =
+    shaderQuality === 'custom'
+      ? sanitizeGraphicsConfig(obj.graphicsConfig, 'high')
+      : { ...GRAPHICS_PRESET_CONFIGS[baseForPreset] };
 
-  return { v: 1, mainVolume, ambienceVolume, shaderQuality, keybinds };
+  return { v: 1, mainVolume, ambienceVolume, shaderQuality, graphicsConfig, keybinds };
 }
 
 export function extractTouchHudLayoutFromColumn(raw: unknown): SavedTouchHudLayout | null {
