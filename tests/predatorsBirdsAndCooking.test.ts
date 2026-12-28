@@ -71,15 +71,18 @@ describe('Phase 13: Predators (Wolf & Lion), Birds (Sparrow & Crow), Campfire Fu
     room.stepSimulation(0.2);
     assert.strictEqual(wolf.isHiddenByCycle, true);
 
-    // Tick 1 at NIGHTTIME: wolf emerges; Tick 2: wolf bites adjacent player for 8 damage
+    // Tick 1 at NIGHTTIME: wolf emerges; Tick 2: wolf bites adjacent moving player for 8 damage
     setRoomPhase(room, 'NIGHTTIME');
     assert.strictEqual(room.getDayCycleSnapshot().phase, 'NIGHTTIME');
-    p.x = 6000;
-    p.y = 6000;
-    wolf.x = 6042;
-    wolf.y = 6000;
-    wolf.homeX = 6000;
-    wolf.homeY = 6000;
+    const wx = CONFIG.SPAWN_CENTER;
+    const wy = CONFIG.SPAWN_CENTER;
+    p.x = wx;
+    p.y = wy;
+    p.moveX = 0.08;
+    wolf.x = wx + 42;
+    wolf.y = wy;
+    wolf.homeX = wx;
+    wolf.homeY = wy;
     wolf.nextAttackAt = 0;
 
     room.stepSimulation(0.1); // Emerge
@@ -112,6 +115,7 @@ describe('Phase 13: Predators (Wolf & Lion), Birds (Sparrow & Crow), Campfire Fu
     const ly = CONFIG.SPAWN_CENTER;
     p.x = lx;
     p.y = ly;
+    p.moveX = 0.08;
     p.angle = 0;
     p.hp = 100;
     lion.x = lx - 45;

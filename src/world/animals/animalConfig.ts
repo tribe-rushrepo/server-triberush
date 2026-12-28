@@ -296,8 +296,9 @@ export function encodeBinaryAnimalSnapshotBuffer(
     const isMovingBit = a.isMoving ? 1 : 0;
     const isAirborneBit = a.isAirborne ? 1 : 0;
     const isAggroBit = a.aggroTargetId ? 1 : 0;
+    const isBigCat = a.kind === 'lion' || a.kind === 'tiger' || a.kind === 'panther';
     const isSneakingBit =
-      (a.lionSneakReady && !a.lionSpotted) ||
+      (a.lionSneakReady && !a.lionSpotted && (!isBigCat || Boolean(a.aggroTargetId))) ||
       (a.kind === 'wolf' && Boolean(a.howlUntil && now < a.howlUntil && !a.aggroTargetId)) ||
       (a.kind === 'crocodile' && Boolean(a.grabTargetPlayerId || a.grabTargetAnimalId))
         ? 1

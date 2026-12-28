@@ -13,6 +13,7 @@ import { isStrictLandGrassPoint } from '../terrain/islandArchipelago.js';
 import type { AnimalStepCallbacks } from './animalConfig.js';
 import { canSeagullStealItem } from './beachWildlifeAi.js';
 import { tryStepCrowCropRaiding } from './crowCropTheftAi.js';
+import { canPredatorPursuePlayer, disengagePredatorToStillIdle } from './predatorMovementGate.js';
 
 export const PREDATOR_CHASE_SPEED = 242; // Faster than human walk (215), slower than sprint (335)
 const WOLF_AGGRO_RADIUS = 430;
@@ -155,7 +156,8 @@ function findNearestPreyPlayer(
       current &&
       !current.isDead &&
       now >= current.spawnProtectedUntil &&
-      Math.hypot(current.x - a.x, current.y - a.y) <= deaggroRadius
+      Math.hypot(current.x - a.x, current.y - a.y) <= deaggroRadius &&
+      canPredatorPursuePlayer(a, current, now)
     ) {
       return current;
     }
@@ -165,6 +167,7 @@ function findNearestPreyPlayer(
   for (let i = 0; i < players.length; i++) {
     const p = players[i];
     if (p.isDead || now < p.spawnProtectedUntil) continue;
+    if (!canPredatorPursuePlayer(a, p, now)) continue;
     const d = Math.hypot(p.x - a.x, p.y - a.y);
     if (d <= bestDist) {
       bestDist = d;
@@ -278,7 +281,10 @@ export function stepPredatorOrBirdEntity(params: {
       );
     }
 
-    a.aggroTargetId = null;
+    if (a.aggroTargetId) {
+      disengagePredatorToStillIdle(a, now);
+      return advanceGroundedAnimal(world, a, 0, 0, dt);
+    }
     if (a.howlUntil && now < a.howlUntil) {
       a.isMoving = false;
       return advanceGroundedAnimal(world, a, 0, 0, dt);
@@ -389,9 +395,12 @@ export function stepPredatorOrBirdEntity(params: {
       return advanceGroundedAnimal(world, a, nx * speed * stagger, ny * speed * stagger, dt);
     }
 
-    a.aggroTargetId = null;
     a.lionSneakReady = false;
     a.lionSpotted = false;
+    if (a.aggroTargetId) {
+      disengagePredatorToStillIdle(a, now);
+      return advanceGroundedAnimal(world, a, 0, 0, dt);
+    }
     const dxW = a.wanderTargetX - a.x;
     const dyW = a.wanderTargetY - a.y;
     const dW = Math.hypot(dxW, dyW);

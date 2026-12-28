@@ -393,6 +393,7 @@ export interface WorldPlacedTotem {
   isNpcTribe?: boolean;
   npcClanId?: 'fang' | 'ward' | 'sun' | 'iron';
   spawnProtectedUntil?: number;
+  isHidden?: boolean;
 }
 
 export interface BrokenTotemCollapseZone {

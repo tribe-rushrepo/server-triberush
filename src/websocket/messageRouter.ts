@@ -32,6 +32,7 @@ import { ELECTRIC_SPIRE_GRANT_KEY, ELECTRIC_SPIRE_ITEM_ID, MAGMA_SPIRE_GRANT_KEY
 import { handleGrabStruggleCore } from '../world/handlers/combat/WildlifeStatusHandler.js';
 import { handleFurnaceActionCore } from '../world/handlers/building/FurnaceSmeltHandler.js';
 import { handleWallHammerActionCore } from '../world/handlers/building/WallHammerHandler.js';
+import { movePoleBannerBuildingCore, movePoleBannerPostCore, togglePoleBannerVisibilityCore } from '../world/handlers/building/PoleBannerMoveHandler.js';
 import { packetRateGuard } from './packetRateGuard.js';
 import {
   isAllowedBeforeWorldJoin,
@@ -468,39 +469,13 @@ export async function dispatchClientMessage(
       sendNoticeIfError(ctx, worldRoom.handleSitBench(playerId, msg.structureId));
       return;
     }
-    case 'BLUEPRINT_REMOVE_ENTITY': {
-      sendNoticeIfError(
-        ctx,
-        worldRoom.handleBlueprintRemoveEntity(playerId, msg.targetKind, msg.targetId)
-      );
-      return;
-    }
-    case 'BLUEPRINT_RETRIEVE_BOAT': {
-      sendNoticeIfError(ctx, worldRoom.handleBlueprintRetrieveBoat(playerId));
-      return;
-    }
-    case 'BLUEPRINT_ROTATE_ENTITY': {
-      sendNoticeIfError(
-        ctx,
-        worldRoom.handleBlueprintRotateEntity(playerId, msg.targetKind, msg.targetId)
-      );
-      return;
-    }
-    case 'BLUEPRINT_MOVE_ENTITY': {
-      sendNoticeIfError(
-        ctx,
-        worldRoom.handleBlueprintMoveEntity(
-          playerId,
-          msg.targetKind,
-          msg.targetId,
-          msg.targetX,
-          msg.targetY,
-          msg.orientation,
-          msg.rotationQuarter as 0 | 1 | 2 | 3 | undefined
-        )
-      );
-      return;
-    }
+    case 'BLUEPRINT_REMOVE_ENTITY': sendNoticeIfError(ctx, worldRoom.handleBlueprintRemoveEntity(playerId, msg.targetKind, msg.targetId)); return;
+    case 'BLUEPRINT_RETRIEVE_BOAT': sendNoticeIfError(ctx, worldRoom.handleBlueprintRetrieveBoat(playerId)); return;
+    case 'BLUEPRINT_ROTATE_ENTITY': sendNoticeIfError(ctx, worldRoom.handleBlueprintRotateEntity(playerId, msg.targetKind, msg.targetId)); return;
+    case 'BLUEPRINT_MOVE_ENTITY': sendNoticeIfError(ctx, worldRoom.handleBlueprintMoveEntity(playerId, msg.targetKind, msg.targetId, msg.targetX, msg.targetY, msg.orientation, msg.rotationQuarter as 0 | 1 | 2 | 3 | undefined)); return;
+    case 'POLE_BANNER_MOVE_POST': sendNoticeIfError(ctx, movePoleBannerPostCore(worldRoom.getRoomContext(), playerId, msg.totemId, msg.targetX, msg.targetY)); return;
+    case 'POLE_BANNER_MOVE_BUILDING': sendNoticeIfError(ctx, movePoleBannerBuildingCore(worldRoom.getRoomContext(), playerId, msg.totemId, msg.targetX, msg.targetY)); return;
+    case 'POLE_BANNER_TOGGLE_VISIBILITY': sendNoticeIfError(ctx, togglePoleBannerVisibilityCore(worldRoom.getRoomContext(), playerId, msg.totemId, msg.hidden)); return;
     case 'EQUIP_ITEM': {
       sendNoticeIfError(ctx, worldRoom.handleEquipHeldItem(playerId, msg.slot));
       return;

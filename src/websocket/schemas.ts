@@ -235,6 +235,26 @@ export const BlueprintMoveEntitySchema = z.object({
   rotationQuarter: z.number().int().min(0).max(3).optional()
 });
 
+export const PoleBannerMovePostSchema = z.object({
+  type: z.literal('POLE_BANNER_MOVE_POST'),
+  totemId: z.number().int().positive(),
+  targetX: z.number().finite(),
+  targetY: z.number().finite()
+});
+
+export const PoleBannerMoveBuildingSchema = z.object({
+  type: z.literal('POLE_BANNER_MOVE_BUILDING'),
+  totemId: z.number().int().positive(),
+  targetX: z.number().finite(),
+  targetY: z.number().finite()
+});
+
+export const PoleBannerToggleVisibilitySchema = z.object({
+  type: z.literal('POLE_BANNER_TOGGLE_VISIBILITY'),
+  totemId: z.number().int().positive(),
+  hidden: z.boolean().optional()
+});
+
 export const EquipItemSchema = z.object({
   type: z.literal('EQUIP_ITEM'),
   slot: z.number().int().min(0).max(7).optional()
@@ -495,6 +515,9 @@ export const ClientMessageSchema = z.discriminatedUnion('type', [
   BlueprintRetrieveBoatSchema,
   BlueprintRotateEntitySchema,
   BlueprintMoveEntitySchema,
+  PoleBannerMovePostSchema,
+  PoleBannerMoveBuildingSchema,
+  PoleBannerToggleVisibilitySchema,
   EquipItemSchema,
   OpenChestSchema,
   SetChestSignSchema,

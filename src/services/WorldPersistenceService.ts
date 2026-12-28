@@ -205,7 +205,8 @@ export function hydrateWorldRoomFromRow(
         createdAt: Number(raw.createdAt) || bootNow,
         lastDamagedAt: 0,
         dormantOwnerId,
-        dormantExpiresAt
+        dormantExpiresAt,
+        ...(isBanner && raw.isHidden ? { isHidden: true } : {})
       };
       room.placedTotems.set(totem.id, totem);
       if (totem.id > maxTotemId) maxTotemId = totem.id;
@@ -386,6 +387,7 @@ export function hydrateWorldRoomFromRow(
 
   // Register all solid & box colliders for hydrated entities
   for (const totem of room.placedTotems.values()) {
+    if (totem.kind === 'banner' && totem.isHidden) continue;
     room.world.addSolidCollider({
       kind: 'totem',
       id: totem.id,

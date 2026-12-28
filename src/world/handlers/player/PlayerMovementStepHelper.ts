@@ -92,6 +92,8 @@ export function enqueuePlayerInputState(
   }
   if (mag > 0.01) {
     player.lastActiveTimedMoveAt = now;
+  } else {
+    player.lastActiveTimedMoveAt = 0;
   }
 }
 
@@ -295,6 +297,8 @@ export function stepActivePlayerMovementCore(
       lastSliceSprint = cmd.isSprinting;
       if (Math.hypot(cmd.moveX, cmd.moveY) > 0.01) {
         p.lastActiveTimedMoveAt = now;
+      } else {
+        p.lastActiveTimedMoveAt = 0;
       }
 
       const surv = ctx.survivalService.stepPlayerSurvival(p, sliceDt, now, shelterFn);

@@ -6,9 +6,17 @@ import type {
   WorldGroundDrop
 } from '../../models/types.js';
 import type { SeededWorld } from '../SeededWorld.js';
-import { classifyArchipelagoPoint, isStrictLandGrassPoint } from '../terrain/islandArchipelago.js';
 import type { AnimalStepCallbacks } from './animalConfig.js';
 import { stepDeerHartGreeting } from './biomeWildlifeCatalog.js';
+import {
+  canPredatorPursuePlayer,
+  disengagePredatorToStillIdle,
+  findNearestBiomePlayer as findNearestPlayer,
+  findNearestPursuablePlayer,
+  haltPredatorAtStrikeRange,
+  moveBiomeAnimalWithBounds as moveWithBounds,
+  stepBiomeGenericRoam as stepGenericRoam
+} from './predatorMovementGate.js';
 
 export const CROCODILE_GRAB_COOLDOWN_MS = 10_000;
 export const PANTHER_GRAB_COOLDOWN_MS = 6_000;
@@ -29,117 +37,6 @@ export interface BiomeWildlifeAiContext {
   groundDrops?: ReadonlyMap<number, WorldGroundDrop>;
   callbacks?: AnimalStepCallbacks;
   onRemoveGroundDrop?: (dropId: number) => void;
-}
-
-const biomeMovePosScratch = { x: 0, y: 0 };
-
-function moveWithBounds(
-  world: SeededWorld,
-  a: WorldAnimalEntity,
-  vx: number,
-  vy: number,
-  dt: number,
-  allowSand: boolean,
-  allowFrozenOrLake: boolean
-): boolean {
-  const cx = a.x + (vx + a.kbVx) * dt;
-  const cy = a.y + (vy + a.kbVy) * dt;
-  const res = world.resolvePositionInto(cx, cy, a.radius, biomeMovePosScratch);
-  if (!allowFrozenOrLake && !allowSand) {
-    if (!isStrictLandGrassPoint(res.x, res.y, world.size, 0.015)) return false;
-  } else {
-    const info = classifyArchipelagoPoint(res.x, res.y, world.size);
-    if (info.isSeawater && !allowFrozenOrLake) return false;
-    if (!allowSand && info.isSandy) return false;
-    if (!allowFrozenOrLake && !info.isSnowy && !isStrictLandGrassPoint(res.x, res.y, world.size, 0.015)) {
-      return false;
-    }
-  }
-  a.x = res.x;
-  a.y = res.y;
-  const speed = Math.hypot(vx, vy);
-  a.isMoving = speed > 4;
-  if (speed > 4) a.angle = Math.atan2(vy, vx);
-  return true;
-}
-
-function findNearestPlayer(
-  players: ReadonlyArray<ActiveWorldPlayer>,
-  x: number,
-  y: number,
-  maxDist: number
-): { player: ActiveWorldPlayer; dist: number } | null {
-  let best: ActiveWorldPlayer | null = null;
-  let bestDist = maxDist;
-  for (let i = 0; i < players.length; i++) {
-    const p = players[i];
-    if (p.isDead || p.aboardBoatId) continue;
-    const d = Math.hypot(p.x - x, p.y - y);
-    if (d < bestDist) {
-      bestDist = d;
-      best = p;
-    }
-  }
-  return best ? { player: best, dist: bestDist } : null;
-}
-
-function stepGenericRoam(
-  world: SeededWorld,
-  a: WorldAnimalEntity,
-  dt: number,
-  now: number,
-  allowSand: boolean,
-  allowLake: boolean
-): boolean {
-  if (now < a.fleeUntil) {
-    if (now - a.lastDamagedAt < 180) return false;
-    const moved = moveWithBounds(
-      world,
-      a,
-      a.fleeDirX * a.fleeSpeed,
-      a.fleeDirY * a.fleeSpeed,
-      dt,
-      allowSand,
-      allowLake
-    );
-    if (!moved) {
-      const nextA = Math.atan2(a.fleeDirY, a.fleeDirX) + (a.id % 2 === 0 ? 1.1 : -1.1);
-      a.fleeDirX = Math.cos(nextA);
-      a.fleeDirY = Math.sin(nextA);
-    }
-    return moved;
-  }
-  const dx = a.wanderTargetX - a.x;
-  const dy = a.wanderTargetY - a.y;
-  const dist = Math.hypot(dx, dy);
-  if (dist < 18 || now > a.wanderWaitUntil + 6000) {
-    a.isMoving = false;
-    if (now >= a.wanderWaitUntil) {
-      const ang = Math.random() * Math.PI * 2;
-      const step = 90 + Math.random() * Math.min(280, a.homeRadius * 0.45);
-      const back = Math.hypot(a.x - a.homeX, a.y - a.homeY) > a.homeRadius * 0.85;
-      const dir = back ? Math.atan2(a.homeY - a.y, a.homeX - a.x) + (Math.random() - 0.5) * 0.7 : ang;
-      a.wanderTargetX = a.x + Math.cos(dir) * step;
-      a.wanderTargetY = a.y + Math.sin(dir) * step;
-      a.wanderWaitUntil = now + 1400 + Math.floor(Math.random() * 2400);
-    }
-    return false;
-  }
-  const moved = moveWithBounds(
-    world,
-    a,
-    (dx / dist) * a.roamSpeed,
-    (dy / dist) * a.roamSpeed,
-    dt,
-    allowSand,
-    allowLake
-  );
-  if (!moved) {
-    a.wanderTargetX = a.homeX;
-    a.wanderTargetY = a.homeY;
-    a.wanderWaitUntil = now + 900;
-  }
-  return moved;
 }
 
 export function stepBiomeWildlifeEntity(ctx: BiomeWildlifeAiContext): boolean {
@@ -265,13 +162,14 @@ export function stepBiomeWildlifeEntity(ctx: BiomeWildlifeAiContext): boolean {
     }
 
     const canGrab = now >= (a.grabCooldownUntil || 0);
-    const nearP = findNearestPlayer(activePlayers, a.x, a.y, 260);
+    const nearP = findNearestPursuablePlayer(a, activePlayers, 260, now);
     if (nearP && Math.hypot(nearP.player.x - a.homeX, nearP.player.y - a.homeY) <= a.homeRadius + 110) {
       const dx = nearP.player.x - a.x;
       const dy = nearP.player.y - a.y;
       const d = Math.hypot(dx, dy);
       a.aggroTargetId = nearP.player.id;
       if (d <= a.radius + 32) {
+        haltPredatorAtStrikeRange(a, dx, dy);
         if (canGrab && !nearP.player.grabbedByAnimalId && now >= (nearP.player.grabImmunityUntil || 0)) {
           a.grabTargetPlayerId = nearP.player.id;
           a.grabEscapeProgress = 0;
@@ -288,6 +186,7 @@ export function stepBiomeWildlifeEntity(ctx: BiomeWildlifeAiContext): boolean {
       const spd = canGrab ? a.fleeSpeed : 165;
       return moveWithBounds(world, a, (dx / d) * spd, (dy / d) * spd, dt, true, true);
     }
+    if (a.aggroTargetId) return disengagePredatorToStillIdle(a, now);
 
     // Opportunistically grab any non-crocodile animal that wanders too close to the lake!
     if (canGrab) {
@@ -330,7 +229,7 @@ export function stepBiomeWildlifeEntity(ctx: BiomeWildlifeAiContext): boolean {
         return false;
       }
     }
-    const nearP = findNearestPlayer(activePlayers, a.x, a.y, 440);
+    const nearP = findNearestPursuablePlayer(a, activePlayers, 440, now);
     if (nearP) {
       const dx = nearP.player.x - a.x;
       const dy = nearP.player.y - a.y;
@@ -338,6 +237,7 @@ export function stepBiomeWildlifeEntity(ctx: BiomeWildlifeAiContext): boolean {
       a.aggroTargetId = nearP.player.id;
       const canGrab = now >= (a.grabCooldownUntil || 0);
       if (d <= a.radius + 30) {
+        haltPredatorAtStrikeRange(a, dx, dy);
         if (canGrab && !nearP.player.grabbedByAnimalId && now >= (nearP.player.grabImmunityUntil || 0)) {
           a.grabTargetPlayerId = nearP.player.id;
           a.grabEscapeProgress = 0;
@@ -355,14 +255,14 @@ export function stepBiomeWildlifeEntity(ctx: BiomeWildlifeAiContext): boolean {
       const spd = a.lionSneakReady && d > 190 ? 190 : a.fleeSpeed; // Stalk then explosive 410 px/s rush!
       return moveWithBounds(world, a, (dx / d) * spd, (dy / d) * spd, dt, true, false);
     }
-    a.aggroTargetId = null;
     a.lionSneakReady = true;
+    if (a.aggroTargetId) return disengagePredatorToStillIdle(a, now);
     return stepGenericRoam(world, a, dt, now, false, false);
   }
 
   // ---- 5. VENOMOUS COBRA (Hides under trees + flares hood + 10 DMG bite + 30s Venom -3 DMG!) ----
   if (a.kind === 'cobra') {
-    const nearP = findNearestPlayer(activePlayers, a.x, a.y, 240);
+    const nearP = findNearestPursuablePlayer(a, activePlayers, 240, now);
     if (nearP) {
       a.hoodFlared = true;
       a.lionSneakReady = true; // Encoded on flags bit4 so frontend flares detailed cobra hood!
@@ -372,7 +272,7 @@ export function stepBiomeWildlifeEntity(ctx: BiomeWildlifeAiContext): boolean {
       const dy = nearP.player.y - a.y;
       const d = Math.hypot(dx, dy);
       if (d <= a.radius + 28) {
-        a.angle = Math.atan2(dy, dx);
+        haltPredatorAtStrikeRange(a, dx, dy);
         if (now >= (a.nextAttackAt || 0)) {
           a.nextAttackAt = now + 1500;
           a.attackAnimUntil = now + 320;
@@ -385,7 +285,7 @@ export function stepBiomeWildlifeEntity(ctx: BiomeWildlifeAiContext): boolean {
     }
     a.hoodFlared = false;
     a.lionSneakReady = false;
-    a.aggroTargetId = null;
+    if (a.aggroTargetId) return disengagePredatorToStillIdle(a, now);
     // If stationed under a tree, coils patiently near trunk waiting for prey!
     if (a.perchTreeId && Math.hypot(a.x - a.homeX, a.y - a.homeY) < 70 && Math.random() < 0.7) {
       a.isMoving = false;
@@ -430,13 +330,14 @@ export function stepBiomeWildlifeEntity(ctx: BiomeWildlifeAiContext): boolean {
       a.lionSneakReady = true;
       a.lionSpotted = false;
     }
-    const nearP = findNearestPlayer(activePlayers, a.x, a.y, 400);
+    const nearP = findNearestPursuablePlayer(a, activePlayers, 400, now);
     if (nearP) {
       const dx = nearP.player.x - a.x;
       const dy = nearP.player.y - a.y;
       const d = Math.hypot(dx, dy);
       a.aggroTargetId = nearP.player.id;
       if (d <= a.radius + 32) {
+        haltPredatorAtStrikeRange(a, dx, dy);
         if (now >= (a.nextAttackAt || 0)) {
           const isSneak = Boolean(a.lionSneakReady);
           const dmg = isSneak ? 60 : 10;
@@ -456,7 +357,7 @@ export function stepBiomeWildlifeEntity(ctx: BiomeWildlifeAiContext): boolean {
       }
       return moveWithBounds(world, a, (dx / d) * a.fleeSpeed, (dy / d) * a.fleeSpeed, dt, false, false);
     }
-    a.aggroTargetId = null;
+    if (a.aggroTargetId) return disengagePredatorToStillIdle(a, now);
     return stepGenericRoam(world, a, dt, now, false, false);
   }
 
@@ -474,7 +375,7 @@ export function stepBiomeWildlifeEntity(ctx: BiomeWildlifeAiContext): boolean {
       if (!wasInside && d <= BEAR_TERRITORY_RING_RADIUS) {
         a.bearInsidePlayerIds.add(p.id);
         // 50% chance to attack strictly when stepping into Bear's invisible circle!
-        if (Math.random() < 0.5) {
+        if (canPredatorPursuePlayer(a, p, now) && Math.random() < 0.5) {
           a.aggroTargetId = p.id;
         }
       } else if (wasInside && d > BEAR_TERRITORY_RING_RADIUS + 26) {
@@ -484,11 +385,12 @@ export function stepBiomeWildlifeEntity(ctx: BiomeWildlifeAiContext): boolean {
     }
     if (a.aggroTargetId && playersById) {
       const target = playersById.get(a.aggroTargetId);
-      if (target && !target.isDead && Math.hypot(target.x - a.x, target.y - a.y) < 460) {
+      if (target && !target.isDead && Math.hypot(target.x - a.x, target.y - a.y) < 460 && canPredatorPursuePlayer(a, target, now)) {
         const dx = target.x - a.x;
         const dy = target.y - a.y;
         const d = Math.hypot(dx, dy);
         if (d <= a.radius + 32) {
+          haltPredatorAtStrikeRange(a, dx, dy);
           if (now >= (a.nextAttackAt || 0)) {
             a.nextAttackAt = now + 1250;
             a.attackAnimUntil = now + 340;
@@ -498,20 +400,21 @@ export function stepBiomeWildlifeEntity(ctx: BiomeWildlifeAiContext): boolean {
         }
         return moveWithBounds(world, a, (dx / d) * a.fleeSpeed, (dy / d) * a.fleeSpeed, dt, false, false);
       }
-      a.aggroTargetId = null;
+      return disengagePredatorToStillIdle(a, now);
     }
     return stepGenericRoam(world, a, dt, now, false, false);
   }
 
-  // ---- 9. POLAR BEAR & SMALL POLAR BEAR CUB (Attacks humans immediately on sight!) ----
+  // ---- 9. POLAR BEAR & SMALL POLAR BEAR CUB (Attacks moving humans on sight!) ----
   if (a.kind === 'polar_bear') {
-    const nearP = findNearestPlayer(activePlayers, a.x, a.y, 350);
+    const nearP = findNearestPursuablePlayer(a, activePlayers, 350, now);
     if (nearP) {
       const dx = nearP.player.x - a.x;
       const dy = nearP.player.y - a.y;
       const d = Math.hypot(dx, dy);
       a.aggroTargetId = nearP.player.id;
       if (d <= a.radius + 32) {
+        haltPredatorAtStrikeRange(a, dx, dy);
         if (now >= (a.nextAttackAt || 0)) {
           a.nextAttackAt = now + 1250;
           a.attackAnimUntil = now + 340;
@@ -521,7 +424,7 @@ export function stepBiomeWildlifeEntity(ctx: BiomeWildlifeAiContext): boolean {
       }
       return moveWithBounds(world, a, (dx / d) * a.fleeSpeed, (dy / d) * a.fleeSpeed, dt, true, true);
     }
-    a.aggroTargetId = null;
+    if (a.aggroTargetId) return disengagePredatorToStillIdle(a, now);
     return stepGenericRoam(world, a, dt, now, true, true);
   }
 
@@ -547,6 +450,7 @@ export function stepBiomeWildlifeEntity(ctx: BiomeWildlifeAiContext): boolean {
         const dy = target.y - a.y;
         const d = Math.hypot(dx, dy);
         if (d <= a.radius + 28) {
+          haltPredatorAtStrikeRange(a, dx, dy);
           if (now >= (a.nextAttackAt || 0)) {
             a.nextAttackAt = now + 1000;
             a.attackAnimUntil = now + 300;
@@ -592,13 +496,14 @@ export function stepBiomeWildlifeEntity(ctx: BiomeWildlifeAiContext): boolean {
       a.isTreeClimbing = false;
       a.isAirborne = false;
     }
-    const nearP = findNearestPlayer(activePlayers, a.x, a.y, 290);
+    const nearP = findNearestPursuablePlayer(a, activePlayers, 290, now);
     if (nearP && !a.isTreeClimbing) {
       const dx = nearP.player.x - a.x;
       const dy = nearP.player.y - a.y;
       const d = Math.hypot(dx, dy);
       a.aggroTargetId = nearP.player.id;
       if (d <= a.radius + 28) {
+        haltPredatorAtStrikeRange(a, dx, dy);
         if (now >= (a.nextAttackAt || 0)) {
           a.nextAttackAt = now + 1050;
           a.attackAnimUntil = now + 290;
@@ -608,7 +513,7 @@ export function stepBiomeWildlifeEntity(ctx: BiomeWildlifeAiContext): boolean {
       }
       return moveWithBounds(world, a, (dx / d) * a.fleeSpeed, (dy / d) * a.fleeSpeed, dt, true, true);
     }
-    a.aggroTargetId = null;
+    if (a.aggroTargetId) return disengagePredatorToStillIdle(a, now);
 
     // Hunt nearby Arctic Rabbits!
     if (!a.isTreeClimbing) {
@@ -619,6 +524,7 @@ export function stepBiomeWildlifeEntity(ctx: BiomeWildlifeAiContext): boolean {
         const d = Math.hypot(prey.x - a.x, prey.y - a.y);
         if (d < 340) {
           if (d <= a.radius + prey.radius + 14) {
+            haltPredatorAtStrikeRange(a, prey.x - a.x, prey.y - a.y);
             if (now >= (a.nextAttackAt || 0)) {
               a.nextAttackAt = now + 900;
               a.attackAnimUntil = now + 280;
@@ -675,6 +581,7 @@ export function stepBiomeWildlifeEntity(ctx: BiomeWildlifeAiContext): boolean {
       if (target && !target.isDead && Math.hypot(target.x - a.x, target.y - a.y) < 340) {
         const dx = target.x - a.x; const dy = target.y - a.y; const d = Math.hypot(dx, dy);
         if (d <= a.radius + 32) {
+          haltPredatorAtStrikeRange(a, dx, dy);
           if (now >= (a.nextAttackAt || 0)) {
             a.nextAttackAt = now + 1350; a.attackAnimUntil = now + 350;
             callbacks?.onPredatorAttackPlayer(a, target, 24, 'Gored by Walrus Tusks', false);

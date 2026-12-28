@@ -217,11 +217,13 @@ export class TotemService {
     y: number,
     sizeTiles: number,
     totems: Iterable<WorldPlacedTotem>,
-    ownTribeId: string
+    ownTribeId: string,
+    ignoreTotemId?: number
   ): boolean {
     const halfPx = (sizeTiles * CONFIG.BUILD_GRID_SIZE) / 2;
     const enemyBuf = CONFIG.TOTEM_NEUTRAL_BUFFER;
     for (const other of totems) {
+      if (typeof ignoreTotemId === 'number' && other.id === ignoreTotemId) continue;
       const isOwn = other.tribeId === ownTribeId;
       if (isOwn && other.kind !== 'banner') continue;
       const buf = isOwn ? 0 : enemyBuf;
@@ -313,7 +315,8 @@ export class TotemService {
       dormantOwnerId: totem.dormantOwnerId ?? null,
       dormantExpiresAt: totem.dormantExpiresAt ?? null,
       ...(totem.isNpcTribe ? { isNpcTribe: true, npcClanId: totem.npcClanId ?? 'fang' } : {}),
-      ...(totem.spawnProtectedUntil ? { spawnProtectedUntil: totem.spawnProtectedUntil } : {})
+      ...(totem.spawnProtectedUntil ? { spawnProtectedUntil: totem.spawnProtectedUntil } : {}),
+      ...(totem.isHidden ? { isHidden: true } : {})
     };
   }
 }

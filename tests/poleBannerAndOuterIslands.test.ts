@@ -4,6 +4,11 @@ import { CONFIG } from '../src/config/index.js';
 import { getItemDef } from '../src/data/items/index.js';
 import type { AnimalKind, PlayerProfileData } from '../src/models/types.js';
 import { hydrateWorldRoomFromRow, serializeWorldRoom } from '../src/services/WorldPersistenceService.js';
+import {
+  movePoleBannerBuildingCore,
+  movePoleBannerPostCore,
+  togglePoleBannerVisibilityCore
+} from '../src/world/handlers/building/PoleBannerMoveHandler.js';
 import { WorldRoom } from '../src/world/WorldRoom.js';
 import {
   ARCHIPELAGO_ISLANDS,
@@ -177,6 +182,133 @@ describe('Phase 16: Pole Banner Outposts, Dense Island Flora, Unified Bushes & A
     assert.equal(okRemove.ok, true, `Removing empty Pole Banner should succeed: ${okRemove.error}`);
     assert.equal(room.placedTotems.has(bannerId), false);
     assert.equal(room.blueprintService.getStoredBuildCount(chief.tribeId!, 'pole_banner'), 1);
+  });
+
+  it('supports Move Pole (locked 10x10 plot), Move Building (atomic outpost shift + chest preservation), and persisted Visibility Hide/Show', () => {
+    const room = new WorldRoom(88819);
+    const ctx = room.getRoomContext();
+    const chief = room.joinPlayer(makeAcct('p16-mover', 'BannerArchitect')).player!;
+    chief.spawnProtectedUntil = 0;
+    assert.equal(room.handleCreateTribe(chief.id, 'Architects', 'ARCH').ok, true);
+
+    // Find a clear coastal beach strip on Mainland with room to shift by +256 px
+    const mainIsl = ARCHIPELAGO_ISLANDS[0];
+    let originX = 0;
+    let originY = 0;
+    let shiftDx = 256;
+    let shiftDy = 0;
+    for (let deg = 0; deg < 360 && originX === 0; deg += 3) {
+      const ang = (deg * Math.PI) / 180;
+      const pt = getIslandPointAt(mainIsl, ang, 0.945);
+      const sx = Math.round(pt.x / 64) * 64;
+      const sy = Math.round(pt.y / 64) * 64;
+      for (const [dx, dy] of [[256, 0], [-256, 0], [0, 256], [0, -256]] as const) {
+        const checkPts: ReadonlyArray<[number, number]> = [
+          [sx, sy],
+          [sx - 128, sy],
+          [sx - 96, sy + 96],
+          [sx + 128, sy],
+          [sx + 64, sy - 64],
+          [sx + dx, sy + dy],
+          [sx + 64 + dx, sy - 64 + dy],
+          [sx - 128 + dx, sy + dy],
+          [sx - 96 + dx, sy + 96 + dy],
+          [sx + 128 + dx, sy + dy]
+        ];
+        const allClear = checkPts.every(([px, py]) => {
+          const info = classifyArchipelagoPoint(px, py, room.world.size);
+          return !info.isSeawater && info.radialRatio <= 0.98 && !room.world.overlapsWaterOrMud(px, py, 36) && !room.world.overlapsAnySolid(px, py, 36);
+        });
+        if (allClear) {
+          originX = sx;
+          originY = sy;
+          shiftDx = dx;
+          shiftDy = dy;
+          break;
+        }
+      }
+    }
+    assert.ok(originX > 0, 'Expected a clear Mainland test meadow for Pole Banner relocation');
+
+    chief.x = originX - 32;
+    chief.y = originY;
+    chief.inventory[0] = { itemId: 'blueprint', count: 1 };
+    chief.inventory[1] = { itemId: 'rope', count: 20 };
+    chief.inventory[2] = { itemId: 'wool', count: 20 };
+    chief.inventory[3] = { itemId: 'wood', count: 32 };
+    chief.inventory[4] = { itemId: 'wood', count: 32 };
+    chief.inventory[5] = { itemId: 'stick', count: 20 };
+    chief.inventory[6] = { itemId: 'coal', count: 10 };
+
+    const placeRes = room.handleBlueprintPlaceBuild(chief.id, 'pole_banner', originX, originY);
+    assert.equal(placeRes.ok, true, `Place Pole Banner failed: ${placeRes.error}`);
+    const banner = placeRes.totem!;
+    const origClaimX = banner.claimX!;
+    const origClaimY = banner.claimY!;
+
+    // Place a wall, chest with items, and torch inside the 10x10 plot
+    const wallRes = room.handleBlueprintPlaceBuild(chief.id, 'wooden_wall', originX - 128, originY, 'h');
+    assert.equal(wallRes.ok, true, `Wall placement failed: ${wallRes.error}`);
+    const chestRes = room.handleBlueprintPlaceBuild(chief.id, 'wooden_chest', originX - 96, originY + 96);
+    assert.equal(chestRes.ok, true, `Chest placement failed: ${chestRes.error}`);
+    const chest = chestRes.chest!;
+    chest.slots[0] = { itemId: 'stone', count: 17 };
+    const torchRes = room.handleBlueprintPlaceBuild(chief.id, 'torch', originX + 128, originY, 'h');
+    assert.equal(torchRes.ok, true, `Torch placement failed: ${torchRes.error}`);
+
+    // 1. Move Pole: shifts ONLY banner.x / banner.y while claimX, claimY, sizeTiles remain locked!
+    const badPostMove = movePoleBannerPostCore(ctx, chief.id, banner.id, origClaimX + 640, origClaimY);
+    assert.equal(badPostMove.ok, false, 'Move Pole must reject coordinates outside its locked 10x10 plot');
+
+    const okPostMove = movePoleBannerPostCore(ctx, chief.id, banner.id, origClaimX + 64, origClaimY - 64);
+    assert.equal(okPostMove.ok, true, `Move Pole inside plot should succeed: ${okPostMove.error}`);
+    assert.equal(banner.x, origClaimX + 64);
+    assert.equal(banner.y, origClaimY - 64);
+    assert.equal(banner.claimX, origClaimX, 'Move Pole must NOT shift claimX');
+    assert.equal(banner.claimY, origClaimY, 'Move Pole must NOT shift claimY');
+    assert.equal(banner.sizeTiles, 10, 'Move Pole must NOT resize 10x10 plot');
+
+    // 2. Move Building: atomically relocates the entire 10x10 plot + pole offset + wall + chest (with items) + torch
+    const wallX0 = wallRes.wall!.x;
+    const wallY0 = wallRes.wall!.y;
+    const chestX0 = chest.x;
+    const chestY0 = chest.y;
+    const torchX0 = torchRes.torch!.x;
+    const torchY0 = torchRes.torch!.y;
+    chief.x = origClaimX + shiftDx / 2;
+    chief.y = origClaimY + shiftDy / 2;
+    const okBldgMove = movePoleBannerBuildingCore(ctx, chief.id, banner.id, origClaimX + shiftDx, origClaimY + shiftDy);
+    assert.equal(okBldgMove.ok, true, `Move Building should succeed: ${okBldgMove.error}`);
+    assert.equal(banner.claimX, origClaimX + shiftDx);
+    assert.equal(banner.claimY, origClaimY + shiftDy);
+    assert.equal(banner.x, origClaimX + 64 + shiftDx, 'Pole must preserve exact relative offset inside shifted plot');
+    assert.equal(banner.y, origClaimY - 64 + shiftDy, 'Pole must preserve exact Y offset inside shifted plot');
+    assert.equal(wallRes.wall!.x, wallX0 + shiftDx, 'Wall inside outpost must shift with plot');
+    assert.equal(wallRes.wall!.y, wallY0 + shiftDy, 'Wall Y inside outpost must shift with plot');
+    assert.equal(chest.x, chestX0 + shiftDx, 'Chest inside outpost must shift with plot');
+    assert.equal(chest.y, chestY0 + shiftDy, 'Chest Y inside outpost must shift with plot');
+    assert.deepEqual(chest.slots[0], { itemId: 'stone', count: 17 }, 'Chest items must stay intact after Move Building');
+    assert.equal(torchRes.torch!.x, torchX0 + shiftDx, 'Torch inside outpost must shift with plot');
+    assert.equal(torchRes.torch!.y, torchY0 + shiftDy, 'Torch Y inside outpost must shift with plot');
+
+    // 3. Visibility Toggle: Hide disables walk collider & persists across restart; Show restores collider!
+    const hideRes = togglePoleBannerVisibilityCore(ctx, chief.id, banner.id, true);
+    assert.equal(hideRes.ok, true);
+    assert.equal(banner.isHidden, true);
+    assert.equal(room.world.overlapsAnySolid(banner.x, banner.y, 4), false, 'Hidden Pole Banner must disable walk collider');
+
+    const persisted = serializeWorldRoom(room, 'asia');
+    const restored = new WorldRoom(88819);
+    hydrateWorldRoomFromRow(restored, persisted);
+    const hydrated = restored.placedTotems.get(banner.id);
+    assert.ok(hydrated);
+    assert.equal(hydrated.isHidden, true, 'Hidden visibility flag must persist across restarts');
+    assert.equal(restored.world.overlapsAnySolid(hydrated.x, hydrated.y, 4), false, 'Hydrated hidden banner must stay passable');
+
+    const showRes = togglePoleBannerVisibilityCore(ctx, chief.id, banner.id, false);
+    assert.equal(showRes.ok, true);
+    assert.equal(banner.isHidden, false);
+    assert.equal(room.world.overlapsAnySolid(banner.x, banner.y, 4), true, 'Showing Pole Banner must restore walk collider');
   });
 
   it('populates EVERY outer island evenly with all 5 island trees, all 3 rock kinds, unified bushes (0..4), and ALL animal species', () => {
