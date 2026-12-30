@@ -330,7 +330,7 @@ export async function dispatchClientMessage(
       return;
     }
     case 'CRAFT_ITEM': {
-      sendNoticeIfError(ctx, worldRoom.handleCraftItem(playerId, msg.itemId));
+      sendNoticeIfError(ctx, worldRoom.handleCraftItem(playerId, msg.itemId, msg.count));
       return;
     }
     case 'USE_ITEM': {

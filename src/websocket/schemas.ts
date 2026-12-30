@@ -81,7 +81,8 @@ export const CraftItemSchema = z.object({
     .trim()
     .min(1)
     .max(64)
-    .regex(/^[a-z0-9_]+$/, 'Invalid item identifier format.')
+    .regex(/^[a-z0-9_]+$/, 'Invalid item identifier format.'),
+  count: z.number().int().min(1).max(64).optional()
 });
 
 export const UseOrPlaceItemSchema = z.object({

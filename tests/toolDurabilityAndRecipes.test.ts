@@ -175,3 +175,29 @@ test('Tool Durability: decrements on real hits, ignores air swings, breaks at 0,
     'Breaking a tool must emit a break notice'
   );
 });
+
+test('Armored Croc Leather removal & atomic batch crafting (CRAFT_ITEM count)', () => {
+  assert.equal(RECIPE_BY_ID.has('leather_from_croc'), false, 'leather_from_croc must not be craftable');
+  assert.equal(CRAFT_RECIPES.some((r) => r.id === 'leather_from_croc'), false);
+  assert.equal(
+    getClientCatalogPayload().some((item) => item.id === 'leather_from_croc'),
+    false,
+    'leather_from_croc must not appear in client catalog'
+  );
+  assert.equal(getItemDef('barrett_m82a1')?.netId, 99, 'barrett_m82a1 netId must remain 99');
+
+  const room = new WorldRoom(20261218, null);
+  const player = room.joinPlayer(makeAcct('batch-crafter', 'BatchCrafter')).player!;
+  player.inventory.fill(null);
+  player.inventory[0] = { itemId: 'fiber', count: 14 };
+
+  const tooMany = room.handleCraftItem(player.id, 'rope', 5);
+  assert.equal(tooMany.ok, false, 'Batch crafting 5 ropes from 14 fiber (needs 15) must fail atomically');
+  assert.equal(player.inventory[0]?.count, 14, 'Failed batch craft must not consume any materials');
+
+  const okBatch = room.handleCraftItem(player.id, 'rope', 4);
+  assert.equal(okBatch.ok, true, 'Batch crafting 4 ropes from 14 fiber must succeed');
+  assert.equal(player.inventory[0]?.count, 2, '12 fiber should be consumed leaving 2');
+  const ropeCount = player.inventory.reduce((sum, s) => sum + (s?.itemId === 'rope' ? s.count : 0), 0);
+  assert.equal(ropeCount, 4, '4 ropes must be added to inventory');
+});

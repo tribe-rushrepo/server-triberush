@@ -486,7 +486,7 @@ export class WorldRoom {
   public handleMoveSlot(playerId: string, fromSource: 'inventory' | 'chest' | 'quiver' | 'cosmetic_head', fromSlot: number, toSource: 'inventory' | 'chest' | 'quiver' | 'cosmetic_head', toSlot: number, chestId?: number) { const res = handleMoveSlotCore(this.ctx, playerId, fromSource, fromSlot, toSource, toSlot, chestId); if (res.ok && (fromSource === 'chest' || toSource === 'chest')) this.onMarkWorldDirty?.(); return res; }
   public handleEquipCosmetic(playerId: string, params: { slotIndex?: number; itemId?: ItemId }) { return handleEquipCosmeticCore(this.ctx, playerId, params); }
   public handleUnequipCosmetic(playerId: string, slot: 'head' = 'head') { return handleUnequipCosmeticCore(this.ctx, playerId, slot); }
-  public handleCraftItem(playerId: string, recipeItemId: ItemId) { return handleCraftItemCore(this.ctx, playerId, recipeItemId); }
+  public handleCraftItem(playerId: string, recipeItemId: ItemId, count?: number) { return handleCraftItemCore(this.ctx, playerId, recipeItemId, count); }
   public handleEquipHeldItem(playerId: string, explicitSlot?: number) { return handleEquipHeldItemCore(this.ctx, playerId, explicitSlot); }
   public handleUseOrPlaceItem(playerId: string, targetX?: number, targetY?: number, orientation?: WallOrientation, rotationQuarter?: RotationQuarter) { const res = handleUseOrPlaceItemCore(this.ctx, playerId, targetX, targetY, orientation, rotationQuarter); if (res.ok && res.action !== 'healed') this.onMarkWorldDirty?.(); return res; }
   public handleUpgradeTotem(playerId: string, totemId: number) { return this.dirtyIfOk(handleUpgradeTotemCore(this.ctx, playerId, totemId)); }

@@ -274,17 +274,14 @@ export const WILDLIFE_RESOURCE_ITEMS: readonly Omit<ItemDefinition, 'netId'>[] =
     }
   },
   {
+    // Retained solely as a deprecated netId placeholder so subsequent item netIds never shift.
     id: 'leather_from_croc',
     name: 'Armored Croc Leather',
     category: 'Resources',
     maxStack: 32,
     iconKey: 'crocodile_hide',
     handStyle: 'held_item',
-    recipe: {
-      costs: [{ itemId: 'crocodile_hide', count: 1 }],
-      outputCount: 4,
-      station: 'hand'
-    }
+    deprecated: true
   }
 ];
 

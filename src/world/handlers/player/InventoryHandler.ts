@@ -553,33 +553,31 @@ export function handleMoveSlotCore(
 export function handleCraftItemCore(
   ctx: WorldRoomContext,
   playerId: string,
-  recipeItemId: ItemId
+  recipeItemId: ItemId,
+  rawCount: number = 1
 ): { ok: boolean; error?: string } {
   const player = ctx.playersById.get(playerId);
   if (!player || player.isDead) return { ok: false, error: 'Player not available.' };
-
   const itemDef = RECIPE_BY_ID.get(recipeItemId);
   if (!itemDef || !itemDef.recipe) return { ok: false, error: 'Unknown crafting recipe.' };
   if (itemDef.inDevelopment) return { ok: false, error: `${itemDef.name} is currently In Development.` };
   if (isBlueprintOnlyPlaceable(itemDef)) return { ok: false, error: 'Craft a Base Blueprint and hold it to build structures.' };
   const recipe = itemDef.recipe;
+  const craftCount = Math.max(1, Math.min(64, Math.floor(Number.isFinite(rawCount) ? rawCount : 1)));
 
   for (const cost of recipe.costs) {
-    if (ctx.countPlayerItem(player, cost.itemId) < cost.count) {
+    const needed = cost.count * craftCount;
+    if (ctx.countPlayerItem(player, cost.itemId) < needed) {
       const costDef = getItemDef(cost.itemId);
-      return {
-        ok: false,
-        error: `Need ${cost.count} ${costDef ? costDef.name : cost.itemId}.`
-      };
+      return { ok: false, error: `Need ${needed} ${costDef ? costDef.name : cost.itemId}.` };
     }
   }
 
   const simSlots: Array<InventorySlotItem | null> = player.inventory
     .slice(0, player.unlockedSlots)
     .map((s) => (s ? { ...s } : null));
-
   for (const cost of recipe.costs) {
-    let rem = cost.count;
+    let rem = cost.count * craftCount;
     for (let i = simSlots.length - 1; i >= 0 && rem > 0; i--) {
       const s = simSlots[i];
       if (s && s.itemId === cost.itemId) {
@@ -591,14 +589,18 @@ export function handleCraftItemCore(
     }
   }
 
-  if (ctx.addItemToSlots(simSlots, player.unlockedSlots, itemDef.id, recipe.outputCount) > 0) {
+  const totalOutput = recipe.outputCount * craftCount;
+  const quiverFree = itemDef.id === 'arrow' && player.hasQuiver
+    ? (32 - (player.quiverSlots?.[0]?.itemId === 'arrow' ? player.quiverSlots[0].count : 0)) +
+      (32 - (player.quiverSlots?.[1]?.itemId === 'arrow' ? player.quiverSlots[1].count : 0))
+    : 0;
+  const simInventoryOut = Math.max(0, totalOutput - quiverFree);
+  if (simInventoryOut > 0 && ctx.addItemToSlots(simSlots, player.unlockedSlots, itemDef.id, simInventoryOut) > 0) {
     return { ok: false, error: 'Inventory is full.' };
   }
 
-  for (const cost of recipe.costs) {
-    ctx.deductPlayerItem(player, cost.itemId, cost.count);
-  }
-  const overflowCraft = itemDef.id === 'arrow' && player.hasQuiver ? addArrowsToQuiverFirst(player, recipe.outputCount) : recipe.outputCount;
+  for (const cost of recipe.costs) ctx.deductPlayerItem(player, cost.itemId, cost.count * craftCount);
+  const overflowCraft = itemDef.id === 'arrow' && player.hasQuiver ? addArrowsToQuiverFirst(player, totalOutput) : totalOutput;
   if (overflowCraft > 0) ctx.addItemToSlots(player.inventory, player.unlockedSlots, itemDef.id, overflowCraft);
   player.urgentInventorySaveAt = Date.now() + 1500;
   ctx.syncPlayerInventory(player);
