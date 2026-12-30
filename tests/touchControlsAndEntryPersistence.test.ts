@@ -187,6 +187,18 @@ describe('Account-Synced Mobile Touch Controls & Entry Lobby Clan Tag Persistenc
     assert.equal(cleanSettings.graphicsConfig?.shadowDarkness, 100);
     assert.equal(cleanSettings.graphicsConfig?.shadowLength, 50);
     assert.equal(cleanSettings.graphicsConfig?.moonGlow, 0);
+    assert.equal(cleanSettings.graphicsConfig?.nightDarkness, 85);
+    for (const [input, expected] of [[-10, 0], [0, 0], [37, 37], [110, 100]]) {
+      const saved = sanitizeGameSettings({
+        ...cleanSettings, shaderQuality: 'custom', graphicsConfig: { nightDarkness: input }
+      });
+      assert.equal(saved?.graphicsConfig?.nightDarkness, expected);
+      assert.equal(sanitizeGameSettings(saved)?.graphicsConfig?.nightDarkness, expected);
+    }
+    for (const preset of ['vanilla', 'high', 'ultra']) {
+      const saved = sanitizeGameSettings({ ...cleanSettings, shaderQuality: preset });
+      assert.equal(saved?.graphicsConfig?.nightDarkness, preset === 'vanilla' ? 55 : 85);
+    }
     assert.equal(cleanSettings.graphicsConfig?.resScale, 50);
     assert.equal(cleanSettings.graphicsConfig?.embers, false);
     assert.equal(cleanSettings.targetFps, 120);

@@ -41,6 +41,7 @@ export interface CustomGraphicsConfig {
   contactAo: boolean;
   cloudShadows: boolean;
   sunWarmth: number;      // 0..150
+  nightDarkness: number;  // 0..100
   moonGlow: number;       // 0..150
   airHaze: number;        // 0..100
   acesGrading: boolean;
@@ -59,19 +60,19 @@ export const GRAPHICS_PRESET_CONFIGS: Readonly<
 > = {
   vanilla: {
     shadows: false, shadowDarkness: 0, shadowLength: 100, contactAo: false, cloudShadows: true,
-    sunWarmth: 0, moonGlow: 0, airHaze: 0, acesGrading: false,
+    sunWarmth: 0, moonGlow: 0, nightDarkness: 55, airHaze: 0, acesGrading: false,
     waterCaustics: false, waterRefl: 0, leafSss: false,
     fireGi: 0, fireShadows: false, embers: false, webglPbr: false, resScale: 75
   },
   high: {
     shadows: true, shadowDarkness: 68, shadowLength: 112, contactAo: true, cloudShadows: true,
-    sunWarmth: 92, moonGlow: 90, airHaze: 50, acesGrading: true,
+    sunWarmth: 92, moonGlow: 90, nightDarkness: 85, airHaze: 50, acesGrading: true,
     waterCaustics: true, waterRefl: 85, leafSss: true,
     fireGi: 150, fireShadows: false, embers: true, webglPbr: false, resScale: 75
   },
   ultra: {
     shadows: true, shadowDarkness: 78, shadowLength: 122, contactAo: true, cloudShadows: true,
-    sunWarmth: 112, moonGlow: 108, airHaze: 62, acesGrading: true,
+    sunWarmth: 112, moonGlow: 108, nightDarkness: 85, airHaze: 62, acesGrading: true,
     waterCaustics: true, waterRefl: 120, leafSss: true,
     fireGi: 150, fireShadows: true, embers: true, webglPbr: true, resScale: 100
   }
@@ -236,6 +237,7 @@ function sanitizeGraphicsConfig(
     contactAo: typeof o.contactAo === 'boolean' ? o.contactAo : base.contactAo,
     cloudShadows: typeof o.cloudShadows === 'boolean' ? o.cloudShadows : base.cloudShadows,
     sunWarmth: clampInt(o.sunWarmth, base.sunWarmth, 0, 150),
+    nightDarkness: clampInt(o.nightDarkness, base.nightDarkness, 0, 100),
     moonGlow: clampInt(o.moonGlow, base.moonGlow, 0, 150),
     airHaze: clampInt(o.airHaze, base.airHaze, 0, 100),
     acesGrading: typeof o.acesGrading === 'boolean' ? o.acesGrading : base.acesGrading,
