@@ -320,15 +320,17 @@ export function deployFloorTilesFromBlueprintCore(
   cx: number,
   cy: number,
   savedFloorTiles: SavedBlueprintFloorTileItem[] | undefined,
-  now: number
-): void {
-  if (!Array.isArray(savedFloorTiles) || savedFloorTiles.length === 0) return;
+  now: number,
+  opts?: { skipSync?: boolean }
+): WorldFloorTile[] {
+  const deployed: WorldFloorTile[] = [];
+  if (!Array.isArray(savedFloorTiles) || savedFloorTiles.length === 0) return deployed;
   for (const ft of savedFloorTiles) {
     const gx = snapTileCenter(cx + ft.dx);
     const gy = snapTileCenter(cy + ft.dy);
     const key = floorTileKey(gx, gy);
     const kind: FloorTileKind = ft.kind === 'stone_tile' ? 'stone_tile' : 'wooden_tile';
-    ctx.placedFloorTiles.set(key, {
+    const tile: WorldFloorTile = {
       id: ctx.nextFloorTileId(),
       key,
       gx,
@@ -337,9 +339,14 @@ export function deployFloorTilesFromBlueprintCore(
       ownerId: tribe.leaderId,
       tribeId: tribe.id,
       createdAt: now
-    });
+    };
+    ctx.placedFloorTiles.set(key, tile);
+    deployed.push(tile);
   }
-  ctx.emitRosterEvent({ type: 'FLOOR_TILES_SYNC', floorTiles: Array.from(ctx.placedFloorTiles.values()) });
+  if (!opts?.skipSync) {
+    ctx.emitRosterEvent({ type: 'FLOOR_TILES_SYNC', floorTiles: Array.from(ctx.placedFloorTiles.values()) });
+  }
+  return deployed;
 }
 
 export function hydrateFloorTilesCore(

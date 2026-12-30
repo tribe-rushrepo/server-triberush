@@ -11,6 +11,7 @@ export class CompactWildGrassStore {
   private readonly gridCols: number;
   private readonly cellHead: Map<number, number> = new Map();
   private readonly materializedById: Map<number, WorldBushNode> = new Map();
+  private materializedSincePrune = 0;
   private readonly idFallbackIndex: Map<number, number> = new Map();
 
   private capacity: number;
@@ -94,6 +95,7 @@ export class CompactWildGrassStore {
   public clear(): void {
     this.cellHead.clear();
     this.materializedById.clear();
+    this.materializedSincePrune = 0;
     this.idFallbackIndex.clear();
     this._count = 0;
     this.firstId = -1;
@@ -102,6 +104,7 @@ export class CompactWildGrassStore {
 
   public resetAll(): void {
     this.materializedById.clear();
+    this.materializedSincePrune = 0;
   }
 
   public add(
@@ -167,6 +170,7 @@ export class CompactWildGrassStore {
       ...(this.snowFlags[idx] === 1 ? { isSnow: true } : {})
     };
     this.materializedById.set(id, node);
+    this.materializedSincePrune += 1;
     return node;
   }
 
@@ -174,7 +178,8 @@ export class CompactWildGrassStore {
     alteredIds: ReadonlySet<number>,
     relocatedIds: ReadonlySet<number>
   ): void {
-    if (this.materializedById.size <= 384) return;
+    if (this.materializedById.size <= 384 || this.materializedSincePrune < 192) return;
+    this.materializedSincePrune = 0;
     for (const [id, node] of this.materializedById) {
       if (
         node.destroyedAt === null &&

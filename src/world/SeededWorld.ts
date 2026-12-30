@@ -299,6 +299,9 @@ export class SeededWorld {
   }
   public queryNearbyTrees(x: number, y: number): ReadonlyArray<WorldTreeNode> { return this.treeIndex.query3x3(x, y); }
   public queryNearbyRocks(x: number, y: number): ReadonlyArray<WorldRockNode> { return this.rockIndex.query3x3(x, y); }
+  public collectTreesInRect(cx: number, cy: number, halfPx: number): WorldTreeNode[] { return this.treeIndex.collectInRect(cx, cy, halfPx, 96); }
+  public collectRocksInRect(cx: number, cy: number, halfPx: number): WorldRockNode[] { return this.rockIndex.collectInRect(cx, cy, halfPx, 96); }
+  public collectRegularBushesInRect(cx: number, cy: number, halfPx: number): WorldBushNode[] { return this.bushIndex.collectInRect(cx, cy, halfPx, 72); }
 
   public queryNearbyBushes(x: number, y: number): ReadonlyArray<WorldBushNode> {
     const regular = this.bushIndex.query3x3(x, y);

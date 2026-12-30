@@ -15,7 +15,8 @@ import { isPlayerOnSurfaceLayer } from '../player/playerStateGuards.js';
 import { snapGridLine, type WorldRoomContext } from '../roomContext.js';
 import { getStructureFootprintHalfExtents } from './BoxHutInteriorHelper.js';
 import { unregisterStructureCollidersCore } from './buildingLimitHelper.js';
-import { clearWallColliderCore, registerWallColliderCore } from './StructuralWallHelper.js';
+import { clearWallColliderCore, registerWallCollidersBatchCore } from './StructuralWallHelper.js';
+import { clearTerritoryResourcesBatchCore } from './TerritoryResourceBatchHelper.js';
 import { recomputeAndSyncStructuralBuildingsCore } from './StructuralBuildingDamageHandler.js';
 
 export interface PoleBannerActionResult {
@@ -79,30 +80,14 @@ function clearRainforestBushesInPlot(
   sizeTiles: number,
   now: number
 ): void {
-  const halfPx = (sizeTiles * CONFIG.BUILD_GRID_SIZE) / 2 + 16;
-  const clearBushes = ctx.world.rainforestBushes.collectInRect(
-    centerX,
-    centerY,
-    halfPx,
-    ctx.world.alteredBushIds,
-    ctx.world.relocatedBushIds
-  );
-  for (let i = 0; i < clearBushes.length; i++) {
-    const b = clearBushes[i];
-    if (b.destroyedAt !== null) continue;
-    b.hp = 0;
-    b.destroyedAt = now;
-    ctx.world.alteredBushIds.add(b.id);
-    ctx.pendingBushRespawns.add(b);
-    ctx.emitRosterEvent({
-      type: 'BUSH_HIT',
-      id: b.id,
-      hp: 0,
-      maxHp: b.maxHp,
-      hasFruit: false,
-      destroyed: true
-    });
-  }
+  const halfPx = (sizeTiles * CONFIG.BUILD_GRID_SIZE) / 2;
+  clearTerritoryResourcesBatchCore(ctx, {
+    claimCx: centerX,
+    claimCy: centerY,
+    claimHalfPx: halfPx,
+    clearRainforestBushes: true,
+    now
+  });
 }
 
 /**
@@ -396,9 +381,7 @@ export function movePoleBannerBuildingCore(
         radius: banner.radius
       });
     }
-    for (const w of movingWalls) {
-      registerWallColliderCore(ctx, w);
-    }
+    registerWallCollidersBatchCore(ctx, movingWalls);
     for (const s of movingStructures) {
       ctx.registerStructureColliders(s);
     }
@@ -546,56 +529,32 @@ export function movePoleBannerBuildingCore(
 
   registerAllMoving();
   clearRainforestBushesInPlot(ctx, newClaimX, newClaimY, sizeTiles, now);
-  ctx.animalService.expelFromPlayerBases(ctx.placedTotems, ctx.placedStructures);
+  ctx.animalService.expelFromPlayerBaseRect(newClaimX, newClaimY, halfPx, ctx.placedTotems, ctx.placedStructures);
   ctx.markWorldStateDirty();
 
-  // Emit authoritative roster updates for all shifted entities
+  // Emit ONE atomic batched outpost relocation packet instead of 50-200 per-entity frames
   ctx.emitRosterEvent({
-    type: 'TOTEM_PLACED',
-    totem: ctx.totemService.serializeTotem(banner)
+    type: 'POLE_BANNER_BUILDING_MOVED',
+    totem: ctx.totemService.serializeTotem(banner),
+    walls: movingWalls,
+    structures: movingStructures,
+    chests: movingChests.map((c) => ({
+      id: c.id,
+      x: c.x,
+      y: c.y,
+      radius: c.radius,
+      ...(c.variant ? { variant: c.variant } : {}),
+      ...(typeof c.rotationQuarter === 'number' ? { rotationQuarter: c.rotationQuarter } : {}),
+      ownerId: c.ownerId,
+      ownerTribeId: c.ownerTribeId,
+      signItemId: c.signItemId ?? null
+    })),
+    torches: movingTorches,
+    removedFloorKeys: oldFloorKeys.map((o) => o.key),
+    floorTiles: movingFloors,
+    removedFarmlandKeys: oldFarmMeta.map((o) => o.key),
+    farmland: movingFarmland
   });
-  for (const w of movingWalls) {
-    ctx.emitRosterEvent({ type: 'WALL_PLACED', wall: w });
-  }
-  for (const s of movingStructures) {
-    ctx.emitRosterEvent({ type: 'STRUCTURE_PLACED', structure: s });
-  }
-  for (const c of movingChests) {
-    ctx.emitRosterEvent({
-      type: 'CHEST_PLACED',
-      chest: {
-        id: c.id,
-        x: c.x,
-        y: c.y,
-        radius: c.radius,
-        ...(c.variant ? { variant: c.variant } : {}),
-        ...(typeof c.rotationQuarter === 'number' ? { rotationQuarter: c.rotationQuarter } : {}),
-        ownerId: c.ownerId,
-        ownerTribeId: c.ownerTribeId,
-        signItemId: c.signItemId ?? null
-      }
-    });
-  }
-  for (const t of movingTorches) {
-    ctx.emitRosterEvent({ type: 'TORCH_PLACED', torch: t });
-  }
-  for (const oldF of oldFloorKeys) {
-    ctx.emitRosterEvent({ type: 'FLOOR_TILE_REMOVED', key: oldF.key, id: oldF.id });
-  }
-  for (const ft of movingFloors) {
-    ctx.emitRosterEvent({ type: 'FLOOR_TILE_PLACED', tile: ft });
-  }
-  for (const oldFm of oldFarmMeta) {
-    ctx.emitRosterEvent({
-      type: 'FARMLAND_REMOVED',
-      key: oldFm.key,
-      gx: oldFm.gx,
-      gy: oldFm.gy
-    });
-  }
-  for (const f of movingFarmland) {
-    ctx.emitRosterEvent({ type: 'FARMLAND_UPDATED', tile: f });
-  }
   recomputeAndSyncStructuralBuildingsCore(ctx, { suppressCollapseVfx: true });
 
   const movedCount =

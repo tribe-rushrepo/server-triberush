@@ -1,17 +1,21 @@
 import { CONFIG } from '../../../config/index.js';
 import { getItemDef } from '../../../data/items/index.js';
 import {
-  clearCollidingResourcesAtCircle,
-  clearCollidingResourcesInBox,
   getStructurePlacementSpec,
   isMultiTileStructureKind
 } from './StructurePlacementMeta.js';
+import {
+  clearTerritoryResourcesBatchCore,
+  type ClearFootprintBox,
+  type ClearFootprintCircle
+} from './TerritoryResourceBatchHelper.js';
 import { deployFloorTilesFromBlueprintCore, getEffectiveStructureTiles } from './BenchAndFloorHandler.js';
-import { getWallDefaultMaxHp, getWallDefaultThickness, registerWallColliderCore } from './StructuralWallHelper.js';
+import { getWallDefaultMaxHp, getWallDefaultThickness, registerWallCollidersBatchCore } from './StructuralWallHelper.js';
 import { recomputeAndSyncStructuralBuildingsCore } from './StructuralBuildingDamageHandler.js';
 import type {
   InventorySlotItem,
   RotationQuarter,
+  WorldFarmlandTile,
   WorldPlacedChest,
   WorldPlacedObsidianSpire,
   WorldPlacedStructure,
@@ -26,7 +30,8 @@ import {
 } from '../../../models/obsidianSpireTypes.js';
 import {
   findActiveCollapseZoneForPlayer,
-  findTerritoryObstructionCore
+  findTerritoryObstructionCore,
+  syncTribeBlueprintToOnlineMembers
 } from './TotemLifecycleHandler.js';
 import { farmlandKey } from '../../FarmingService.js';
 import { clampSlotDurability } from '../player/ToolDurabilityHelper.js';
@@ -159,36 +164,19 @@ export function handleLoadBlueprintBuildCore(
     return { ok: false, error: 'Walk closer to the target area to deploy your Tribe Base.' };
   }
 
-  const consumed = ctx.blueprintService.consumeSlot(player.tribeId);
+  const consumed = ctx.blueprintService.consumeSlot(player.tribeId, true);
   if (!consumed) return { ok: false, error: 'Blueprint slot unavailable.' };
-
-  // Auto-trim passable wild/long grass (kind === 12) & rainforest undergrowth (kind === 13) inside deployed territory
-  const grassInRect = ctx.world.collectWildGrassInRect(cx, cy, halfPx + 16);
-  for (let i = 0; i < grassInRect.length; i++) {
-    const b = grassInRect[i];
-    if (b.destroyedAt !== null) continue;
-    b.hp = 0;
-    b.destroyedAt = now;
-    b.hasFruit = false;
-    ctx.world.alteredBushIds.add(b.id);
-    ctx.pendingBushRespawns.add(b);
-    ctx.emitRosterEvent({
-      type: 'BUSH_HIT',
-      id: b.id,
-      hp: 0,
-      maxHp: b.maxHp,
-      hasFruit: false,
-      destroyed: true
-    });
-  }
 
   player.lastBlueprintDeployAt = now;
   player.hasLoadedBaseThisSession = true;
-  ctx.blueprintService.recordDeployTimestamp(player.tribeId, now);
+  ctx.blueprintService.recordDeployTimestamp(player.tribeId, now, true);
+
+  const clearBoxes: ClearFootprintBox[] = [];
+  const clearCircles: ClearFootprintCircle[] = [];
 
   const totemX = cx + (typeof consumed.totemDx === 'number' ? consumed.totemDx : 0);
   const totemY = cy + (typeof consumed.totemDy === 'number' ? consumed.totemDy : 0);
-  clearCollidingResourcesAtCircle(ctx, totemX, totemY, CONFIG.TOTEM_RADIUS + 8, now);
+  clearCircles.push({ cx: totemX, cy: totemY, radius: CONFIG.TOTEM_RADIUS + 8 });
   const totem: WorldPlacedTotem = {
     id: ctx.nextTotemId(),
     tribeId: tribe.id,
@@ -219,6 +207,7 @@ export function handleLoadBlueprintBuildCore(
   const serializedTotem = ctx.totemService.serializeTotem(totem);
   const deployedWalls: WorldPlacedWall[] = [];
   const deployedStructures: WorldPlacedStructure[] = [];
+  const deployedChestEntities: WorldPlacedChest[] = [];
   const deployedChests: Array<{
     id: number;
     x: number;
@@ -231,6 +220,8 @@ export function handleLoadBlueprintBuildCore(
     signItemId: string | null;
   }> = [];
   const deployedTorches: WorldPlacedTorch[] = [];
+  const deployedFarmland: WorldFarmlandTile[] = [];
+  const deployedSpires: WorldPlacedObsidianSpire[] = [];
 
   for (const w of consumed.walls) {
     const wLen = typeof w.length === 'number' && w.length > 0 ? w.length : CONFIG.WALL_LENGTH;
@@ -262,13 +253,11 @@ export function handleLoadBlueprintBuildCore(
       createdAt: now,
       lastDamagedAt: 0
     };
-    clearCollidingResourcesInBox(ctx, wall.x, wall.y, halfW + 4, halfH + 4, now);
+    clearBoxes.push({ cx: wall.x, cy: wall.y, halfW: halfW + 4, halfH: halfH + 4 });
     ctx.placedWalls.set(wall.id, wall);
     deployedWalls.push(wall);
   }
-  for (let i = 0; i < deployedWalls.length; i++) {
-    registerWallColliderCore(ctx, deployedWalls[i]);
-  }
+  registerWallCollidersBatchCore(ctx, deployedWalls);
 
   for (const s of consumed.structures) {
     if (!isMultiTileStructureKind(String(s.kind))) continue;
@@ -293,14 +282,12 @@ export function handleLoadBlueprintBuildCore(
       ...(s.kind === 'furnace' ? { furnaceOreCount: 0, furnaceIngotCount: 0, furnaceNextBatchAt: 0 } : {}),
       ...(spec.isWindmill ? { millHopperWheat: 0, millOutputRice: 0, millOutputFlour: 0, millMode: 'rice', millNextBatchAt: 0 } : {})
     };
-    clearCollidingResourcesInBox(
-      ctx,
-      structure.x,
-      structure.y,
-      (eff.tilesW * CONFIG.BUILD_GRID_SIZE) / 2,
-      (eff.tilesH * CONFIG.BUILD_GRID_SIZE) / 2,
-      now
-    );
+    clearBoxes.push({
+      cx: structure.x,
+      cy: structure.y,
+      halfW: (eff.tilesW * CONFIG.BUILD_GRID_SIZE) / 2,
+      halfH: (eff.tilesH * CONFIG.BUILD_GRID_SIZE) / 2
+    });
     ctx.placedStructures.set(structure.id, structure);
     ctx.registerStructureColliders(structure);
     deployedStructures.push(structure);
@@ -352,7 +339,7 @@ export function handleLoadBlueprintBuildCore(
       slots: restoredSlots,
       createdAt: now
     };
-    clearCollidingResourcesAtCircle(ctx, chest.x, chest.y, chest.radius + 6, now);
+    clearCircles.push({ cx: chest.x, cy: chest.y, radius: chest.radius + 6 });
     ctx.placedChests.set(chest.id, chest);
     ctx.world.addSolidCollider({
       kind: 'chest',
@@ -361,6 +348,7 @@ export function handleLoadBlueprintBuildCore(
       y: chest.y,
       radius: chest.radius
     });
+    deployedChestEntities.push(chest);
     deployedChests.push({
       id: chest.id,
       x: chest.x,
@@ -384,7 +372,7 @@ export function handleLoadBlueprintBuildCore(
       ownerTribeId: tribe.id,
       createdAt: now
     };
-    clearCollidingResourcesAtCircle(ctx, torch.x, torch.y, 18, now);
+    clearCircles.push({ cx: torch.x, cy: torch.y, radius: 18 });
     ctx.placedTorches.set(torch.id, torch);
     deployedTorches.push(torch);
   }
@@ -392,20 +380,22 @@ export function handleLoadBlueprintBuildCore(
   const activeBanners = Array.from(ctx.placedTotems.values()).filter(
     (tm) => tm.kind === 'banner' && tm.tribeId === tribe.id
   );
-  const purgedOrphanedFarm = ctx.farmingService.purgeOrphanedByTribe(tribe.id, (gx, gy) =>
+  const removedFarmlandKeys = ctx.farmingService.purgeOrphanedKeysByTribe(tribe.id, (gx, gy) =>
     activeBanners.some((b) => ctx.totemService.isPointInsideTotem(b, gx, gy, -4))
   );
   const hasSavedFarmland = Array.isArray(consumed.farmland) && consumed.farmland.length > 0;
   if (hasSavedFarmland) {
+    const dayNum = ctx.getDayCycleSnapshot().dayNumber;
+    const tileHalf = CONFIG.BUILD_GRID_SIZE / 2;
     for (const f of consumed.farmland!) {
       const gx = snapTileCenter(cx + f.dx);
       const gy = snapTileCenter(cy + f.dy);
-      clearCollidingResourcesInBox(ctx, gx, gy, CONFIG.BUILD_GRID_SIZE / 2, CONFIG.BUILD_GRID_SIZE / 2, now);
+      clearBoxes.push({ cx: gx, cy: gy, halfW: tileHalf, halfH: tileHalf });
       const key = farmlandKey(gx, gy);
       const cropType = f.cropType === 'wheat' || f.cropType === 'corn' || f.cropType === 'potato' ? f.cropType : null;
       const stage = cropType && typeof f.stage === 'number' && f.stage >= 0 && f.stage <= 3 ? (Math.floor(f.stage) as 0 | 1 | 2 | 3) : null;
       const wateredRem = typeof f.wateredRemainingMs === 'number' && f.wateredRemainingMs > 0 ? f.wateredRemainingMs : 0;
-      ctx.farmingService.tiles.set(key, {
+      const farmTile: WorldFarmlandTile = {
         key,
         gx,
         gy,
@@ -415,23 +405,23 @@ export function handleLoadBlueprintBuildCore(
         stage,
         stageProgressMs: typeof f.stageProgressMs === 'number' && f.stageProgressMs > 0 ? f.stageProgressMs : 0,
         daysGrown: typeof f.daysGrown === 'number' && f.daysGrown > 0 ? Math.floor(f.daysGrown) : 0,
-        wateredDay: wateredRem > 0 ? ctx.getDayCycleSnapshot().dayNumber : 0,
+        wateredDay: wateredRem > 0 ? dayNum : 0,
         wateredUntil: wateredRem > 0 ? now + wateredRem : 0,
         createdAt: now
-      });
+      };
+      ctx.farmingService.tiles.set(key, farmTile);
+      deployedFarmland.push(farmTile);
     }
   }
-  if (purgedOrphanedFarm || hasSavedFarmland) {
-    ctx.emitRosterEvent({ type: 'FARMLAND_SYNC', farmland: ctx.farmingService.serializeAll() });
-  }
-  if (Array.isArray(consumed.floorTiles) && consumed.floorTiles.length > 0) {
-    for (const ft of consumed.floorTiles) {
-      const gx = snapTileCenter(cx + ft.dx);
-      const gy = snapTileCenter(cy + ft.dy);
-      clearCollidingResourcesInBox(ctx, gx, gy, CONFIG.BUILD_GRID_SIZE / 2, CONFIG.BUILD_GRID_SIZE / 2, now);
+  const deployedFloorTiles = deployFloorTilesFromBlueprintCore(ctx, tribe, cx, cy, consumed.floorTiles, now, {
+    skipSync: true
+  });
+  if (deployedFloorTiles.length > 0) {
+    const tileHalf = CONFIG.BUILD_GRID_SIZE / 2;
+    for (let i = 0; i < deployedFloorTiles.length; i++) {
+      clearBoxes.push({ cx: deployedFloorTiles[i].gx, cy: deployedFloorTiles[i].gy, halfW: tileHalf, halfH: tileHalf });
     }
   }
-  deployFloorTilesFromBlueprintCore(ctx, tribe, cx, cy, consumed.floorTiles, now);
 
   if (Array.isArray(consumed.obsidianSpires) && consumed.obsidianSpires.length > 0) {
     for (const sp of consumed.obsidianSpires) {
@@ -448,7 +438,7 @@ export function handleLoadBlueprintBuildCore(
       if (!ctx.adminObsidianSpireService.canPlaceSpireAt(ctx, sx, sy, { ignoreObstacles: true }).ok) {
         continue;
       }
-      clearCollidingResourcesInBox(ctx, sx, sy, OBSIDIAN_SPIRE_HALF_EXTENT, OBSIDIAN_SPIRE_HALF_EXTENT, now);
+      clearBoxes.push({ cx: sx, cy: sy, halfW: OBSIDIAN_SPIRE_HALF_EXTENT, halfH: OBSIDIAN_SPIRE_HALF_EXTENT });
       const spire: WorldPlacedObsidianSpire = {
         id: ctx.adminObsidianSpireService.nextSpireId(),
         variant,
@@ -476,6 +466,7 @@ export function handleLoadBlueprintBuildCore(
       };
       ctx.placedObsidianSpires.set(spire.id, spire);
       ctx.adminObsidianSpireService.registerSpireCollider(ctx, spire);
+      deployedSpires.push(spire);
       if (ctx.adminObsidianSpireService.getAdminBlueprintCount(ownerId, variant) > 0) {
         ctx.adminObsidianSpireService.grantAdminBlueprint(ctx, ownerId, variant);
       }
@@ -486,7 +477,19 @@ export function handleLoadBlueprintBuildCore(
     }
   }
 
-  ctx.animalService.expelFromPlayerBases(ctx.placedTotems, ctx.placedStructures);
+  // Single-pass natural resource clear + ONE batched WORLD_RESOURCES_CLEARED broadcast
+  clearTerritoryResourcesBatchCore(ctx, {
+    claimCx: cx,
+    claimCy: cy,
+    claimHalfPx: halfPx,
+    clearWildGrass: true,
+    clearRainforestBushes: true,
+    boxes: clearBoxes,
+    circles: clearCircles,
+    now
+  });
+
+  ctx.animalService.expelFromPlayerBaseRect(cx, cy, halfPx, ctx.placedTotems, ctx.placedStructures);
   ctx.markWorldStateDirty();
 
   ctx.emitRosterEvent({
@@ -495,12 +498,27 @@ export function handleLoadBlueprintBuildCore(
     walls: deployedWalls,
     structures: deployedStructures,
     chests: deployedChests,
-    torches: deployedTorches
+    torches: deployedTorches,
+    ...(deployedFloorTiles.length > 0 ? { floorTiles: deployedFloorTiles } : {}),
+    ...(deployedFarmland.length > 0 ? { farmland: deployedFarmland } : {}),
+    ...(removedFarmlandKeys.length > 0 ? { removedFarmlandKeys } : {})
   });
   recomputeAndSyncStructuralBuildingsCore(ctx, { suppressCollapseVfx: true });
 
-  // Autosave standing Tribe Base & lock `canLoadBaseNow = false` across ALL online Tribe members!
-  ctx.syncStandingBaseAutosave(tribe.id, now);
+  // Directly save standing base from already-constructed arrays (zero full-world rescan, 1 vault flush!)
+  ctx.blueprintService.saveSlot({
+    ownerId: tribe.id,
+    totem,
+    walls: deployedWalls,
+    structures: deployedStructures,
+    chests: deployedChestEntities,
+    torches: deployedTorches,
+    farmland: deployedFarmland,
+    floorTiles: deployedFloorTiles,
+    obsidianSpires: deployedSpires,
+    now
+  });
+  syncTribeBlueprintToOnlineMembers(ctx, tribe.id);
   ctx.emitPlayerEvent(player.id, {
     type: 'ACTION_NOTICE',
     message: `Deployed Tribe Base (${CONFIG.TOTEM_SIZE_TILES}x${CONFIG.TOTEM_SIZE_TILES}) with Chest loot restored!`,

@@ -2,6 +2,7 @@ import { CONFIG } from '../../../config/index.js';
 import type { ActiveWorldPlayer, WorldPlacedTotem } from '../../../models/types.js';
 import { classifyArchipelagoPoint } from '../../terrain/islandArchipelago.js';
 import { snapGridLine, type WorldRoomContext } from '../roomContext.js';
+import { clearTerritoryResourcesBatchCore } from './TerritoryResourceBatchHelper.js';
 import type { PlaceBuildableResult } from './BuildingHandler.js';
 
 export function placePoleBannerCore(
@@ -115,18 +116,18 @@ export function placePoleBannerCore(
     y: banner.y,
     radius: banner.radius
   });
-  const bannerHalfPx = (sizeTiles * CONFIG.BUILD_GRID_SIZE) / 2 + 16;
-  const clearBushes = ctx.world.rainforestBushes.collectInRect(placeX, placeY, bannerHalfPx, ctx.world.alteredBushIds, ctx.world.relocatedBushIds);
-  for (let i = 0; i < clearBushes.length; i++) {
-    const b = clearBushes[i];
-    if (b.destroyedAt !== null) continue;
-    b.hp = 0; b.destroyedAt = now; ctx.world.alteredBushIds.add(b.id); ctx.pendingBushRespawns.add(b);
-    ctx.emitRosterEvent({ type: 'BUSH_HIT', id: b.id, hp: 0, maxHp: b.maxHp, hasFruit: false, destroyed: true });
-  }
+  const bannerHalfPx = (sizeTiles * CONFIG.BUILD_GRID_SIZE) / 2;
+  clearTerritoryResourcesBatchCore(ctx, {
+    claimCx: placeX,
+    claimCy: placeY,
+    claimHalfPx: bannerHalfPx,
+    clearRainforestBushes: true,
+    now
+  });
   player.structuresBuilt += 1;
   player.score += 35;
 
-  ctx.animalService.expelFromPlayerBases(ctx.placedTotems, ctx.placedStructures);
+  ctx.animalService.expelFromPlayerBaseRect(placeX, placeY, bannerHalfPx, ctx.placedTotems, ctx.placedStructures);
   ctx.markWorldStateDirty();
   ctx.emitRosterEvent({
     type: 'TOTEM_PLACED',

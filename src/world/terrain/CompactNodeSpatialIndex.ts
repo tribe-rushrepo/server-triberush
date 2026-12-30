@@ -121,4 +121,28 @@ export class CompactNodeSpatialIndex<T extends { id: number; x: number; y: numbe
     }
     return out;
   }
+
+  public collectInRect(cx: number, cy: number, halfPx: number, pad = 96): T[] {
+    const out: T[] = [];
+    const reach = halfPx + pad;
+    const minCx = Math.max(0, Math.floor((cx - reach) / this.cellSize));
+    const maxCx = Math.min(this.gridCols - 1, Math.floor((cx + reach) / this.cellSize));
+    const minCy = Math.max(0, Math.floor((cy - reach) / this.cellSize));
+    const maxCy = Math.min(this.gridCols - 1, Math.floor((cy + reach) / this.cellSize));
+
+    for (let cyCell = minCy; cyCell <= maxCy; cyCell++) {
+      const rowBase = cyCell * this.gridCols;
+      for (let cxCell = minCx; cxCell <= maxCx; cxCell++) {
+        let idx = this.cellHead.get(rowBase + cxCell);
+        while (idx !== undefined && idx >= 0) {
+          const node = this.nodes[idx];
+          if (Math.abs(node.x - cx) <= reach && Math.abs(node.y - cy) <= reach) {
+            out.push(node);
+          }
+          idx = this.nextIdx[idx];
+        }
+      }
+    }
+    return out;
+  }
 }

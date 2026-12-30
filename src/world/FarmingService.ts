@@ -166,18 +166,25 @@ export class FarmingService {
     return changed;
   }
 
+  public purgeOrphanedKeysByTribe(
+    tribeId: string,
+    isCoveredByActiveBanner: (gx: number, gy: number) => boolean
+  ): string[] {
+    const removed: string[] = [];
+    for (const [k, t] of Array.from(this.tiles.entries())) {
+      if (t.tribeId === tribeId && !isCoveredByActiveBanner(t.gx, t.gy)) {
+        this.tiles.delete(k);
+        removed.push(k);
+      }
+    }
+    return removed;
+  }
+
   public purgeOrphanedByTribe(
     tribeId: string,
     isCoveredByActiveBanner: (gx: number, gy: number) => boolean
   ): boolean {
-    let changed = false;
-    for (const [k, t] of Array.from(this.tiles.entries())) {
-      if (t.tribeId === tribeId && !isCoveredByActiveBanner(t.gx, t.gy)) {
-        this.tiles.delete(k);
-        changed = true;
-      }
-    }
-    return changed;
+    return this.purgeOrphanedKeysByTribe(tribeId, isCoveredByActiveBanner).length > 0;
   }
 
   /**

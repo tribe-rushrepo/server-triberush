@@ -347,9 +347,9 @@ export class BlueprintService {
     return Math.max(0, last + CONFIG.BLUEPRINT_DEPLOY_COOLDOWN_MS - now);
   }
 
-  public recordDeployTimestamp(ownerId: string, now = Date.now()): void {
+  public recordDeployTimestamp(ownerId: string, now = Date.now(), silent = false): void {
     this.lastDeployAtByOwnerId.set(ownerId, now);
-    this.notifyVaultChanged(ownerId);
+    if (!silent) this.notifyVaultChanged(ownerId);
   }
 
   public getBoatRetrieveCooldownRemainingMs(ownerId: string, now = Date.now()): number {
@@ -683,11 +683,11 @@ export class BlueprintService {
   }
 
   /** Consumes the 1 saved slot on successful deployment so a base can never be cloned twice. */
-  public consumeSlot(ownerId: string): SavedBaseBlueprintSlot | null {
+  public consumeSlot(ownerId: string, silent = false): SavedBaseBlueprintSlot | null {
     const slot = this.slotsByOwnerId.get(ownerId) || null;
     if (slot) {
       this.slotsByOwnerId.delete(ownerId);
-      this.notifyVaultChanged(ownerId);
+      if (!silent) this.notifyVaultChanged(ownerId);
     }
     return slot;
   }

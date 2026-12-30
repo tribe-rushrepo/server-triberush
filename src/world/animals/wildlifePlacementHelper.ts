@@ -285,3 +285,33 @@ export function expelAnimalsFromPlayerBases(
   }
   return moved;
 }
+
+/**
+ * Fast scoped wildlife expulsion for a newly placed/loaded/moved base rectangle:
+ * only checks animals already queried inside the target territory instead of
+ * scanning every live animal across the archipelago against every world structure.
+ */
+export function expelAnimalsFromBaseRect(
+  world: SeededWorld,
+  candidates: ReadonlyArray<WorldAnimalEntity>,
+  cx: number,
+  cy: number,
+  halfPx: number,
+  zones: WildlifeExclusionZones,
+  syncCell: (a: WorldAnimalEntity) => void
+): number {
+  let moved = 0;
+  const reach = halfPx + 24;
+  for (let i = 0; i < candidates.length; i++) {
+    const a = candidates[i];
+    if (a.isDead) continue;
+    if (Math.abs(a.x - cx) > reach || Math.abs(a.y - cy) > reach) continue;
+    relocateAnimalForRespawn(world, a, zones);
+    a.fleeUntil = 0;
+    a.aggroTargetId = null;
+    a.isMoving = false;
+    syncCell(a);
+    moved += 1;
+  }
+  return moved;
+}

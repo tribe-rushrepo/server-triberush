@@ -29,9 +29,7 @@ import { spawnInitialWildlifeEntities } from './animals/animalSpawner.js';
 import { resetWildlifeEntitiesInPlace } from './animals/animalResetHelper.js';
 import { AnimalSpatialGrid } from './animals/AnimalSpatialGrid.js';
 import {
-  expelAnimalsFromPlayerBases,
-  relocateAnimalForRespawn,
-  type WildlifeExclusionZones
+  expelAnimalsFromBaseRect, expelAnimalsFromPlayerBases, relocateAnimalForRespawn, type WildlifeExclusionZones
 } from './animals/wildlifePlacementHelper.js';
 import { isStrictLandGrassPoint } from './terrain/islandArchipelago.js';
 import { findOccludingWallOrClosedGate } from './handlers/building/StructureWallOcclusionHelper.js';
@@ -147,6 +145,13 @@ export class AnimalService {
     this.exclusionZones = { totems, structures };
     if (!this.isSpawned) return 0;
     return expelAnimalsFromPlayerBases(this.world, this.animals, this.exclusionZones, (a) => this.syncAnimalCell(a));
+  }
+
+  public expelFromPlayerBaseRect(cx: number, cy: number, halfPx: number, totems?: ReadonlyMap<number, WorldPlacedTotem>, structures?: ReadonlyMap<number, WorldPlacedStructure>): number {
+    this.exclusionZones = { totems, structures };
+    if (!this.isSpawned) return 0;
+    const nearby = this.spatialGrid.queryNearbyInto(cx, cy, Math.ceil(halfPx * 1.45) + 64, []);
+    return expelAnimalsFromBaseRect(this.world, nearby, cx, cy, halfPx, this.exclusionZones, (a) => this.syncAnimalCell(a));
   }
 
   private spawnInitialWildlife(): void {

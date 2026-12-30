@@ -38,6 +38,29 @@ function pointNear(ax: number, ay: number, bx: number, by: number): boolean {
   return Math.abs(ax - bx) <= 4 && Math.abs(ay - by) <= 4;
 }
 
+function snapEndpointKey(x: number, y: number): string {
+  return `${Math.round(x / 8)},${Math.round(y / 8)}`;
+}
+
+/**
+ * Indexes outer endpoints of all currently OPEN 1x1 Wall Doors once in O(W) so
+ * batch wall collider registration runs in O(N) instead of O(W * N).
+ */
+export function buildOpen1x1DoorEndpointSet(
+  placedWalls: ReadonlyMap<number, WorldPlacedWall>
+): Set<string> | null {
+  let set: Set<string> | null = null;
+  for (const other of placedWalls.values()) {
+    if (other.wallTier !== 'build_door' || !other.doorOpen) continue;
+    if (other.length > CONFIG.WALL_1X1_LENGTH + 4) continue;
+    if (!set) set = new Set<string>();
+    const [[dx1, dy1], [dx2, dy2]] = getWallOuterEndpoints(other);
+    set.add(snapEndpointKey(dx1, dy1));
+    set.add(snapEndpointKey(dx2, dy2));
+  }
+  return set;
+}
+
 /**
  * Computes the effective solid BoxCollider for any wall or Wall Door.
  * - Open Wall Doors (1x1 & 2x2) return null (0 colliders inside the opening).
@@ -47,7 +70,8 @@ function pointNear(ax: number, ay: number, bx: number, by: number): boolean {
  */
 export function computeEffectiveWallColliderBox(
   wall: WorldPlacedWall,
-  placedWalls: ReadonlyMap<number, WorldPlacedWall>
+  placedWalls: ReadonlyMap<number, WorldPlacedWall>,
+  open1x1DoorEndpoints?: ReadonlySet<string> | null
 ): BoxCollider | null {
   if (wall.wallTier === 'build_door' && wall.doorOpen) {
     return null;
@@ -59,16 +83,23 @@ export function computeEffectiveWallColliderBox(
     let trimEnd = 0;
     const trimPx = CONFIG.WALL_DOOR_1X1_JAMB_TRIM_PX;
 
-    for (const other of placedWalls.values()) {
-      if (other.id === wall.id) continue;
-      if (other.wallTier !== 'build_door' || !other.doorOpen) continue;
-      if (other.length > CONFIG.WALL_1X1_LENGTH + 4) continue;
-      const [[dx1, dy1], [dx2, dy2]] = getWallOuterEndpoints(other);
-      if (pointNear(x1, y1, dx1, dy1) || pointNear(x1, y1, dx2, dy2)) {
-        trimStart = trimPx;
+    if (open1x1DoorEndpoints !== undefined) {
+      if (open1x1DoorEndpoints && open1x1DoorEndpoints.size > 0) {
+        if (open1x1DoorEndpoints.has(snapEndpointKey(x1, y1))) trimStart = trimPx;
+        if (open1x1DoorEndpoints.has(snapEndpointKey(x2, y2))) trimEnd = trimPx;
       }
-      if (pointNear(x2, y2, dx1, dy1) || pointNear(x2, y2, dx2, dy2)) {
-        trimEnd = trimPx;
+    } else {
+      for (const other of placedWalls.values()) {
+        if (other.id === wall.id) continue;
+        if (other.wallTier !== 'build_door' || !other.doorOpen) continue;
+        if (other.length > CONFIG.WALL_1X1_LENGTH + 4) continue;
+        const [[dx1, dy1], [dx2, dy2]] = getWallOuterEndpoints(other);
+        if (pointNear(x1, y1, dx1, dy1) || pointNear(x1, y1, dx2, dy2)) {
+          trimStart = trimPx;
+        }
+        if (pointNear(x2, y2, dx1, dy1) || pointNear(x2, y2, dx2, dy2)) {
+          trimEnd = trimPx;
+        }
       }
     }
 
@@ -136,11 +167,26 @@ export function clearWallColliderCore(
   ctx.world.removeBoxCollider('wall', wallId, x, y, clearHalf, clearHalf);
 }
 
-export function registerWallColliderCore(ctx: WorldRoomContext, wall: WorldPlacedWall): void {
+export function registerWallColliderCore(
+  ctx: WorldRoomContext,
+  wall: WorldPlacedWall,
+  open1x1DoorEndpoints?: ReadonlySet<string> | null
+): void {
   clearWallColliderCore(ctx, wall.id, wall.x, wall.y, wall.length);
-  const box = computeEffectiveWallColliderBox(wall, ctx.placedWalls);
+  const box = computeEffectiveWallColliderBox(wall, ctx.placedWalls, open1x1DoorEndpoints);
   if (box) {
     ctx.world.addBoxCollider(box);
+  }
+}
+
+export function registerWallCollidersBatchCore(
+  ctx: WorldRoomContext,
+  walls: ReadonlyArray<WorldPlacedWall>
+): void {
+  if (walls.length === 0) return;
+  const openDoorEndpoints = buildOpen1x1DoorEndpointSet(ctx.placedWalls);
+  for (let i = 0; i < walls.length; i++) {
+    registerWallColliderCore(ctx, walls[i], openDoorEndpoints);
   }
 }
 
