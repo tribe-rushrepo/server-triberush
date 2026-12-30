@@ -1,4 +1,3 @@
-import { getSurfaceWeather } from './terrain/surfaceWeather.js';
 import { CONFIG } from '../config/index.js';
 import type {
   ActiveWorldPlayer, BlueprintPlacementMode, BlueprintTargetKind, BrokenTotemCollapseZone, DayCycleSnapshot, DayPhaseName, InventorySlotItem,
@@ -366,8 +365,7 @@ export class WorldRoom {
     else if (tickInDay >= CONFIG.SUNSET_END_TICK) phase = 'NIGHTTIME';
     else if (tickInDay >= CONFIG.DAYTIME_END_TICK) phase = 'SUNSET';
     return {
-      dayNumber: this.dayNumber, tickInDay, phase, moonPhaseIndex: (this.dayNumber - 1) % 8,
-      weather: getSurfaceWeather(this.world.seed, this.dayNumber, tickInDay)
+      dayNumber: this.dayNumber, tickInDay, phase, moonPhaseIndex: (this.dayNumber - 1) % 8
     };
   }
 
