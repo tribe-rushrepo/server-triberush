@@ -150,9 +150,9 @@ export function getStructurePlacementSpec(kind: StructureKind): StructurePlaceme
       };
     case 'furnace':
       return {
-        tilesW: 1,
-        tilesH: 1,
-        rotatable: false,
+        tilesW: 2,
+        tilesH: 2,
+        rotatable: true,
         perPlayerCap: CONFIG.MAX_FURNACES_PER_PLAYER,
         worldCap: CONFIG.MAX_WORLD_FURNACES,
         maxHp: CONFIG.FURNACE_MAX_HP,

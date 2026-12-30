@@ -692,7 +692,7 @@ export function handleSetChestSignCore(
   if (chest.ownerTribeId || chest.ownerId) ctx.syncStandingBaseAutosave(chest.ownerTribeId || chest.ownerId, Date.now());
   ctx.emitRosterEvent({
     type: 'CHEST_PLACED',
-    chest: { id: chest.id, x: chest.x, y: chest.y, radius: chest.radius, ...(chest.variant ? { variant: chest.variant } : {}), ownerId: chest.ownerId, ownerTribeId: chest.ownerTribeId, signItemId: chest.signItemId ?? null }
+    chest: { id: chest.id, x: chest.x, y: chest.y, radius: chest.radius, ...(chest.variant ? { variant: chest.variant } : {}), ...(typeof chest.rotationQuarter === 'number' ? { rotationQuarter: chest.rotationQuarter } : {}), ownerId: chest.ownerId, ownerTribeId: chest.ownerTribeId, signItemId: chest.signItemId ?? null }
   });
   return { ok: true, chest };
 }

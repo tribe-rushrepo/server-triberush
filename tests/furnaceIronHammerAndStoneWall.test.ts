@@ -77,8 +77,9 @@ test('Catalog wire compatibility: barrett_m82a1 remains netId 99 and new masonry
     { itemId: 'rope', count: 2 }
   ]);
   assert.deepEqual(furnace.recipe?.costs, [{ itemId: 'stone', count: 45 }]);
-  assert.equal(furnace.placeable?.tilesW, 1);
-  assert.equal(furnace.placeable?.tilesH, 1);
+  assert.equal(furnace.placeable?.tilesW, 2);
+  assert.equal(furnace.placeable?.tilesH, 2);
+  assert.equal(furnace.placeable?.rotatable, true);
   assert.deepEqual(stoneWall.recipe?.costs, [
     { itemId: 'wood', count: 5 },
     { itemId: 'stone', count: 15 }
@@ -87,7 +88,7 @@ test('Catalog wire compatibility: barrett_m82a1 remains netId 99 and new masonry
   assert.equal(stoneWall.placeable?.wallTier, 'stone');
 });
 
-test('Stone Furnace: 1x1 placement outdoors & indoors, scaling fuel, smelting ore to Iron Ingots, and direct collect', () => {
+test('Stone Furnace: 2x2 rotatable placement outdoors & indoors, scaling fuel, smelting ore to Iron Ingots, and direct collect', () => {
   const { room, ctx, join, clearX, clearY } = createMasonryHarness();
   const smith = join({ id: 'smith-1', username: 'Smith', elo: 1200, isAdmin: false });
   smith.unlockedSlots = 24;
@@ -107,18 +108,19 @@ test('Stone Furnace: 1x1 placement outdoors & indoors, scaling fuel, smelting or
   const totemPlace = room.handleBlueprintPlaceBuild(smith.id, 'tribe_totem', clearX, clearY);
   assert.equal(totemPlace.ok, true, totemPlace.error);
 
-  // Place 1x1 Stone Furnace outdoors for 45 stone
+  // Place 2x2 rotatable Stone Furnace outdoors for 45 stone
   giveItem(room, smith.id, 'stone', 64);
-  const furnaceX = snapTileCenter(clearX + 128);
-  const furnaceY = snapTileCenter(clearY);
+  const furnaceX = snapGridLine(clearX + 128);
+  const furnaceY = snapGridLine(clearY);
   const stoneBefore = ctx.countPlayerItem(smith, 'stone');
-  const fRes = room.handleBlueprintPlaceBuild(smith.id, 'furnace', furnaceX, furnaceY);
+  const fRes = room.handleBlueprintPlaceBuild(smith.id, 'furnace', furnaceX, furnaceY, undefined, 1);
   assert.equal(fRes.ok, true, fRes.error);
   assert.equal(stoneBefore - ctx.countPlayerItem(smith, 'stone'), 45);
   const furnace = [...ctx.placedStructures.values()].find((s) => s.kind === 'furnace')!;
   assert.ok(furnace);
-  assert.equal(furnace.tilesW, 1);
-  assert.equal(furnace.tilesH, 1);
+  assert.equal(furnace.tilesW, 2);
+  assert.equal(furnace.tilesH, 2);
+  assert.equal(furnace.rotationQuarter, 1);
 
   // Load 4 Raw Iron Ore & add 2 Coal (10:00 burn time)
   giveItem(room, smith.id, 'iron_ore', 8);
@@ -153,23 +155,35 @@ test('Stone Furnace: 1x1 placement outdoors & indoors, scaling fuel, smelting or
   assert.equal(furnace.furnaceIngotCount, 0);
   assert.equal(ctx.countPlayerItem(smith, 'iron_ingot'), 2);
 
-  // Verify 1x1 Stone Furnace can also be placed INDOORS inside an enclosed custom structural building
-  giveItem(room, smith.id, 'wood', 64);
-  giveItem(room, smith.id, 'stone', 64);
+  // Verify 2x2 Stone Furnace can also be placed INDOORS inside an enclosed 4x4 custom structural building
+  giveItem(room, smith.id, 'wood', 192);
+  giveItem(room, smith.id, 'stone', 128);
   giveItem(room, smith.id, 'rope', 16);
-  const bx = snapGridLine(clearX - 256);
+  const bx = snapGridLine(clearX - 320);
   const by = snapGridLine(clearY);
   smith.x = bx;
   smith.y = by;
-  assert.equal(room.handleBlueprintPlaceBuild(smith.id, 'build_wall_2x2', bx, by - 64, 'h').ok, true);
-  assert.equal(room.handleBlueprintPlaceBuild(smith.id, 'build_wall_2x2', bx, by + 64, 'h').ok, true);
-  assert.equal(room.handleBlueprintPlaceBuild(smith.id, 'build_wall_2x2', bx - 64, by, 'v').ok, true);
-  assert.equal(room.handleBlueprintPlaceBuild(smith.id, 'build_wall_2x2', bx + 64, by, 'v').ok, true);
-  for (const [dx, dy] of [[-32, -32], [32, -32], [-32, 32], [32, 32]]) {
-    assert.equal(room.handleBlueprintPlaceBuild(smith.id, 'wooden_tile', bx + dx, by + dy).ok, true);
+  assert.equal(room.handleBlueprintPlaceBuild(smith.id, 'build_wall_2x2', bx - 64, by - 128, 'h').ok, true);
+  assert.equal(room.handleBlueprintPlaceBuild(smith.id, 'build_wall_2x2', bx + 64, by - 128, 'h').ok, true);
+  assert.equal(room.handleBlueprintPlaceBuild(smith.id, 'build_wall_2x2', bx - 64, by + 128, 'h').ok, true);
+  assert.equal(room.handleBlueprintPlaceBuild(smith.id, 'build_wall_2x2', bx + 64, by + 128, 'h').ok, true);
+  assert.equal(room.handleBlueprintPlaceBuild(smith.id, 'build_wall_2x2', bx - 128, by - 64, 'v').ok, true);
+  assert.equal(room.handleBlueprintPlaceBuild(smith.id, 'build_wall_2x2', bx - 128, by + 64, 'v').ok, true);
+  assert.equal(room.handleBlueprintPlaceBuild(smith.id, 'build_wall_2x2', bx + 128, by - 64, 'v').ok, true);
+  assert.equal(room.handleBlueprintPlaceBuild(smith.id, 'build_wall_2x2', bx + 128, by + 64, 'v').ok, true);
+  for (let row = 0; row < 4; row++) {
+    for (let col = 0; col < 4; col++) {
+      const fx = bx - 96 + col * 64;
+      const fy = by - 96 + row * 64;
+      smith.x = fx;
+      smith.y = fy;
+      assert.equal(room.handleBlueprintPlaceBuild(smith.id, 'wooden_tile', fx, fy).ok, true);
+    }
   }
+  smith.x = bx;
+  smith.y = by;
   assert.equal(room.structuralRoofEngine.isPointRoofed(bx - 32, by - 32), true);
-  const indoorFurnace = room.handleBlueprintPlaceBuild(smith.id, 'furnace', bx - 32, by - 32);
+  const indoorFurnace = room.handleBlueprintPlaceBuild(smith.id, 'furnace', bx, by);
   assert.equal(indoorFurnace.ok, true, indoorFurnace.error);
 });
 

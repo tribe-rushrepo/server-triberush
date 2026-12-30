@@ -31,6 +31,7 @@ import type { WorldRoom } from '../world/WorldRoom.js';
 
 export interface PersistedChestRecord {
   id: number; x: number; y: number; radius: number; variant?: 'chest' | 'barrel';
+  rotationQuarter?: RotationQuarter;
   ownerId: string; ownerTribeId: string | null; signItemId?: ItemId | null;
   items: EncodedSlotTuple[]; createdAt: number;
 }
@@ -85,6 +86,7 @@ export function serializeWorldRoom(
     chests.push({
       id: c.id, x: c.x, y: c.y, radius: c.radius,
       ...(c.variant ? { variant: c.variant } : {}),
+      ...(typeof c.rotationQuarter === 'number' ? { rotationQuarter: c.rotationQuarter } : {}),
       ownerId: c.ownerId, ownerTribeId: c.ownerTribeId,
       ...(c.signItemId ? { signItemId: c.signItemId } : {}),
       items: encodeChestSlots(c.slots), createdAt: c.createdAt
@@ -283,9 +285,14 @@ export function hydrateWorldRoomFromRow(
       const spec = getStructurePlacementSpec(kind);
       const rot = ((Number(raw.rotationQuarter) || 0) & 3) as RotationQuarter;
       const sPos = shiftPt(Number(raw.x) || 0, Number(raw.y) || 0);
+      const isLegacySmallFurnace = kind === 'furnace' && ((Number(raw.tilesW) || 1) < 2 || (Number(raw.tilesH) || 1) < 2);
+      const hydratedX = isLegacySmallFurnace ? Math.round(sPos.x / CONFIG.BUILD_GRID_SIZE) * CONFIG.BUILD_GRID_SIZE : sPos.x;
+      const hydratedY = isLegacySmallFurnace ? Math.round(sPos.y / CONFIG.BUILD_GRID_SIZE) * CONFIG.BUILD_GRID_SIZE : sPos.y;
+      const hydratedTilesW = kind === 'furnace' ? spec.tilesW : (Number(raw.tilesW) || spec.tilesW);
+      const hydratedTilesH = kind === 'furnace' ? spec.tilesH : (Number(raw.tilesH) || spec.tilesH);
       const structure: WorldPlacedStructure = {
-        id: Math.floor(raw.id), kind, x: sPos.x, y: sPos.y,
-        tilesW: Number(raw.tilesW) || spec.tilesW, tilesH: Number(raw.tilesH) || spec.tilesH,
+        id: Math.floor(raw.id), kind, x: hydratedX, y: hydratedY,
+        tilesW: hydratedTilesW, tilesH: hydratedTilesH,
         rotationQuarter: rot, hp: Math.max(1, Number(raw.hp) || spec.maxHp), maxHp: Number(raw.maxHp) || spec.maxHp,
         ownerId: String(raw.ownerId || ''), tribeId: raw.tribeId ? String(raw.tribeId) : null,
         createdAt: Number(raw.createdAt) || bootNow, lastDamagedAt: 0,
@@ -315,7 +322,12 @@ export function hydrateWorldRoomFromRow(
       const cPos = shiftPt(Number(raw.x) || 0, Number(raw.y) || 0);
       const chest: WorldPlacedChest = {
         id: Math.floor(raw.id), x: cPos.x, y: cPos.y, radius: Number(raw.radius) || 25,
-        ...(raw.variant === 'barrel' ? { variant: 'barrel' as const } : {}),
+        ...(raw.variant === 'barrel'
+          ? {
+              variant: 'barrel' as const,
+              rotationQuarter: ((Number(raw.rotationQuarter) || 0) & 3) as RotationQuarter
+            }
+          : {}),
         ownerId: String(raw.ownerId || ''), ownerTribeId: raw.ownerTribeId ? String(raw.ownerTribeId) : null,
         signItemId: (() => {
           const sDef = typeof raw.signItemId === 'string' ? getItemDef(raw.signItemId) : undefined;

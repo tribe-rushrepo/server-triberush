@@ -287,8 +287,9 @@ test('Phase 23: Connected Wooden Tile (2 wood) & Stone Tile (2 stone) uncapped p
   assert.equal(rmFloor.storedItemId, 'stone_tile');
   assert.equal(ctx.placedFloorTiles.size, 39);
 
-  // Verify Chest & Storage Barrel combined limit is 20 per survivor (1 already placed on floor + 19 more = 20 allowed; 21st rejected)
-  assert.equal(CONFIG.MAX_CHESTS_PER_PLAYER, 20);
+  // Verify separate Chest (60) & Storage Barrel (60) limits per survivor and updated Composter (10) cap
+  assert.equal(CONFIG.MAX_CHESTS_PER_PLAYER, 60);
+  assert.equal(CONFIG.MAX_BARRELS_PER_PLAYER, 60);
   for (let c = 0; c < 19; c++) {
     const cx = snapTileCenter(clearX - 256 + (c % 5) * 64);
     const cy = snapTileCenter(clearY + 64 + Math.floor(c / 5) * 64);
@@ -298,20 +299,19 @@ test('Phase 23: Connected Wooden Tile (2 wood) & Stone Tile (2 stone) uncapped p
     chief.inventory[2] = { itemId: 'stone', count: 32 };
     chief.inventory[3] = { itemId: 'rope', count: 32 };
     const r = room.handleBlueprintPlaceBuild(chief.id, c % 2 === 0 ? 'wooden_chest' : 'storage_barrel', cx, cy);
-    assert.equal(r.ok, true, `Chest/barrel #${c + 2} (within 20 cap) failed: ${r.error}`);
+    assert.equal(r.ok, true, `Chest/barrel #${c + 2} (within 60 cap) failed: ${r.error}`);
   }
   assert.equal(ctx.placedChests.size, 20, 'Expected 20 chests/barrels placed');
 
-  // 21st chest/barrel must be cleanly rejected with Maximum 20 error
+  // 21st container is now allowed under the new 60 Wooden Chest + 60 Storage Barrel caps!
   const cx21 = snapTileCenter(clearX + 128);
   const cy21 = snapTileCenter(clearY + 64);
   chief.x = cx21;
   chief.y = cy21 + 48;
   chief.inventory[1] = { itemId: 'wood', count: 32 };
   chief.inventory[3] = { itemId: 'rope', count: 32 };
-  const overCap = room.handleBlueprintPlaceBuild(chief.id, 'storage_barrel', cx21, cy21);
-  assert.equal(overCap.ok, false, '21st chest/barrel must be rejected');
-  assert.match(overCap.error || '', /Maximum 20/i);
+  const withinNewCap = room.handleBlueprintPlaceBuild(chief.id, 'storage_barrel', cx21, cy21);
+  assert.equal(withinNewCap.ok, true, `21st container must succeed under 60 cap: ${withinNewCap.error}`);
 
   for (let k = 0; k < 5; k++) {
     const cx = snapTileCenter(clearX - 192 + k * 64);
@@ -321,7 +321,7 @@ test('Phase 23: Connected Wooden Tile (2 wood) & Stone Tile (2 stone) uncapped p
     chief.inventory[1] = { itemId: 'wood', count: 32 };
     chief.inventory[2] = { itemId: 'stone', count: 32 };
     const r = room.handleBlueprintPlaceBuild(chief.id, 'composter', cx, cy);
-    assert.equal(r.ok, true, `Uncapped composter #${k} failed: ${r.error}`);
+    assert.equal(r.ok, true, `Composter #${k} (within 10 cap) failed: ${r.error}`);
   }
 });
 

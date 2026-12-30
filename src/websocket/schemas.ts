@@ -218,7 +218,7 @@ export const BlueprintRetrieveBoatSchema = z.object({
 
 export const BlueprintRotateEntitySchema = z.object({
   type: z.literal('BLUEPRINT_ROTATE_ENTITY'),
-  targetKind: z.enum(['wall', 'structure', 'torch']),
+  targetKind: z.enum(['wall', 'structure', 'chest', 'torch']),
   targetId: z.number().int().positive()
 });
 

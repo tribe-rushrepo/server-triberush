@@ -572,6 +572,9 @@ export function handleBlueprintMoveEntityCore(
     }
     chest.x = placeX;
     chest.y = placeY;
+    if (chest.variant === 'barrel' && typeof rotationQuarter === 'number' && Number.isInteger(rotationQuarter)) {
+      chest.rotationQuarter = ((rotationQuarter & 3) as RotationQuarter);
+    }
     ctx.world.addSolidCollider({
       kind: 'chest',
       id: chest.id,
@@ -587,6 +590,7 @@ export function handleBlueprintMoveEntityCore(
         y: chest.y,
         radius: chest.radius,
         ...(chest.variant ? { variant: chest.variant } : {}),
+        ...(typeof chest.rotationQuarter === 'number' ? { rotationQuarter: chest.rotationQuarter } : {}),
         ownerId: chest.ownerId,
         ownerTribeId: chest.ownerTribeId,
         signItemId: chest.signItemId ?? null

@@ -502,6 +502,7 @@ export const BUILDABLE_ITEMS: readonly Omit<ItemDefinition, 'netId'>[] = [
       radius: 24,
       tilesW: 1,
       tilesH: 1,
+      rotatable: true,
       chestSlots: 30,
       requiresTotem: true
     },
@@ -595,7 +596,7 @@ export const MASONRY_BUILDABLE_ITEMS: readonly Omit<ItemDefinition, 'netId'>[] =
   {
     id: 'furnace', name: 'Stone Furnace', category: 'Build', maxStack: 4,
     iconKey: 'furnace', handStyle: 'held_item',
-    placeable: { kind: 'furnace', maxDistance: 175, tilesW: 1, tilesH: 1, rotatable: false, maxHp: 480, requiresTotem: true, lightRadius: 360 },
+    placeable: { kind: 'furnace', maxDistance: 175, tilesW: 2, tilesH: 2, rotatable: true, maxHp: 480, requiresTotem: true, lightRadius: 360 },
     recipe: { costs: [{ itemId: 'stone', count: 45 }], outputCount: 1, station: 'hand' }
   },
   {

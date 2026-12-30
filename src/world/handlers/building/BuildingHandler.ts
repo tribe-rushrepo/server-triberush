@@ -388,7 +388,8 @@ export function placeBuildableEntityCore(
 
   // 2. Placing a Chest or Storage Barrel (capped per survivor & world)
   if (placeCfg.kind === 'chest') {
-    const chestCapErr = checkChestBuildLimits(ctx, player.id);
+    const chestVariant = placeCfg.variant === 'barrel' ? 'barrel' : 'chest';
+    const chestCapErr = checkChestBuildLimits(ctx, player.id, chestVariant);
     if (chestCapErr) return { ok: false, error: chestCapErr };
     const placeX = snapTileCenter(rawX);
     const placeY = snapTileCenter(rawY);
@@ -418,12 +419,18 @@ export function placeBuildableEntityCore(
 
     onConsumeCost();
 
+    const barrelRot: RotationQuarter | undefined =
+      placeCfg.variant === 'barrel'
+        ? (typeof rotationQuarter === 'number' && Number.isInteger(rotationQuarter)
+            ? ((rotationQuarter & 3) as RotationQuarter)
+            : 0)
+        : undefined;
     const chest: WorldPlacedChest = {
       id: ctx.nextChestId(),
       x: placeX,
       y: placeY,
       radius: chestRadius,
-      ...(placeCfg.variant === 'barrel' ? { variant: 'barrel' as const } : {}),
+      ...(placeCfg.variant === 'barrel' ? { variant: 'barrel' as const, rotationQuarter: barrelRot } : {}),
       ownerId: player.id,
       ownerTribeId: player.tribeId,
       slots: Array(chestSlotCount).fill(null),
@@ -449,6 +456,7 @@ export function placeBuildableEntityCore(
         y: chest.y,
         radius: chest.radius,
         ...(chest.variant ? { variant: chest.variant } : {}),
+        ...(typeof chest.rotationQuarter === 'number' ? { rotationQuarter: chest.rotationQuarter } : {}),
         ownerId: chest.ownerId,
         ownerTribeId: chest.ownerTribeId
       }

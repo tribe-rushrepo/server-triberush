@@ -233,6 +233,7 @@ export interface WorldPlacedChest {
   y: number;
   radius: number;
   variant?: 'chest' | 'barrel';
+  rotationQuarter?: RotationQuarter;
   ownerId: string;
   ownerTribeId: string | null;
   signItemId?: ItemId | null;
@@ -457,6 +458,7 @@ export interface SavedBlueprintChestItem {
   dx: number;
   dy: number;
   variant?: 'chest' | 'barrel';
+  rotationQuarter?: RotationQuarter;
   signItemId?: ItemId | null;
   items?: Array<[number, ItemId, number] | [number, ItemId, number, number]>; // Sparse [slotIndex, itemId, count, optionalDurability]
 }

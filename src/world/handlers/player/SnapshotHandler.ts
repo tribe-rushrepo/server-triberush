@@ -158,6 +158,7 @@ export function buildDynamicWorldStateSnapshot(ctx: WorldRoomContext) {
     drops: Array.from(ctx.groundDrops.values()).filter((d) => !d.worldLayer || d.worldLayer === 'surface'),
     chests: Array.from(ctx.placedChests.values()).map((c) => ({
       id: c.id, x: c.x, y: c.y, radius: c.radius, ...(c.variant ? { variant: c.variant } : {}),
+      ...(typeof c.rotationQuarter === 'number' ? { rotationQuarter: c.rotationQuarter } : {}),
       ownerId: c.ownerId, ownerTribeId: c.ownerTribeId, signItemId: c.signItemId ?? null
     })),
     torches: Array.from(ctx.placedTorches.values()),

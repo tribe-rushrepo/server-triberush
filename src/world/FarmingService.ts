@@ -311,19 +311,6 @@ export class FarmingService {
       return { ok: false, error: `Cannot make Farmland Soil on ${blockedBy}.` };
     }
 
-    if (this.tiles.size >= CONFIG.MAX_WORLD_FARMLAND) {
-      return { ok: false, error: 'World farmland limit reached.' };
-    }
-    let tribeCount = 0;
-    for (const t of this.tiles.values()) {
-      if ((perm.tribeId && t.tribeId === perm.tribeId) || (!perm.tribeId && t.ownerId === player.id)) {
-        tribeCount += 1;
-      }
-    }
-    if (tribeCount >= CONFIG.MAX_FARMLAND_PER_TRIBE) {
-      return { ok: false, error: `Maximum ${CONFIG.MAX_FARMLAND_PER_TRIBE} farmland tiles per Tribe.` };
-    }
-
     player.lastHoeAt = now;
     const tile: WorldFarmlandTile = {
       key,

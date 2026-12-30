@@ -14,7 +14,7 @@ const BLUEPRINT_ROTATE_MAX_DIST = 340;
 export function handleBlueprintRotateEntityCore(
   ctx: WorldRoomContext,
   playerId: string,
-  targetKind: 'wall' | 'structure' | 'torch',
+  targetKind: 'wall' | 'structure' | 'chest' | 'torch',
   targetId: number
 ): { ok: boolean; error?: string } {
   const player = ctx.playersById.get(playerId);
@@ -47,6 +47,41 @@ export function handleBlueprintRotateEntityCore(
     return { ok: true };
   }
 
+  if (targetKind === 'chest') {
+    const chest = ctx.placedChests.get(targetId);
+    if (!chest) return { ok: false, error: 'Container not found.' };
+    if (chest.variant !== 'barrel') {
+      return { ok: false, error: 'Only Storage Barrels can be rotated.' };
+    }
+    if (Math.hypot(chest.x - player.x, chest.y - player.y) > BLUEPRINT_ROTATE_MAX_DIST) {
+      return { ok: false, error: 'Walk closer to rotate this Storage Barrel.' };
+    }
+    if (!ctx.canTribeManageEntity(player, chest.ownerId, chest.ownerTribeId)) {
+      return { ok: false, error: 'Only Tribe builders can rotate this Storage Barrel.' };
+    }
+    chest.rotationQuarter = (((chest.rotationQuarter ?? 0) + 1) & 3) as RotationQuarter;
+    ctx.emitRosterEvent({
+      type: 'CHEST_PLACED',
+      chest: {
+        id: chest.id,
+        x: chest.x,
+        y: chest.y,
+        radius: chest.radius,
+        variant: 'barrel',
+        rotationQuarter: chest.rotationQuarter,
+        ownerId: chest.ownerId,
+        ownerTribeId: chest.ownerTribeId,
+        signItemId: chest.signItemId ?? null
+      }
+    });
+    const cTotem = ctx.totemService.findTotemForTribe(
+      chest.ownerTribeId ?? player.tribeId,
+      ctx.placedTotems.values()
+    );
+    ctx.syncStandingBaseAutosave(cTotem?.tribeId || cTotem?.ownerId || chest.ownerId);
+    return { ok: true };
+  }
+
   if (targetKind === 'structure') {
     const s = ctx.placedStructures.get(targetId);
     if (!s) return { ok: false, error: 'Structure not found.' };
@@ -70,6 +105,7 @@ export function handleBlueprintRotateEntityCore(
       s.kind !== 'windmill' &&
       s.kind !== 'water_wheel' &&
       s.kind !== 'well_water' &&
+      s.kind !== 'furnace' &&
       s.kind !== 'haybale'
     ) {
       return { ok: false, error: 'This structure cannot be rotated.' };

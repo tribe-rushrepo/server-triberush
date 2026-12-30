@@ -569,6 +569,7 @@ export function movePoleBannerBuildingCore(
         y: c.y,
         radius: c.radius,
         ...(c.variant ? { variant: c.variant } : {}),
+        ...(typeof c.rotationQuarter === 'number' ? { rotationQuarter: c.rotationQuarter } : {}),
         ownerId: c.ownerId,
         ownerTribeId: c.ownerTribeId,
         signItemId: c.signItemId ?? null

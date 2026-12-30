@@ -13,7 +13,7 @@ const STRUCTURE_LIMITS: Partial<Record<StructureKind, StructureLimitSpec>> = {
   townhall_pillar: { perPlayer: CONFIG.MAX_TOWNHALL_PILLARS_PER_TRIBE, world: CONFIG.MAX_WORLD_TOWNHALL_PILLARS, label: 'Townhall Pillars' },
   bench_chair: { perPlayer: CONFIG.MAX_BENCHES_PER_PLAYER, world: CONFIG.MAX_WORLD_BENCHES, label: 'Bench Chairs' },
   windmill: { perPlayer: CONFIG.MAX_WINDMILLS_PER_PLAYER, world: CONFIG.MAX_WORLD_WINDMILLS, label: 'Windmills' },
-  composter: { perPlayer: Math.max(CONFIG.MAX_COMPOSTERS_PER_PLAYER, 16), world: CONFIG.MAX_WORLD_COMPOSTERS, label: 'Composters' },
+  composter: { perPlayer: CONFIG.MAX_COMPOSTERS_PER_PLAYER, world: CONFIG.MAX_WORLD_COMPOSTERS, label: 'Composters' },
   water_wheel: { perPlayer: CONFIG.MAX_WATER_WHEELS_PER_PLAYER, world: CONFIG.MAX_WORLD_WATER_WHEELS, label: 'Water Wheels' },
   well_water: { perPlayer: CONFIG.MAX_WELLS_PER_PLAYER, world: CONFIG.MAX_WORLD_WELLS, label: 'Water Wells' },
   haybale: { perPlayer: CONFIG.MAX_HAYBALES_PER_PLAYER, world: CONFIG.MAX_WORLD_HAYBALES, label: 'Haybales' },
@@ -25,16 +25,25 @@ const STRUCTURE_LIMITS: Partial<Record<StructureKind, StructureLimitSpec>> = {
   wall_gate: { perPlayer: CONFIG.MAX_WALL_GATES_PER_PLAYER, world: CONFIG.MAX_WORLD_WALL_GATES, label: 'Fence Gates' }
 };
 
-export function checkChestBuildLimits(ctx: WorldRoomContext, playerId: string): string | null {
+export function checkChestBuildLimits(
+  ctx: WorldRoomContext,
+  playerId: string,
+  variant: 'chest' | 'barrel' = 'chest'
+): string | null {
   if (ctx.placedChests.size >= CONFIG.MAX_WORLD_CHESTS) {
-    return 'World chest limit reached.';
+    return 'World container limit reached.';
   }
+  const isBarrel = variant === 'barrel';
   let owned = 0;
   for (const c of ctx.placedChests.values()) {
-    if (c.ownerId === playerId) owned += 1;
+    if (c.ownerId !== playerId) continue;
+    if (isBarrel ? c.variant === 'barrel' : c.variant !== 'barrel') owned += 1;
   }
-  if (owned >= CONFIG.MAX_CHESTS_PER_PLAYER) {
-    return `Maximum ${CONFIG.MAX_CHESTS_PER_PLAYER} placed chests or barrels per survivor.`;
+  const cap = isBarrel ? CONFIG.MAX_BARRELS_PER_PLAYER : CONFIG.MAX_CHESTS_PER_PLAYER;
+  if (owned >= cap) {
+    return isBarrel
+      ? `Maximum ${cap} Storage Barrels per survivor.`
+      : `Maximum ${cap} Wooden Chests per survivor.`;
   }
   return null;
 }
@@ -168,9 +177,9 @@ export function unregisterStructureCollidersCore(
     }
   } else if (s.kind === 'windmill' || s.kind === 'water_wheel') {
     ctx.world.removeSolidCollider('structure', s.id, s.x, s.y, 74);
-  } else if (s.kind === 'well_water') {
+  } else if (s.kind === 'well_water' || s.kind === 'furnace') {
     ctx.world.removeSolidCollider('structure', s.id, s.x, s.y, 44);
-  } else if (s.kind === 'composter' || s.kind === 'haybale' || s.kind === 'furnace') {
+  } else if (s.kind === 'composter' || s.kind === 'haybale') {
     ctx.world.removeSolidCollider('structure', s.id, s.x, s.y, 26);
   } else if (s.kind === 'wall_gate') {
     ctx.world.removeBoxCollider('structure', s.id, s.x, s.y, 70, 70);

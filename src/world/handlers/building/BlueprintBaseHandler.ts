@@ -11,6 +11,7 @@ import { getWallDefaultMaxHp, getWallDefaultThickness, registerWallColliderCore 
 import { recomputeAndSyncStructuralBuildingsCore } from './StructuralBuildingDamageHandler.js';
 import type {
   InventorySlotItem,
+  RotationQuarter,
   WorldPlacedChest,
   WorldPlacedObsidianSpire,
   WorldPlacedStructure,
@@ -224,6 +225,7 @@ export function handleLoadBlueprintBuildCore(
     y: number;
     radius: number;
     variant?: 'chest' | 'barrel';
+    rotationQuarter?: RotationQuarter;
     ownerId: string;
     ownerTribeId: string | null;
     signItemId: string | null;
@@ -335,7 +337,12 @@ export function handleLoadBlueprintBuildCore(
       x: cx + c.dx,
       y: cy + c.dy,
       radius: 25,
-      ...(c.variant === 'barrel' ? { variant: 'barrel' as const } : {}),
+      ...(c.variant === 'barrel'
+        ? {
+            variant: 'barrel' as const,
+            rotationQuarter: ((Number(c.rotationQuarter) || 0) & 3) as RotationQuarter
+          }
+        : {}),
       ownerId: tribe.leaderId,
       ownerTribeId: tribe.id,
       signItemId: (() => {
@@ -360,6 +367,7 @@ export function handleLoadBlueprintBuildCore(
       y: chest.y,
       radius: chest.radius,
       ...(chest.variant ? { variant: chest.variant } : {}),
+      ...(typeof chest.rotationQuarter === 'number' ? { rotationQuarter: chest.rotationQuarter } : {}),
       ownerId: chest.ownerId,
       ownerTribeId: chest.ownerTribeId,
       signItemId: chest.signItemId ?? null

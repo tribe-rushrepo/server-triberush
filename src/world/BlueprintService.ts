@@ -640,6 +640,7 @@ export class BlueprintService {
           dx: c.x - anchorX,
           dy: c.y - anchorY,
           ...(c.variant ? { variant: c.variant } : {}),
+          ...(typeof c.rotationQuarter === 'number' ? { rotationQuarter: c.rotationQuarter } : {}),
           ...(c.signItemId ? { signItemId: c.signItemId } : {}),
           ...(sparseItems.length > 0 ? { items: sparseItems } : {})
         };

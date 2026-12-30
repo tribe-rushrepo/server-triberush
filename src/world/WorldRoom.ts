@@ -501,7 +501,7 @@ export class WorldRoom {
   public handleBlueprintRetrieveBoat(playerId: string) {
     return this.dirtyIfOk(handleBlueprintRetrieveBoatCore(this.ctx, playerId));
   }
-  public handleBlueprintRotateEntity(playerId: string, targetKind: 'wall' | 'structure' | 'torch', targetId: number) {
+  public handleBlueprintRotateEntity(playerId: string, targetKind: 'wall' | 'structure' | 'chest' | 'torch', targetId: number) {
     return this.dirtyIfOk(handleBlueprintRotateEntityCore(this.ctx, playerId, targetKind, targetId));
   }
   public handleBlueprintMoveEntity(playerId: string, targetKind: BlueprintTargetKind, targetId: number, targetX: number, targetY: number, orientation?: WallOrientation, rotationQuarter?: RotationQuarter) {

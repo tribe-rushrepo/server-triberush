@@ -55,9 +55,9 @@ export function registerStructureCollidersCore(
     ctx.world.addBoxCollider({ kind: 'structure', id: s.id, x: s.x, y: s.y, halfW: isV ? 18 : 52, halfH: isV ? 52 : 18 });
   } else if (s.kind === 'windmill' || s.kind === 'water_wheel') {
     ctx.world.addSolidCollider({ kind: 'structure', id: s.id, x: s.x, y: s.y, radius: 74 });
-  } else if (s.kind === 'well_water') {
+  } else if (s.kind === 'well_water' || s.kind === 'furnace') {
     ctx.world.addSolidCollider({ kind: 'structure', id: s.id, x: s.x, y: s.y, radius: 44 });
-  } else if (s.kind === 'composter' || s.kind === 'haybale' || s.kind === 'furnace') {
+  } else if (s.kind === 'composter' || s.kind === 'haybale') {
     ctx.world.addSolidCollider({ kind: 'structure', id: s.id, x: s.x, y: s.y, radius: 26 });
   } else if (s.kind === 'wall_gate') {
     ctx.world.removeBoxCollider('structure', s.id, s.x, s.y, 70, 70);
@@ -97,9 +97,9 @@ export function removeStructureEntityCore(
     releaseSeatedPlayersOnBench(ctx, s.id);
   } else if (s.kind === 'windmill' || s.kind === 'water_wheel') {
     ctx.world.removeSolidCollider('structure', s.id, s.x, s.y, 74);
-  } else if (s.kind === 'well_water') {
+  } else if (s.kind === 'well_water' || s.kind === 'furnace') {
     ctx.world.removeSolidCollider('structure', s.id, s.x, s.y, 44);
-  } else if (s.kind === 'composter' || s.kind === 'haybale' || s.kind === 'furnace') {
+  } else if (s.kind === 'composter' || s.kind === 'haybale') {
     ctx.world.removeSolidCollider('structure', s.id, s.x, s.y, 26);
   } else if (s.kind === 'wall_gate') {
     ctx.world.removeBoxCollider('structure', s.id, s.x, s.y, 70, 70);
