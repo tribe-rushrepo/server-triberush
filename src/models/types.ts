@@ -556,6 +556,7 @@ export interface TribeSummary {
 export type DayPhaseName = 'DAYTIME' | 'SUNSET' | 'NIGHTTIME' | 'SUNRISE';
 
 export interface DayCycleSnapshot {
+  weather?: import('../world/terrain/surfaceWeather.js').SurfaceWeather;
   dayNumber: number;
   tickInDay: number;
   phase: DayPhaseName;
