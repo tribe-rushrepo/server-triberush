@@ -67,10 +67,6 @@ export function isBucketItem(itemId: string | null | undefined): boolean {
   return itemId === 'wooden_bucket' || itemId === 'water_bucket';
 }
 
-export function isShovelItem(itemId: string | null | undefined): boolean {
-  return itemId === 'wooden_shovel' || itemId === 'stone_shovel';
-}
-
 export class FarmingService {
   public readonly tiles: Map<string, WorldFarmlandTile> = new Map();
   private readonly randomSeedCooldownByKey: Map<string, number> = new Map();
@@ -549,17 +545,6 @@ export class FarmingService {
     ctx.markWorldStateDirty();
     ctx.emitRosterEvent({ type: 'FARMLAND_UPDATED', tile });
     return { ok: true, action: 'seed_planted', tile };
-  }
-
-  public handleDigWithShovel(
-    ctx: WorldRoomContext,
-    player: ActiveWorldPlayer,
-    rawX: number,
-    rawY: number
-  ): { ok: boolean; action?: string; error?: string } {
-    const held = player.inventory[player.activeSlot];
-    if (!held || !isShovelItem(held.itemId)) return { ok: false };
-    return { ok: false, error: 'Shovels are currently In Development.' };
   }
 
   public handleHarvestTile(

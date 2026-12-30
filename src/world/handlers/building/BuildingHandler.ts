@@ -7,17 +7,18 @@ import type {
 import { classifyArchipelagoPoint } from '../../terrain/islandArchipelago.js';
 import { displacePlayersOverlappingBoat } from '../../pirateBoatCollision.js';
 import { snapGridLine, snapTileCenter, type WorldRoomContext } from '../roomContext.js';
-import { checkChestBuildLimits, checkStructureBuildLimits, checkTorchBuildLimits, checkWallBuildLimits } from './buildingLimitHelper.js';
+import { checkChestBuildLimits, checkStructureBuildLimits, checkTorchBuildLimits, checkTownhallPillarTribeLimit } from './buildingLimitHelper.js';
 import { clearBowStateForPlayer } from '../combat/BowAndQuiverHandler.js';
 import { isPlayerOnSurfaceLayer } from '../player/playerStateGuards.js';
 import { placePoleBannerCore } from './PoleBannerHandler.js';
-import { isBucketItem, isHoeItem, isPickaxeItem, isShovelItem } from '../../FarmingService.js';
+import { isBucketItem, isHoeItem, isPickaxeItem } from '../../FarmingService.js';
 import { clearCollidingResourcesAtCircle, getStructurePlacementSpec, isMultiTileStructureKind } from './StructurePlacementMeta.js';
+import { recomputeAndSyncStructuralBuildingsCore } from './StructuralBuildingDamageHandler.js';
+import { placeWallEntityCore } from './WallPlacementAndMoveHelper.js';
 import {
   canStructureCoexistInsideBoxHut,
   doesChestOverlapAnyStructure,
   doesStructureOverlapAnyWall,
-  doesWallOverlapAnyStructure,
   getStructureFootprintHalfExtents
 } from './BoxHutInteriorHelper.js';
 import { getEffectiveStructureTiles, placeFloorTileCore } from './BenchAndFloorHandler.js';
@@ -91,7 +92,6 @@ export function handleUseOrPlaceItemCore(
     if (isUnderground) return { ok: false };
     if (isHoeItem(slotItem.itemId)) return ctx.farmingService.handleTillWithHoe(ctx, player, rx, ry) as PlaceBuildableResult;
     if (isPickaxeItem(slotItem.itemId)) return ctx.farmingService.handleBreakSoilWithPickaxe(ctx, player, rx, ry) as PlaceBuildableResult;
-    if (isShovelItem(slotItem.itemId)) return ctx.farmingService.handleDigWithShovel(ctx, player, rx, ry) as PlaceBuildableResult;
     if (slotItem.itemId === 'wheat_seeds' || slotItem.itemId === 'corn_seed' || slotItem.itemId === 'potato_seed') {
       return ctx.farmingService.handlePlantSeed(ctx, player, rx, ry) as PlaceBuildableResult;
     }
@@ -497,98 +497,32 @@ export function placeBuildableEntityCore(
     return { ok: true, action: 'torch_placed', torch };
   }
 
-  // 4. Placing a Wall (2-tile Wooden Wall or 1x1 Wooden Wall)
+  // 4. Placing a Wall Fence, Build Wall, or Wall Door (2x2 or 1x1)
   if (placeCfg.kind === 'wall') {
-    const wallCapErr = checkWallBuildLimits(ctx, player.id);
-    if (wallCapErr) return { ok: false, error: wallCapErr };
-    const wallOri: WallOrientation = orientation === 'v' ? 'v' : 'h';
-    const length = placeCfg.length ?? CONFIG.WALL_LENGTH;
-    const is1x1Wall = length <= CONFIG.WALL_1X1_LENGTH + 4;
-    const placeX = is1x1Wall && wallOri === 'h' ? snapTileCenter(rawX) : snapGridLine(rawX);
-    const placeY = is1x1Wall && wallOri === 'v' ? snapTileCenter(rawY) : snapGridLine(rawY);
-    const thickness = placeCfg.thickness ?? CONFIG.WALL_THICKNESS;
-    const halfW = wallOri === 'h' ? length / 2 : thickness / 2;
-    const halfH = wallOri === 'h' ? thickness / 2 : length / 2;
-
-    if (Math.hypot(placeX - player.x, placeY - player.y) > placeCfg.maxDistance + 48) {
-      return { ok: false, error: 'Place wall closer to your marble.' };
-    }
-    const wallClaim = ctx.totemService.findCoveringTribeClaim(
-      player.tribeId,
-      placeX,
-      placeY,
-      wallOri === 'h' ? length / 2 - 2 : 0,
-      wallOri === 'v' ? length / 2 - 2 : 0,
-      tribeClaims
+    return placeWallEntityCore(
+      ctx,
+      player,
+      itemDef as typeof itemDef & { placeable: NonNullable<typeof itemDef.placeable> },
+      rawX,
+      rawY,
+      orientation,
+      tribeClaims,
+      now,
+      onConsumeCost,
+      syncAfterPlace
     );
-    if (!wallClaim) {
-      return { ok: false, error: 'Walls must stay inside your Tribe Totem or Pole Banner territory.' };
-    }
-
-    for (const w of ctx.placedWalls.values()) {
-      if (w.orientation === wallOri) {
-        const minGap = (w.length + length) / 2 - 2;
-        if (wallOri === 'h' && w.y === placeY && Math.abs(w.x - placeX) < minGap) {
-          return { ok: false, error: 'A wall already spans this grid line.' };
-        }
-        if (wallOri === 'v' && w.x === placeX && Math.abs(w.y - placeY) < minGap) {
-          return { ok: false, error: 'A wall already spans this grid line.' };
-        }
-      }
-    }
-    if (ctx.world.overlapsWaterOrMud(placeX, placeY, 16)) {
-      return { ok: false, error: 'Cannot build wall over water or mud.' };
-    }
-    if (ctx.farmingService.hasFarmlandInRect(placeX, placeY, halfW, halfH)) {
-      return { ok: false, error: 'Break Farmland Soil with a Pickaxe before building walls here.' };
-    }
-    if (ctx.world.overlapsAnySolid(placeX, placeY, 5)) {
-      return { ok: false, error: 'Blocked by tree, rock, or structure.' };
-    }
-    if (doesWallOverlapAnyStructure(ctx.placedStructures, placeX, placeY, wallOri, length)) {
-      return { ok: false, error: 'Cannot build walls inside a structure.' };
-    }
-
-    const overrideWallHp = onConsumeCost();
-    const wallMaxHp = placeCfg.maxHp ?? CONFIG.WALL_MAX_HP;
-
-    const wall: WorldPlacedWall = {
-      id: ctx.nextWallId(),
-      x: placeX,
-      y: placeY,
-      orientation: wallOri,
-      ...(placeCfg.wallTier === 'stone' ? { wallTier: 'stone' as const } : {}),
-      length,
-      thickness,
-      hp: typeof overrideWallHp === 'number' && overrideWallHp > 0 ? Math.min(wallMaxHp, Math.round(overrideWallHp)) : wallMaxHp,
-      maxHp: wallMaxHp,
-      ownerId: player.id,
-      tribeId: player.tribeId,
-      createdAt: now,
-      lastDamagedAt: 0
-    };
-    ctx.placedWalls.set(wall.id, wall);
-    ctx.world.addBoxCollider({
-      kind: 'wall',
-      id: wall.id,
-      x: wall.x,
-      y: wall.y,
-      halfW,
-      halfH
-    });
-    player.structuresBuilt += 1;
-    player.score += 15;
-
-    syncAfterPlace(wallClaim);
-    ctx.emitRosterEvent({ type: 'WALL_PLACED', wall });
-    return { ok: true, action: 'wall_placed', wall };
   }
 
-  // 5. Multi-Tile Structures (Hut, Box Hut, Windmill, Composter, Watchtower, Campfire, Cooking Pot, Dock Hut)
+  // 5. Multi-Tile Structures (Townhall Pillar, Windmill, Composter, Watchtower, Campfire, Cooking Pot, Dock Hut, etc.)
   if (isMultiTileStructureKind(placeCfg.kind)) {
     const sKind: StructureKind = placeCfg.kind;
-    const structCapErr = checkStructureBuildLimits(ctx, player.id, sKind);
-    if (structCapErr) return { ok: false, error: structCapErr };
+    if (sKind === 'townhall_pillar') {
+      const pillarLimitErr = checkTownhallPillarTribeLimit(ctx, player.tribeId);
+      if (pillarLimitErr) return { ok: false, error: pillarLimitErr };
+    } else {
+      const structCapErr = checkStructureBuildLimits(ctx, player.id, sKind);
+      if (structCapErr) return { ok: false, error: structCapErr };
+    }
     const spec = getStructurePlacementSpec(sKind);
     const resolvedRot: RotationQuarter =
       spec.rotatable && typeof rotationQuarter === 'number'
@@ -628,6 +562,15 @@ export function placeBuildableEntityCore(
       }
     }
 
+    if (sKind === 'townhall_pillar') {
+      const enclosing = ctx.structuralRoofEngine.getBuildingAtPoint(placeX, placeY);
+      if (!enclosing || !player.tribeId || enclosing.tribeId !== player.tribeId) {
+        return {
+          ok: false,
+          error: 'Townhall Pillar must be placed inside a completed enclosed building belonging to your Tribe.'
+        };
+      }
+    }
     if (sKind === 'dock_hut') {
       const rotAng = (resolvedRot * Math.PI) / 2;
       const landX = placeX - Math.cos(rotAng) * 90;
@@ -683,8 +626,11 @@ export function placeBuildableEntityCore(
     player.structuresBuilt += 1;
     player.score += spec.score;
 
-    syncAfterPlace(structClaim);
     ctx.emitRosterEvent({ type: 'STRUCTURE_PLACED', structure });
+    if (sKind === 'townhall_pillar') {
+      recomputeAndSyncStructuralBuildingsCore(ctx, { forceBroadcast: true });
+    }
+    syncAfterPlace(structClaim);
     return { ok: true, action: 'structure_placed', structure };
   }
 

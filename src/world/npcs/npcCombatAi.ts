@@ -5,6 +5,7 @@ import {
   getClosedWallGateHalfExtents,
   getWallHalfExtents
 } from '../handlers/building/StructureWallOcclusionHelper.js';
+import { damageWallOrBuildingCore } from '../handlers/building/StructuralBuildingDamageHandler.js';
 import { isPointInsideEnclosedStructure } from '../handlers/building/BoxHutInteriorHelper.js';
 import { startBrokenTotemCollapseCore } from '../handlers/building/TotemLifecycleHandler.js';
 import type { WorldRoomContext } from '../handlers/roomContext.js';
@@ -299,18 +300,7 @@ function tryRaiderSiegeStrike(
       if (Math.hypot(cx - npc.x, cy - npc.y) <= (npc.role === 'bow' ? 300 : 112)) {
         npc.lastAttackAt = now;
         npc.swingUntil = now + 280;
-        w.hp = Math.max(0, w.hp - siegeDmg);
-        w.lastDamagedAt = now;
-        const destroyed = w.hp <= 0;
-        if (destroyed) {
-          ctx.placedWalls.delete(w.id);
-          ctx.world.removeBoxCollider('wall', w.id, w.x, w.y, halfW, halfH);
-          ctx.spawnGroundDrop('wood', 3, w.x, w.y);
-          ctx.markWorldStateDirty();
-        }
-        const payload = { type: 'WALL_HIT', id: w.id, hp: w.hp, maxHp: w.maxHp, destroyed };
-        if (destroyed) ctx.emitRosterEvent(payload);
-        else ctx.broadcastProximityEvent(w.x, w.y, payload);
+        damageWallOrBuildingCore(ctx, w.id, siegeDmg, now);
       }
       return;
     }

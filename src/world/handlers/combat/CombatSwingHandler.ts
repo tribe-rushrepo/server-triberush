@@ -16,6 +16,11 @@ import {
   findOccludingWallOrClosedGate,
   getStructureNearestPoint
 } from '../building/StructureWallOcclusionHelper.js';
+import {
+  damageCompletedBuildingCore,
+  damageWallOrBuildingCore,
+  findHostileRoofTargetForSwing
+} from '../building/StructuralBuildingDamageHandler.js';
 import { startBrokenTotemCollapseCore } from '../building/TotemLifecycleHandler.js';
 import { consumeEquippedToolDurabilityCore } from '../player/ToolDurabilityHelper.js';
 import { getPlayerWorldLayer, isSameWorldLayer } from '../../underground/UndergroundService.js';
@@ -460,21 +465,16 @@ export function handleSwingCore(
     if (!bestWall || dist < bestWall.dist) bestWall = { wall, halfW, halfH, dist };
   }
   if (bestWall) {
-    const { wall, halfW, halfH } = bestWall;
-    wall.hp = Math.max(0, wall.hp - siegeDmg);
-    wall.lastDamagedAt = now;
-    const destroyed = wall.hp <= 0;
-    if (destroyed) {
-      ctx.placedWalls.delete(wall.id);
-      ctx.world.removeBoxCollider('wall', wall.id, wall.x, wall.y, halfW, halfH);
-      ctx.spawnGroundDrop('wood', 3, wall.x, wall.y);
-      ctx.syncStandingBaseAutosave(wall.tribeId || wall.ownerId, now);
-      ctx.markWorldStateDirty();
-    }
-    const wallPayload = { type: 'WALL_HIT', id: wall.id, hp: wall.hp, maxHp: wall.maxHp, lastDamagedAt: wall.lastDamagedAt, destroyed };
-    if (destroyed) ctx.emitRosterEvent(wallPayload);
-    else ctx.broadcastProximityEvent(wall.x, wall.y, wallPayload);
+    damageWallOrBuildingCore(ctx, bestWall.wall.id, siegeDmg, now);
     hitStructureEntity = true;
+  }
+
+  if (!hitStructureEntity) {
+    const roofTarget = findHostileRoofTargetForSwing(ctx, player, dirX, dirY, stats.reach);
+    if (roofTarget) {
+      damageCompletedBuildingCore(ctx, roofTarget.id, siegeDmg, now);
+      hitStructureEntity = true;
+    }
   }
 
   if (!hitStructureEntity) {
@@ -512,7 +512,7 @@ export function handleSwingCore(
         } else if (s.kind === 'water_wheel') { ctx.spawnGroundDrop('clay', 30, s.x, s.y); ctx.spawnGroundDrop('stone', 30, s.x, s.y); ctx.spawnGroundDrop('wood', 15, s.x, s.y); }
         else if (s.kind === 'well_water') { ctx.spawnGroundDrop('stone', 18, s.x, s.y); ctx.spawnGroundDrop('wood', 8, s.x, s.y); }
         else if (s.kind === 'dock_hut') { ctx.spawnGroundDrop('wood', 20, s.x, s.y); ctx.spawnGroundDrop('stone', 10, s.x, s.y); }
-        else if (s.kind === 'hut' || s.kind === 'hut_box') { ctx.spawnGroundDrop('wood', 12, s.x, s.y); ctx.spawnGroundDrop('stone', 6, s.x, s.y); }
+        else if (s.kind === 'townhall_pillar') { ctx.spawnGroundDrop('wood', 14, s.x, s.y); ctx.spawnGroundDrop('stone', 14, s.x, s.y); }
         else if (s.kind === 'windmill') { ctx.spawnGroundDrop('wood', 18, s.x, s.y); ctx.spawnGroundDrop('stone', 10, s.x, s.y); ctx.spawnGroundDrop('rope', 4, s.x, s.y); }
         else if (s.kind === 'composter' || s.kind === 'wall_gate') { ctx.spawnGroundDrop('wood', 6, s.x, s.y); ctx.spawnGroundDrop('stone', 2, s.x, s.y); }
         else if (s.kind === 'watchtower') { ctx.spawnGroundDrop('wood', 8, s.x, s.y); ctx.spawnGroundDrop('stone', 4, s.x, s.y); }
@@ -661,25 +661,11 @@ export function handleRespawnCore(
     return { ok: false, error: 'Respawning shortly...' };
   }
 
-  let spawnPos: { x: number; y: number } | null = null;
-  if (player.homeHutId !== null) {
-    const homeHut = ctx.placedStructures.get(player.homeHutId);
-    if (
-      homeHut &&
-      (homeHut.kind === 'hut' || homeHut.kind === 'hut_box') &&
-      (homeHut.ownerId === player.id || (player.tribeId && homeHut.tribeId === player.tribeId))
-    ) {
-      spawnPos = { x: homeHut.x, y: homeHut.y + 18 };
-    } else {
-      player.homeHutId = null;
-    }
-  }
-  if (!spawnPos) {
-    spawnPos = ctx.world.getRandomSafeSpawnPosition(
-      Array.from(ctx.playersById.values()),
-      player.tribeId
-    );
-  }
+  player.homeHutId = null;
+  const spawnPos = ctx.world.getRandomSafeSpawnPosition(
+    Array.from(ctx.playersById.values()),
+    player.tribeId
+  );
 
   const wasUnderground = player.worldLayer === 'cave' || player.worldLayer === 'mineshaft';
   player.worldLayer = 'surface';

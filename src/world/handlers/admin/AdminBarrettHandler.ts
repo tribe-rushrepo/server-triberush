@@ -19,6 +19,7 @@ import {
   getWallHalfExtents,
   segmentIntersectsAabb
 } from '../building/StructureWallOcclusionHelper.js';
+import { damageCompletedBuildingCore, damageWallOrBuildingCore, findFirstHostileRoofHitAlongRay } from '../building/StructuralBuildingDamageHandler.js';
 import type { WorldRoomContext } from '../roomContext.js';
 
 export const BARRETT_M82_GRANT_KEY = 'weapon_barrett_m82a1';
@@ -331,6 +332,7 @@ export async function handleBarrettFireAsync(params: {
 
   type RayHit =
     | { kind: 'wall'; t: number; x: number; y: number; wallId: number }
+    | { kind: 'roof'; t: number; x: number; y: number; buildingId: number }
     | { kind: 'structure'; t: number; x: number; y: number; structureId: number }
     | { kind: 'obstacle'; t: number; x: number; y: number }
     | { kind: 'player'; t: number; x: number; y: number; target: ActiveWorldPlayer }
@@ -347,6 +349,7 @@ export async function handleBarrettFireAsync(params: {
 
   if (onSurface && !isElevated) {
     for (const wall of ctx.placedWalls.values()) {
+      if (wall.wallTier === 'build_door' && wall.doorOpen) continue;
       const { halfW, halfH } = getWallHalfExtents(wall);
       if (Math.abs(wall.x - midX) > halfW + segHalf || Math.abs(wall.y - midY) > halfH + segHalf) continue;
       const t = segmentIntersectsAabb(ax, ay, bx, by, wall.x - halfW - 3, wall.x + halfW + 3, wall.y - halfH - 3, wall.y + halfH + 3);
@@ -355,13 +358,19 @@ export async function handleBarrettFireAsync(params: {
         bestHit = { kind: 'wall', t, x: ax + (bx - ax) * t, y: ay + (by - ay) * t, wallId: wall.id };
       }
     }
+  } else if (onSurface && isElevated) {
+    const rHit = findFirstHostileRoofHitAlongRay(ctx, ax, ay, bx, by, player.id, player.tribeId, bestT);
+    if (rHit && rHit.t < bestT) {
+      bestT = rHit.t;
+      bestHit = { kind: 'roof', t: rHit.t, x: rHit.x, y: rHit.y, buildingId: rHit.buildingId };
+    }
   }
 
   if (onSurface) {
     for (const s of ctx.placedStructures.values()) {
       if (s.kind === 'wall_gate' && (s.gateOpen || isElevated)) continue;
       if (s.kind === 'watchtower' && shooterWatchtower && s.id === shooterWatchtower.id) continue;
-      if (s.kind !== 'wall_gate' && s.kind !== 'hut' && s.kind !== 'hut_box' && s.kind !== 'townhall' && s.kind !== 'dock_hut' && s.kind !== 'watchtower') continue;
+      if (s.kind !== 'wall_gate' && s.kind !== 'dock_hut' && s.kind !== 'watchtower') continue;
       let halfW: number;
       let halfH: number;
       if (s.kind === 'wall_gate') {
@@ -440,22 +449,11 @@ export async function handleBarrettFireAsync(params: {
   if (bestHit?.kind === 'wall') {
     const wall = ctx.placedWalls.get(bestHit.wallId);
     if (wall && !isOwnProtectedBuild(player, wall.ownerId, wall.tribeId)) {
-      const dmg = isAds ? 420 : 280;
-      wall.hp = Math.max(0, wall.hp - dmg);
-      wall.lastDamagedAt = now;
-      const destroyed = wall.hp <= 0;
-      if (destroyed) {
-        const { halfW, halfH } = getWallHalfExtents(wall);
-        ctx.placedWalls.delete(wall.id);
-        ctx.world.removeBoxCollider('wall', wall.id, wall.x, wall.y, halfW, halfH);
-        ctx.spawnGroundDrop('wood', 3, wall.x, wall.y);
-        ctx.syncStandingBaseAutosave(wall.tribeId || wall.ownerId, now);
-        ctx.markWorldStateDirty();
-      }
-      const payload = { type: 'WALL_HIT', id: wall.id, hp: wall.hp, maxHp: wall.maxHp, destroyed };
-      if (destroyed) ctx.emitRosterEvent(payload);
-      else ctx.broadcastProximityEvent(wall.x, wall.y, payload);
+      damageWallOrBuildingCore(ctx, wall.id, isAds ? 420 : 280, now);
     }
+  } else if (bestHit?.kind === 'roof') {
+    damageCompletedBuildingCore(ctx, bestHit.buildingId, isAds ? 420 : 280, now);
+    impactKind = 'wall';
   } else if (bestHit?.kind === 'structure') {
     const s = ctx.placedStructures.get(bestHit.structureId);
     if (s && !isOwnProtectedBuild(player, s.ownerId, s.tribeId)) {

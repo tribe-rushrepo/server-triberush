@@ -15,9 +15,7 @@ export interface StructurePlacementSpec {
 }
 
 export const MULTI_TILE_STRUCTURE_KINDS: ReadonlySet<string> = new Set<StructureKind>([
-  'hut',
-  'hut_box',
-  'townhall',
+  'townhall_pillar',
   'bench_chair',
   'windmill',
   'composter',
@@ -48,35 +46,15 @@ export function getStructurePlacementSpec(kind: StructureKind): StructurePlaceme
         maxHp: CONFIG.DOCK_HUT_MAX_HP,
         score: 60
       };
-    case 'hut':
+    case 'townhall_pillar':
       return {
-        tilesW: 3,
-        tilesH: 3,
+        tilesW: 1,
+        tilesH: 1,
         rotatable: false,
-        perPlayerCap: CONFIG.MAX_HUTS_PER_PLAYER,
-        worldCap: CONFIG.MAX_WORLD_HUTS,
-        maxHp: CONFIG.HUT_MAX_HP,
-        score: 60
-      };
-    case 'hut_box':
-      return {
-        tilesW: 3,
-        tilesH: 3,
-        rotatable: true,
-        perPlayerCap: CONFIG.MAX_HUT_BOXES_PER_PLAYER,
-        worldCap: CONFIG.MAX_WORLD_HUT_BOXES,
-        maxHp: CONFIG.HUT_BOX_MAX_HP,
-        score: 60
-      };
-    case 'townhall':
-      return {
-        tilesW: 7,
-        tilesH: 6,
-        rotatable: true,
-        perPlayerCap: CONFIG.MAX_TOWNHALLS_PER_PLAYER,
-        worldCap: CONFIG.MAX_WORLD_TOWNHALLS,
-        maxHp: CONFIG.TOWNHALL_MAX_HP,
-        score: 180
+        perPlayerCap: CONFIG.MAX_TOWNHALL_PILLARS_PER_TRIBE,
+        worldCap: CONFIG.MAX_WORLD_TOWNHALL_PILLARS,
+        maxHp: CONFIG.TOWNHALL_PILLAR_MAX_HP,
+        score: 140
       };
     case 'bench_chair':
       return {

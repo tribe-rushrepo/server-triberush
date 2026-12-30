@@ -3,9 +3,12 @@ import { getItemDef } from '../../../data/items/index.js';
 import {
   clearCollidingResourcesAtCircle,
   clearCollidingResourcesInBox,
-  getStructurePlacementSpec
+  getStructurePlacementSpec,
+  isMultiTileStructureKind
 } from './StructurePlacementMeta.js';
 import { deployFloorTilesFromBlueprintCore, getEffectiveStructureTiles } from './BenchAndFloorHandler.js';
+import { getWallDefaultMaxHp, getWallDefaultThickness, registerWallColliderCore } from './StructuralWallHelper.js';
+import { recomputeAndSyncStructuralBuildingsCore } from './StructuralBuildingDamageHandler.js';
 import type {
   InventorySlotItem,
   WorldPlacedChest,
@@ -229,23 +232,29 @@ export function handleLoadBlueprintBuildCore(
 
   for (const w of consumed.walls) {
     const wLen = typeof w.length === 'number' && w.length > 0 ? w.length : CONFIG.WALL_LENGTH;
-    const is1x1 = wLen <= CONFIG.WALL_1X1_LENGTH + 4;
-    const isStone = w.wallTier === 'stone';
-    const wMaxHp = isStone
-      ? is1x1 ? CONFIG.STONE_WALL_1X1_MAX_HP : CONFIG.STONE_WALL_MAX_HP
-      : is1x1 ? CONFIG.WALL_1X1_MAX_HP : CONFIG.WALL_MAX_HP;
-    const halfW = w.orientation === 'h' ? wLen / 2 : CONFIG.WALL_THICKNESS / 2;
-    const halfH = w.orientation === 'h' ? CONFIG.WALL_THICKNESS / 2 : wLen / 2;
+    const tier =
+      w.wallTier === 'stone' || w.wallTier === 'build' || w.wallTier === 'build_door'
+        ? w.wallTier
+        : undefined;
+    const wMaxHp = getWallDefaultMaxHp(tier, wLen);
+    const wThick = getWallDefaultThickness(tier);
+    const halfW = w.orientation === 'h' ? wLen / 2 : wThick / 2;
+    const halfH = w.orientation === 'h' ? wThick / 2 : wLen / 2;
+    const initHp = typeof w.hp === 'number' && w.hp > 0 ? Math.min(wMaxHp, Math.round(w.hp)) : wMaxHp;
     const wall: WorldPlacedWall = {
       id: ctx.nextWallId(),
       x: cx + w.dx,
       y: cy + w.dy,
       orientation: w.orientation,
-      ...(isStone ? { wallTier: 'stone' as const } : {}),
+      ...(tier ? { wallTier: tier } : {}),
+      ...(tier === 'build_door' ? { doorOpen: Boolean(w.doorOpen) } : {}),
       length: wLen,
-      thickness: CONFIG.WALL_THICKNESS,
-      hp: typeof w.hp === 'number' && w.hp > 0 ? Math.min(wMaxHp, Math.round(w.hp)) : wMaxHp,
+      thickness: wThick,
+      hp: initHp,
       maxHp: wMaxHp,
+      ...(typeof w.hpRatio === 'number' && Number.isFinite(w.hpRatio)
+        ? { hpRatio: Math.max(0.01, Math.min(1, w.hpRatio)) }
+        : { hpRatio: wMaxHp > 0 ? initHp / wMaxHp : 1 }),
       ownerId: tribe.leaderId,
       tribeId: tribe.id,
       createdAt: now,
@@ -253,18 +262,14 @@ export function handleLoadBlueprintBuildCore(
     };
     clearCollidingResourcesInBox(ctx, wall.x, wall.y, halfW + 4, halfH + 4, now);
     ctx.placedWalls.set(wall.id, wall);
-    ctx.world.addBoxCollider({
-      kind: 'wall',
-      id: wall.id,
-      x: wall.x,
-      y: wall.y,
-      halfW,
-      halfH
-    });
     deployedWalls.push(wall);
+  }
+  for (let i = 0; i < deployedWalls.length; i++) {
+    registerWallColliderCore(ctx, deployedWalls[i]);
   }
 
   for (const s of consumed.structures) {
+    if (!isMultiTileStructureKind(String(s.kind))) continue;
     const spec = getStructurePlacementSpec(s.kind);
     const rot = spec.rotatable ? s.rotationQuarter : 0;
     const eff = getEffectiveStructureTiles(spec.tilesW, spec.tilesH, rot);
@@ -315,7 +320,7 @@ export function handleLoadBlueprintBuildCore(
         }
         if (typeof itemId !== 'string' || itemId === 'tribe_totem') continue;
         const def = getItemDef(itemId);
-        if (!def) continue;
+        if (!def || def.deprecated) continue;
         if (typeof count !== 'number' || !Number.isFinite(count) || count <= 0) continue;
         const restoredDur = typeof rawDur === 'number' ? clampSlotDurability(def.id, rawDur) : undefined;
         restoredSlots[slotIdx] = {
@@ -333,7 +338,10 @@ export function handleLoadBlueprintBuildCore(
       ...(c.variant === 'barrel' ? { variant: 'barrel' as const } : {}),
       ownerId: tribe.leaderId,
       ownerTribeId: tribe.id,
-      signItemId: typeof c.signItemId === 'string' && getItemDef(c.signItemId) ? c.signItemId : null,
+      signItemId: (() => {
+        const sDef = typeof c.signItemId === 'string' ? getItemDef(c.signItemId) : undefined;
+        return sDef && !sDef.deprecated ? sDef.id : null;
+      })(),
       slots: restoredSlots,
       createdAt: now
     };
@@ -481,6 +489,7 @@ export function handleLoadBlueprintBuildCore(
     chests: deployedChests,
     torches: deployedTorches
   });
+  recomputeAndSyncStructuralBuildingsCore(ctx, { suppressCollapseVfx: true });
 
   // Autosave standing Tribe Base & lock `canLoadBaseNow = false` across ALL online Tribe members!
   ctx.syncStandingBaseAutosave(tribe.id, now);

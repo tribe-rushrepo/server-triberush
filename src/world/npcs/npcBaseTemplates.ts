@@ -4,6 +4,7 @@ import type {
   RotationQuarter,
   StructureKind,
   WallOrientation,
+  WallTier,
   WorldFloorTile,
   WorldPlacedChest,
   WorldPlacedStructure,
@@ -13,11 +14,16 @@ import type {
 } from '../../models/types.js';
 import { floorTileKey } from '../handlers/building/BenchAndFloorHandler.js';
 import { getStructurePlacementSpec } from '../handlers/building/StructurePlacementMeta.js';
-import { getWallHalfExtents } from '../handlers/building/StructureWallOcclusionHelper.js';
+import {
+  clearWallColliderCore,
+  getWallDefaultThickness,
+  registerWallColliderCore
+} from '../handlers/building/StructuralWallHelper.js';
+import { recomputeAndSyncStructuralBuildingsCore } from '../handlers/building/StructuralBuildingDamageHandler.js';
 import { snapGridLine, snapTileCenter, type WorldRoomContext } from '../handlers/roomContext.js';
 import { NPC_CLAN_SPECS, type NpcClanId, type NpcTribeCamp } from './npcTribeTypes.js';
 
-interface WallSpec { dx: number; dy: number; orientation: WallOrientation; length?: number; }
+interface WallSpec { dx: number; dy: number; orientation: WallOrientation; length?: number; wallTier?: WallTier; }
 interface StructSpec { kind: StructureKind; dx: number; dy: number; rot?: RotationQuarter; }
 interface ChestSpec { dx: number; dy: number; variant?: 'chest' | 'barrel'; }
 interface TorchSpec { dx: number; dy: number; orientation?: WallOrientation; }
@@ -33,6 +39,17 @@ interface NpcBaseTemplate {
 }
 
 const G = CONFIG.BUILD_GRID_SIZE; // 64px
+
+/** Generates a 2x2 enclosed Structural Cabin (Build Walls + 1x1 Wall Door) spanning tiles [c0..c0+1] x [r0..r0+1]. */
+function buildCabinWalls(c0: number, r0: number): WallSpec[] {
+  return [
+    { dx: (c0 + 1) * G, dy: r0 * G, orientation: 'h', length: 128, wallTier: 'build' },
+    { dx: c0 * G, dy: (r0 + 1) * G, orientation: 'v', length: 128, wallTier: 'build' },
+    { dx: (c0 + 2) * G, dy: (r0 + 1) * G, orientation: 'v', length: 128, wallTier: 'build' },
+    { dx: (c0 + 0.5) * G, dy: (r0 + 2) * G, orientation: 'h', length: 64, wallTier: 'build' },
+    { dx: (c0 + 1.5) * G, dy: (r0 + 2) * G, orientation: 'h', length: 64, wallTier: 'build_door' }
+  ];
+}
 
 /**
  * Destroys all natural trees, stones/coal rocks, and bushes across an NPC Tribe's
@@ -127,11 +144,11 @@ const TEMPLATES: Record<NpcClanId, NpcBaseTemplate> = {
       { dx: 4 * G, dy: 0, orientation: 'v' },
       { dx: 4 * G, dy: 2 * G, orientation: 'v' },
       { dx: -3 * G, dy: 4 * G, orientation: 'h' },
-      { dx: 3 * G, dy: 4 * G, orientation: 'h' }
+      { dx: 3 * G, dy: 4 * G, orientation: 'h' },
+      ...buildCabinWalls(-3, -3)
     ],
     structures: [
       { kind: 'wall_gate', dx: 0, dy: 4 * G, rot: 0 },
-      { kind: 'hut_box', dx: -2 * G, dy: -1.5 * G, rot: 0 },
       { kind: 'watchtower', dx: 2.5 * G, dy: -2.5 * G, rot: 0 },
       { kind: 'campfire', dx: 2 * G, dy: 1.5 * G, rot: 0 }
     ],
@@ -143,9 +160,9 @@ const TEMPLATES: Record<NpcClanId, NpcBaseTemplate> = {
       { dx: -1.5 * G, dy: 4 * G, orientation: 'h' },
       { dx: 1.5 * G, dy: 4 * G, orientation: 'h' }
     ],
-    floors: []
+    floors: [{ minTileX: -3, maxTileX: -2, minTileY: -3, maxTileY: -2, kind: 'wooden_tile' }]
   },
-  // 2. Stonehearth Courtyard Bastion: Connected Stone Floor plaza, staggered bastions, twin Watchtowers, Round Hut, Well
+  // 2. Stonehearth Courtyard Bastion: Connected Stone Floor plaza, Structural Cabin, twin Watchtowers, Well
   ward: {
     totemOffset: { dx: 0, dy: 0 },
     walls: [
@@ -154,10 +171,10 @@ const TEMPLATES: Record<NpcClanId, NpcBaseTemplate> = {
       { dx: -4 * G, dy: -1.5 * G, orientation: 'v' },
       { dx: 4 * G, dy: 1.5 * G, orientation: 'v' },
       { dx: -1.5 * G, dy: 4 * G, orientation: 'h' },
-      { dx: 1.5 * G, dy: 4 * G, orientation: 'h' }
+      { dx: 1.5 * G, dy: 4 * G, orientation: 'h' },
+      ...buildCabinWalls(-3, -3)
     ],
     structures: [
-      { kind: 'hut', dx: -2 * G, dy: -1.5 * G, rot: 0 },
       { kind: 'watchtower', dx: -3 * G, dy: 2.5 * G, rot: 0 },
       { kind: 'watchtower', dx: 3 * G, dy: -2.5 * G, rot: 0 },
       { kind: 'well_water', dx: 2 * G, dy: 1.5 * G, rot: 0 },
@@ -170,7 +187,7 @@ const TEMPLATES: Record<NpcClanId, NpcBaseTemplate> = {
     ],
     floors: [{ minTileX: -3, maxTileX: 2, minTileY: -3, maxTileY: 2, kind: 'stone_tile' }]
   },
-  // 3. Sunstalker Timber-Deck Outpost: Wooden Floor war-court, twin 3x3 Box Huts, flanking palisades, Barrels & Benches
+  // 3. Sunstalker Timber-Deck Outpost: Wooden Floor war-court, twin Structural Cabins, Barrels & Benches
   sun: {
     totemOffset: { dx: 0, dy: -0.5 * G },
     walls: [
@@ -181,11 +198,11 @@ const TEMPLATES: Record<NpcClanId, NpcBaseTemplate> = {
       { dx: 4.5 * G, dy: -1 * G, orientation: 'v' },
       { dx: 4.5 * G, dy: 1 * G, orientation: 'v' },
       { dx: -2.5 * G, dy: 4 * G, orientation: 'h' },
-      { dx: 2.5 * G, dy: 4 * G, orientation: 'h' }
+      { dx: 2.5 * G, dy: 4 * G, orientation: 'h' },
+      ...buildCabinWalls(-3, -2),
+      ...buildCabinWalls(1, -2)
     ],
     structures: [
-      { kind: 'hut_box', dx: -2.5 * G, dy: -1 * G, rot: 0 },
-      { kind: 'hut_box', dx: 2.5 * G, dy: -1 * G, rot: 0 },
       { kind: 'campfire', dx: 0, dy: 2 * G, rot: 0 },
       { kind: 'bench_chair', dx: 0, dy: 3 * G, rot: 0 }
     ],
@@ -200,7 +217,7 @@ const TEMPLATES: Record<NpcClanId, NpcBaseTemplate> = {
     ],
     floors: [{ minTileX: -3, maxTileX: 3, minTileY: -2, maxTileY: 2, kind: 'wooden_tile' }]
   },
-  // 4. Ironbough Timber Compound: 3 Structurally Scattered 3x3 Timber Box Huts + Open Courtyard Plaza + Gate + Watchtower
+  // 4. Ironbough Timber Compound: 3 Structural Cabins + Open Courtyard Plaza + Gate + Watchtower
   iron: {
     totemOffset: { dx: 0, dy: 0 },
     walls: [
@@ -213,13 +230,13 @@ const TEMPLATES: Record<NpcClanId, NpcBaseTemplate> = {
       { dx: 5 * G, dy: -3 * G, orientation: 'v' },
       { dx: 5 * G, dy: 3 * G, orientation: 'v' },
       { dx: -3.5 * G, dy: 5 * G, orientation: 'h' },
-      { dx: 3.5 * G, dy: 5 * G, orientation: 'h' }
+      { dx: 3.5 * G, dy: 5 * G, orientation: 'h' },
+      ...buildCabinWalls(-4, -4),
+      ...buildCabinWalls(2, -4),
+      ...buildCabinWalls(-4, 1)
     ],
     structures: [
       { kind: 'wall_gate', dx: 0, dy: 5 * G, rot: 0 },
-      { kind: 'hut_box', dx: -3 * G, dy: -3 * G, rot: 0 },
-      { kind: 'hut_box', dx: 3 * G, dy: -3 * G, rot: 0 },
-      { kind: 'hut_box', dx: -3 * G, dy: 2.5 * G, rot: 3 },
       { kind: 'watchtower', dx: 3.5 * G, dy: 2.5 * G, rot: 0 },
       { kind: 'campfire', dx: 0, dy: 2.5 * G, rot: 0 },
       { kind: 'composter', dx: -0.5 * G, dy: -3.5 * G, rot: 0 },
@@ -233,7 +250,11 @@ const TEMPLATES: Record<NpcClanId, NpcBaseTemplate> = {
       { dx: -1.5 * G, dy: 5 * G, orientation: 'h' },
       { dx: 1.5 * G, dy: 5 * G, orientation: 'h' }
     ],
-    floors: []
+    floors: [
+      { minTileX: -4, maxTileX: -3, minTileY: -4, maxTileY: -3, kind: 'wooden_tile' },
+      { minTileX: 2, maxTileX: 3, minTileY: -4, maxTileY: -3, kind: 'wooden_tile' },
+      { minTileX: -4, maxTileX: -3, minTileY: 1, maxTileY: 2, kind: 'wooden_tile' }
+    ]
   }
 };
 
@@ -336,17 +357,21 @@ export function materializeNpcBase(
   camp.totemId = totem.id;
   ctx.emitRosterEvent({ type: 'TOTEM_PLACED', totem: ctx.totemService.serializeTotem(totem) });
 
-  // 3. Palisade Walls
+  // 3. Palisade Wall Fences & Structural Cabin Walls
+  const campWalls: WorldPlacedWall[] = [];
   for (const w of tpl.walls) {
-    const wx = snapGridLine(centerX + w.dx);
-    const wy = snapGridLine(centerY + w.dy);
     const length = w.length ?? CONFIG.WALL_LENGTH;
-    const thickness = CONFIG.WALL_THICKNESS;
+    const is1x1 = length <= CONFIG.WALL_1X1_LENGTH + 4;
+    const wx = is1x1 && w.orientation === 'h' ? snapTileCenter(centerX + w.dx) : snapGridLine(centerX + w.dx);
+    const wy = is1x1 && w.orientation === 'v' ? snapTileCenter(centerY + w.dy) : snapGridLine(centerY + w.dy);
+    const thickness = getWallDefaultThickness(w.wallTier);
     const wall: WorldPlacedWall = {
       id: ctx.nextWallId(),
       x: wx,
       y: wy,
       orientation: w.orientation,
+      ...(w.wallTier ? { wallTier: w.wallTier } : {}),
+      ...(w.wallTier === 'build_door' ? { doorOpen: false } : {}),
       length,
       thickness,
       hp: 420,
@@ -357,13 +382,15 @@ export function materializeNpcBase(
       lastDamagedAt: 0
     };
     ctx.placedWalls.set(wall.id, wall);
-    const { halfW, halfH } = getWallHalfExtents(wall);
-    ctx.world.addBoxCollider({ kind: 'wall', id: wall.id, x: wall.x, y: wall.y, halfW, halfH });
+    campWalls.push(wall);
     camp.wallIds.push(wall.id);
     ctx.emitRosterEvent({ type: 'WALL_PLACED', wall });
   }
+  for (let i = 0; i < campWalls.length; i++) {
+    registerWallColliderCore(ctx, campWalls[i]);
+  }
 
-  // 4. Multi-Tile Structures (Huts, Townhall, Watchtowers, Campfires, Gates, Wells, etc.)
+  // 4. Multi-Tile Structures (Watchtowers, Campfires, Gates, Wells, etc.)
   for (const st of tpl.structures) {
     const stSpec = getStructurePlacementSpec(st.kind);
     const sx = st.kind === 'wall_gate' ? snapGridLine(centerX + st.dx) : snapTileCenter(centerX + st.dx);
@@ -376,8 +403,8 @@ export function materializeNpcBase(
       tilesW: stSpec.tilesW,
       tilesH: stSpec.tilesH,
       rotationQuarter: st.rot ?? 0,
-      hp: Math.min(stSpec.maxHp, st.kind === 'townhall' ? 1400 : 520),
-      maxHp: Math.min(stSpec.maxHp, st.kind === 'townhall' ? 1400 : 520),
+      hp: Math.min(stSpec.maxHp, 520),
+      maxHp: Math.min(stSpec.maxHp, 520),
       ownerId,
       tribeId,
       createdAt: now,
@@ -440,6 +467,7 @@ export function materializeNpcBase(
     ctx.emitRosterEvent({ type: 'TORCH_PLACED', torch });
   }
 
+  recomputeAndSyncStructuralBuildingsCore(ctx, { suppressCollapseVfx: true });
   return camp;
 }
 
@@ -457,9 +485,8 @@ export function dematerializeNpcBase(
   for (const wid of camp.wallIds) {
     const w = ctx.placedWalls.get(wid);
     if (!w) continue;
-    const { halfW, halfH } = getWallHalfExtents(w);
     ctx.placedWalls.delete(wid);
-    ctx.world.removeBoxCollider('wall', w.id, w.x, w.y, halfW, halfH);
+    clearWallColliderCore(ctx, w.id, w.x, w.y, w.length);
     ctx.emitRosterEvent({ type: 'WALL_HIT', id: w.id, hp: 0, maxHp: w.maxHp, destroyed: true });
   }
   for (const sid of camp.structureIds) {
@@ -493,4 +520,5 @@ export function dematerializeNpcBase(
       ctx.spawnGroundDrop(d.itemId, d.count, camp.centerX, camp.centerY);
     }
   }
+  recomputeAndSyncStructuralBuildingsCore(ctx, { suppressCollapseVfx: true });
 }

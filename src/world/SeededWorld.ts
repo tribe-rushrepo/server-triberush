@@ -17,7 +17,6 @@ import { getMainlandRiverSpeedMult, isPointInMainlandRiver } from './terrain/mai
 import { carveMainlandRiverCorridor } from './terrain/mainlandRiverCarve.js';
 import { resetSeededWorldSameSeedInPlace } from './terrain/worldNodeResetHelper.js';
 import { carveUndergroundPortalClearingsAndColliders, isPointInUndergroundPortalClearing } from './underground/portalClearingsAndColliders.js';
-import { buildBoxHutWallColliders } from './handlers/building/BoxHutInteriorHelper.js';
 import {
   ARCHIPELAGO_ISLANDS, MAINLAND_LEGACY_OFFSET, SHALLOW_SEA_MAX_RATIO, clampFootPositionWithPiers,
   classifyArchipelagoPoint, getArchipelagoRadialRatioFast, getArchipelagoSpeedMultFast, getDockHutWingBoxes,
@@ -375,40 +374,6 @@ export class SeededWorld {
         }
       }
     }
-  }
-
-  public registerBoxHutColliders(structureId: number, x: number, y: number, rotationQuarter = 0): void {
-    this.removeBoxHutColliders(structureId, x, y);
-    const walls = buildBoxHutWallColliders(structureId, x, y, (rotationQuarter & 3) as 0 | 1 | 2 | 3);
-    for (let i = 0; i < walls.length; i++) this.addBoxCollider(walls[i]);
-  }
-
-  public removeBoxHutColliders(structureId: number, x: number, y: number): void {
-    this.removeBoxCollider('structure', structureId, x, y, 102, 102);
-    this.removeSolidCollider('structure', structureId, x, y, 102);
-  }
-
-  public registerHutColliders(structureId: number, x: number, y: number, rotationQuarter = 0): void {
-    const ringRadius = 72;
-    const segRadius = 15;
-    const totalSegments = 12;
-    const doorAngle = Math.PI / 2 + (rotationQuarter * Math.PI) / 2;
-    for (let i = 0; i < totalSegments; i++) {
-      const ang = (i / totalSegments) * Math.PI * 2;
-      const diffFromDoor = Math.abs(Math.atan2(Math.sin(ang - doorAngle), Math.cos(ang - doorAngle)));
-      if (diffFromDoor < 0.56) continue;
-      this.addSolidCollider({
-        kind: 'structure',
-        id: structureId,
-        x: x + Math.cos(ang) * ringRadius,
-        y: y + Math.sin(ang) * ringRadius,
-        radius: segRadius
-      });
-    }
-  }
-
-  public removeHutColliders(structureId: number, x: number, y: number): void {
-    this.removeSolidCollider('structure', structureId, x, y, 102);
   }
 
   public registerWatchtowerColliders(structureId: number, x: number, y: number, rotationQuarter = 0): void {

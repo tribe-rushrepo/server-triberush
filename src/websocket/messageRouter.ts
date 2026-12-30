@@ -354,10 +354,6 @@ export async function dispatchClientMessage(
       sendNoticeIfError(ctx, worldRoom.handleRemoveTotem(playerId, msg.totemId));
       return;
     }
-    case 'SET_HUT_HOME': {
-      sendNoticeIfError(ctx, worldRoom.handleSetHutHome(playerId, msg.structureId));
-      return;
-    }
     case 'SAVE_BLUEPRINT_BUILD': {
       sendNoticeIfError(ctx, worldRoom.handleSaveBlueprintBuild(playerId));
       return;
@@ -463,6 +459,10 @@ export async function dispatchClientMessage(
     }
     case 'TOGGLE_WALL_GATE': {
       sendNoticeIfError(ctx, worldRoom.handleToggleWallGate(playerId, msg.structureId));
+      return;
+    }
+    case 'TOGGLE_WALL_DOOR': {
+      sendNoticeIfError(ctx, worldRoom.handleToggleWallDoor(playerId, msg.wallId));
       return;
     }
     case 'SIT_BENCH': {

@@ -263,11 +263,10 @@ export interface WorldPlacedTorch {
   createdAt: number;
 }
 
+export * from './structuralTypes.js';
 export type WallOrientation = 'h' | 'v';
 export type StructureKind =
-  | 'hut'
-  | 'hut_box'
-  | 'townhall'
+  | 'townhall_pillar'
   | 'bench_chair'
   | 'windmill'
   | 'composter'
@@ -281,7 +280,7 @@ export type StructureKind =
   | 'furnace'
   | 'dock_hut';
 export type RotationQuarter = 0 | 1 | 2 | 3;
-export type WallTier = 'wood' | 'stone';
+export type WallTier = 'wood' | 'stone' | 'build' | 'build_door';
 export type StationFuelKind = 'stick' | 'wood' | 'coal';
 
 export interface WorldPirateBoat {
@@ -328,6 +327,9 @@ export interface WorldPlacedWall {
   millMode?: 'rice' | 'flour';
   millNextBatchAt?: number;
   gateOpen?: boolean;
+  doorOpen?: boolean;
+  buildingId?: number | null;
+  hpRatio?: number;
 }
 
 export interface WorldPlacedStructure {
@@ -365,6 +367,9 @@ export interface WorldPlacedStructure {
   millMode?: 'rice' | 'flour';
   millNextBatchAt?: number;
   gateOpen?: boolean;
+  doorOpen?: boolean;
+  buildingId?: number | null;
+  hpRatio?: number;
 }
 
 export type TotemHuntCounts = Partial<Record<AnimalKind, number>>;
@@ -416,18 +421,11 @@ export interface LeaderboardEntry {
 }
 
 export interface WatchtowerRadarBlip {
-  shortId: number;
-  x: number;
-  y: number;
-  tribeTag: string | null;
+  shortId: number; x: number; y: number; tribeTag: string | null;
 }
 
 export interface TribeMemberPositionBlip {
-  shortId: number;
-  username: string;
-  x: number;
-  y: number;
-  colorIndex: number;
+  shortId: number; username: string; x: number; y: number; colorIndex: number;
 }
 
 export interface SavedBlueprintWallItem {
@@ -436,6 +434,8 @@ export interface SavedBlueprintWallItem {
   orientation: WallOrientation;
   wallTier?: WallTier;
   length?: number;
+  doorOpen?: boolean;
+  hpRatio?: number;
   hp?: number;
 }
 
@@ -689,7 +689,7 @@ export interface ActiveWorldPlayer {
   aboardBoatId?: number | null; boatLocalX?: number; boatLocalY?: number;
   aboardTankId?: number | null; aboardTankSeat?: TankSeatRole | null;
   aboardViperId?: number | null; aboardViperSeat?: ViperSeatRole | null; isAirborneInViper?: boolean;
-  lastUrchinPrickAt?: number; waterBucketCharges?: number; lastHoeAt?: number; lastShovelDigAt?: number;
+  lastUrchinPrickAt?: number; waterBucketCharges?: number; lastHoeAt?: number;
   seatedBenchId?: number | null; seatedSeatIdx?: 0 | 1;
   worldLayer?: WorldLayerKind; worldLayerInstanceId?: number;
   surfaceReturnX?: number; surfaceReturnY?: number; undergroundPortalCooldownUntil?: number;

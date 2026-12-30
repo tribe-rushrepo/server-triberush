@@ -565,7 +565,7 @@ describe('3x Archipelago Expansion, Snow Biome, Tallgrass Fields, Totem Auto-Cle
     assert.equal(deer.hp, hpBefore - 25);
   });
 
-  it('replaces NPC Tribe Townhall with scattered Timber Box Huts and spawns all garrison NPCs outside enclosed structures', () => {
+  it('builds NPC Tribe camps with custom enclosed structural cabins and spawns all garrison NPCs outside enclosed structures', () => {
     const room = new WorldRoom(282819);
     const ctx = room.getRoomContext();
     const now = Date.now();
@@ -580,13 +580,16 @@ describe('3x Archipelago Expansion, Snow Biome, Tallgrass Fields, Totem Auto-Cle
         .filter((s): s is NonNullable<typeof s> => Boolean(s));
 
       assert.equal(
-        campStructs.some((s) => s.kind === 'townhall'),
+        campStructs.some((s) => (s.kind as string) === 'townhall' || (s.kind as string) === 'hut_box' || (s.kind as string) === 'hut'),
         false,
-        `NPC clan ${clans[i]} must not spawn a Townhall`
+        `NPC clan ${clans[i]} must not spawn retired Townhall or pre-built Huts`
       );
+      const campBuildings = Array.from(room.structuralRoofEngine.buildingsById.values())
+        .filter((b) => b.tribeId === camp.tribeId);
       if (clans[i] === 'iron') {
-        const boxHuts = campStructs.filter((s) => s.kind === 'hut_box');
-        assert.ok(boxHuts.length >= 3, `Iron NPC clan must spawn >= 3 scattered Timber Box Huts, got ${boxHuts.length}`);
+        assert.ok(campBuildings.length >= 3, `Iron NPC clan must spawn >= 3 enclosed structural cabins, got ${campBuildings.length}`);
+      } else {
+        assert.ok(campBuildings.length >= 1, `NPC clan ${clans[i]} must spawn at least 1 enclosed structural cabin`);
       }
       for (const npcId of camp.npcIds) {
         const npc = room.npcTribeService.npcsById.get(npcId)!;
@@ -670,7 +673,7 @@ describe('3x Archipelago Expansion, Snow Biome, Tallgrass Fields, Totem Auto-Cle
       },
       walls: [],
       structures: [{
-        id: 2, kind: 'hut_box', x: hitRock.x, y: hitRock.y, tilesW: 3, tilesH: 3, rotationQuarter: 0,
+        id: 2, kind: 'windmill', x: hitRock.x, y: hitRock.y, tilesW: 3, tilesH: 3, rotationQuarter: 0,
         hp: 260, maxHp: 260, ownerId: chief.id, tribeId, createdAt: now, lastDamagedAt: 0
       }],
       chests: [],

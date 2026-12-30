@@ -196,12 +196,12 @@ test('Phase 24: Structure Wall-Occlusion Fix prevents melee swings from hitting 
   defender.inventory[0] = { itemId: 'tribe_totem', count: 1 };
   assert.equal(room.handleUseOrPlaceItem(defender.id, totX, totY).ok, true);
 
-  // Place a 3x3 Hut Box at (clearX + 192, clearY) and a vertical Wooden Wall directly in front of it at (clearX + 64, clearY)!
+  // Place a 3x3 Windmill at (clearX + 192, clearY) and a vertical Wooden Wall Fence directly in front of it!
   const hutX = snapTileCenter(totX + 192);
   const hutY = snapTileCenter(totY);
   const wallX = snapGridLine(hutX - 96);
   const wallY = snapGridLine(hutY);
-  defender.inventory[1] = { itemId: 'hut_box', count: 1 };
+  defender.inventory[1] = { itemId: 'windmill', count: 1 };
   defender.activeSlot = 1;
   defender.x = hutX - 64;
   defender.y = hutY;
@@ -310,8 +310,12 @@ test('Phase 24: NPC Tribes spawn all 4 styles, honor <=7 cap, 1-day lifespan, Sp
   for (let i = 0; i < clans.length; i++) {
     const camp = room.npcTribeService.spawnCampAt(ctx, clans[i], clearX + i * 2000, clearY, 0, 2, now);
     assert.ok(ctx.placedTotems.get(camp.totemId)?.isNpcTribe);
-    assert.ok(camp.wallIds.length >= 6);
-    assert.ok(camp.structureIds.length >= 4);
+    assert.ok(camp.wallIds.length >= 10);
+    assert.ok(camp.structureIds.length >= 2);
+    assert.ok(
+      Array.from(room.structuralRoofEngine.buildingsById.values()).some((b) => b.tribeId === camp.tribeId),
+      `${clans[i]} camp must include at least 1 custom enclosed structural cabin`
+    );
     const dropsBefore = ctx.groundDrops.size;
     assert.equal(room.npcTribeService.onNpcTotemDestroyed(ctx, camp.totemId), true);
     assert.ok(ctx.groundDrops.size > dropsBefore, `${clans[i]} camp must drop treasury loot`);

@@ -1,5 +1,5 @@
 import { CONFIG } from '../config/index.js';
-import type { InventorySlotItem } from '../models/types.js';
+import type { CompletedBuildingStructure, InventorySlotItem } from '../models/types.js';
 import {
   decodeSlotTuple,
   encodeSlotTuple,
@@ -7,6 +7,33 @@ import {
 } from '../world/handlers/player/ToolDurabilityHelper.js';
 import type { WorldRoom } from '../world/WorldRoom.js';
 import { clearSuppressedRainforestBushesForHydratedRoom } from '../world/handlers/building/rainforestBushSuppressionHelper.js';
+import { computeEffectiveWallColliderBox } from '../world/handlers/building/StructuralWallHelper.js';
+
+export function registerHydratedWorldColliders(
+  room: WorldRoom,
+  savedStructuralBuildings: ReadonlyArray<Partial<CompletedBuildingStructure>> | undefined
+): void {
+  for (const totem of room.placedTotems.values()) {
+    if (totem.kind === 'banner' && totem.isHidden) continue;
+    room.world.addSolidCollider({ kind: 'totem', id: totem.id, x: totem.x, y: totem.y, radius: totem.radius });
+  }
+  for (const wall of room.placedWalls.values()) {
+    const box = computeEffectiveWallColliderBox(wall, room.placedWalls);
+    if (box) room.world.addBoxCollider(box);
+  }
+  for (const s of room.placedStructures.values()) {
+    room.registerHydratedStructureColliders(s);
+  }
+  room.structuralRoofEngine.hydrateSavedBuildingHps(
+    savedStructuralBuildings,
+    room.placedWalls,
+    room.placedFloorTiles,
+    room.placedStructures
+  );
+  for (const chest of room.placedChests.values()) {
+    room.world.addSolidCollider({ kind: 'chest', id: chest.id, x: chest.x, y: chest.y, radius: chest.radius });
+  }
+}
 
 export function encodeChestSlots(slots: ReadonlyArray<InventorySlotItem | null>): EncodedSlotTuple[] {
   const items: EncodedSlotTuple[] = [];

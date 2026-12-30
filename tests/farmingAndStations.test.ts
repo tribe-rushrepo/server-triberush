@@ -16,9 +16,9 @@ function createFarmingHarness() {
   const playerEvents: Array<{ playerId: string; payload: Record<string, unknown> }> = [];
   const rosterEvents: Array<Record<string, unknown>> = [];
   room.setCallbacks({
-    onBinarySnapshot: () => {},
+    onBinarySnapshot: () => { },
     onPlayerEvent: (pid, payload) => playerEvents.push({ playerId: pid, payload }),
-    onProximityEvent: () => {},
+    onProximityEvent: () => { },
     onRosterEvent: (payload) => rosterEvents.push(payload)
   });
 
@@ -205,7 +205,7 @@ test('Phase 21 Farming: Reach limits, bidirectional no-soil-on-structures, Picka
   assert.equal(ctx.farmingService.tiles.has(key), false);
 });
 
-test('Phase 21 Structures: Box Hut Home, Windmill (2 Wheat -> 1 Rice + Reach), Composter (Random -> Corn/Potato) & Cooking', () => {
+test('Farming Stations: Windmill (2 Wheat -> 1 Rice + Reach), Composter (Random -> Corn/Potato) & Cooking', () => {
   const { room, ctx, join, clearX, clearY } = createFarmingHarness();
   const p = join({ id: 'builder-1', username: 'Miller', elo: 1200, isAdmin: false });
   p.x = clearX;
@@ -215,15 +215,6 @@ test('Phase 21 Structures: Box Hut Home, Windmill (2 Wheat -> 1 Rice + Reach), C
   p.inventory[0] = { itemId: 'tribe_totem', count: 1 };
   p.activeSlot = 0;
   assert.equal(room.handleUseOrPlaceItem(p.id, snapTileCenter(clearX - 192), clearY).ok, true);
-
-  // Place 3x3 Timber Box Hut & Set Home Respawn
-  p.inventory[0] = { itemId: 'hut_box', count: 1 };
-  const hutRes = room.handleUseOrPlaceItem(p.id, snapTileCenter(clearX + 128), clearY, undefined, 1);
-  assert.equal(hutRes.ok, true);
-  assert.equal(hutRes.structure?.kind, 'hut_box');
-  const setHome = room.handleSetHutHome(p.id, hutRes.structure!.id);
-  assert.equal(setHome.ok, true);
-  assert.equal(p.homeHutId, hutRes.structure!.id);
 
   // Place 3x3 Grain Windmill & verify 185px reach + 2 Wheat -> 3 Grain Rice milling
   p.x = clearX;

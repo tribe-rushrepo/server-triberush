@@ -51,7 +51,7 @@ export const BUILDABLE_ITEMS: readonly Omit<ItemDefinition, 'netId'>[] = [
   },
   {
     id: 'wooden_wall',
-    name: 'Wooden Wall',
+    name: 'Wooden Wall Fence',
     category: 'Build',
     maxStack: 32,
     iconKey: 'wooden_wall',
@@ -73,7 +73,7 @@ export const BUILDABLE_ITEMS: readonly Omit<ItemDefinition, 'netId'>[] = [
   },
   {
     id: 'wooden_wall_1x1',
-    name: 'Wooden Wall (1x1)',
+    name: 'Wooden Wall Fence (1x1)',
     category: 'Build',
     maxStack: 32,
     iconKey: 'wooden_wall_1x1',
@@ -95,7 +95,7 @@ export const BUILDABLE_ITEMS: readonly Omit<ItemDefinition, 'netId'>[] = [
   },
   {
     id: 'wall_gate',
-    name: 'Wooden Wall Gate',
+    name: 'Wooden Fence Gate',
     category: 'Build',
     maxStack: 8,
     iconKey: 'wall_gate',
@@ -168,54 +168,24 @@ export const BUILDABLE_ITEMS: readonly Omit<ItemDefinition, 'netId'>[] = [
     }
   },
   {
+    // Retained solely as a deprecated netId placeholder so subsequent item netIds never shift.
     id: 'hut',
     name: 'Circular Hut',
     category: 'Build',
     maxStack: 1,
     iconKey: 'hut',
     handStyle: 'held_item',
-    placeable: {
-      kind: 'hut',
-      maxDistance: 210,
-      tilesW: 3,
-      tilesH: 3,
-      rotatable: false,
-      maxHp: 450,
-      requiresTotem: true
-    },
-    recipe: {
-      costs: [
-        { itemId: 'stone', count: 20 },
-        { itemId: 'wood', count: 50 }
-      ],
-      outputCount: 1,
-      station: 'hand'
-    }
+    deprecated: true
   },
   {
+    // Retained solely as a deprecated netId placeholder so subsequent item netIds never shift.
     id: 'hut_box',
     name: 'Timber Box Hut',
     category: 'Build',
     maxStack: 1,
     iconKey: 'hut_box',
     handStyle: 'held_item',
-    placeable: {
-      kind: 'hut_box',
-      maxDistance: 210,
-      tilesW: 3,
-      tilesH: 3,
-      rotatable: true,
-      maxHp: 520,
-      requiresTotem: true
-    },
-    recipe: {
-      costs: [
-        { itemId: 'wood', count: 45 },
-        { itemId: 'stone', count: 18 }
-      ],
-      outputCount: 1,
-      station: 'hand'
-    }
+    deprecated: true
   },
   {
     id: 'windmill',
@@ -484,30 +454,14 @@ export const BUILDABLE_ITEMS: readonly Omit<ItemDefinition, 'netId'>[] = [
     }
   },
   {
+    // Retained solely as a deprecated netId placeholder so subsequent item netIds never shift.
     id: 'townhall',
     name: 'Townhall',
     category: 'Build',
     maxStack: 1,
     iconKey: 'townhall',
     handStyle: 'held_item',
-    placeable: {
-      kind: 'townhall',
-      maxDistance: 340,
-      tilesW: 7,
-      tilesH: 6,
-      rotatable: true,
-      maxHp: 3200,
-      requiresTotem: true
-    },
-    recipe: {
-      costs: [
-        { itemId: 'wood', count: 150 },
-        { itemId: 'stone', count: 100 },
-        { itemId: 'rope', count: 50 }
-      ],
-      outputCount: 1,
-      station: 'hand'
-    }
+    deprecated: true
   },
   {
     id: 'bench_chair',
@@ -645,13 +599,13 @@ export const MASONRY_BUILDABLE_ITEMS: readonly Omit<ItemDefinition, 'netId'>[] =
     recipe: { costs: [{ itemId: 'stone', count: 45 }], outputCount: 1, station: 'hand' }
   },
   {
-    id: 'stone_wall', name: 'Stone Wall', category: 'Build', maxStack: 32,
+    id: 'stone_wall', name: 'Stone Wall Fence', category: 'Build', maxStack: 32,
     iconKey: 'stone_wall', handStyle: 'held_item',
     placeable: { kind: 'wall', wallTier: 'stone', maxDistance: 175, length: 128, thickness: 16, rotatable: true, maxHp: 5500, requiresTotem: true },
     recipe: { costs: [{ itemId: 'wood', count: 5 }, { itemId: 'stone', count: 15 }], outputCount: 1, station: 'hand' }
   },
   {
-    id: 'stone_wall_1x1', name: 'Stone Wall (1x1)', category: 'Build', maxStack: 32,
+    id: 'stone_wall_1x1', name: 'Stone Wall Fence (1x1)', category: 'Build', maxStack: 32,
     iconKey: 'stone_wall_1x1', handStyle: 'held_item',
     placeable: { kind: 'wall', wallTier: 'stone', maxDistance: 175, length: 64, thickness: 16, rotatable: true, maxHp: 3000, requiresTotem: true },
     recipe: { costs: [{ itemId: 'wood', count: 3 }, { itemId: 'stone', count: 8 }], outputCount: 1, station: 'hand' }
@@ -669,5 +623,39 @@ export const ADMIN_SPIRE_ITEMS: readonly Omit<ItemDefinition, 'netId'>[] = [
     id: 'admin_electric_spire', name: 'Obsidian Crucible Spire (Electric)', category: 'Build', maxStack: 4,
     iconKey: 'admin_electric_spire', handStyle: 'held_item', adminOnlyVehicle: true,
     placeable: { kind: 'admin_electric_spire', maxDistance: 460, tilesW: 2, tilesH: 2, maxHp: 50000, requiresTotem: false }
+  }
+];
+
+/** Structural custom-base pieces appended strictly at the tail of RAW_ALL_ITEMS to preserve existing netIds. */
+export const STRUCTURAL_BUILDABLE_ITEMS: readonly Omit<ItemDefinition, 'netId'>[] = [
+  {
+    id: 'build_wall_2x2', name: 'Build Wall (2x2)', category: 'Build', maxStack: 32,
+    iconKey: 'build_wall_2x2', handStyle: 'held_item',
+    placeable: { kind: 'wall', wallTier: 'build', maxDistance: 195, length: 128, thickness: 24, rotatable: true, maxHp: 350, requiresTotem: true },
+    recipe: { costs: [{ itemId: 'wood', count: 12 }, { itemId: 'stone', count: 8 }], outputCount: 1, station: 'hand' }
+  },
+  {
+    id: 'build_wall_1x1', name: 'Build Wall (1x1)', category: 'Build', maxStack: 32,
+    iconKey: 'build_wall_1x1', handStyle: 'held_item',
+    placeable: { kind: 'wall', wallTier: 'build', maxDistance: 195, length: 64, thickness: 24, rotatable: true, maxHp: 200, requiresTotem: true },
+    recipe: { costs: [{ itemId: 'wood', count: 6 }, { itemId: 'stone', count: 4 }], outputCount: 1, station: 'hand' }
+  },
+  {
+    id: 'wall_door_2x2', name: 'Wall Door (2x2)', category: 'Build', maxStack: 8,
+    iconKey: 'wall_door_2x2', handStyle: 'held_item',
+    placeable: { kind: 'wall', wallTier: 'build_door', maxDistance: 195, length: 128, thickness: 24, rotatable: true, maxHp: 400, requiresTotem: true },
+    recipe: { costs: [{ itemId: 'wood', count: 18 }, { itemId: 'stone', count: 8 }, { itemId: 'rope', count: 4 }], outputCount: 1, station: 'hand' }
+  },
+  {
+    id: 'wall_door', name: 'Wall Door (1x1)', category: 'Build', maxStack: 8,
+    iconKey: 'wall_door', handStyle: 'held_item',
+    placeable: { kind: 'wall', wallTier: 'build_door', maxDistance: 195, length: 64, thickness: 24, rotatable: true, maxHp: 250, requiresTotem: true },
+    recipe: { costs: [{ itemId: 'wood', count: 10 }, { itemId: 'stone', count: 4 }, { itemId: 'rope', count: 2 }], outputCount: 1, station: 'hand' }
+  },
+  {
+    id: 'townhall_pillar', name: 'Townhall Pillar', category: 'Build', maxStack: 1,
+    iconKey: 'townhall_pillar', handStyle: 'held_item',
+    placeable: { kind: 'townhall_pillar', maxDistance: 195, tilesW: 1, tilesH: 1, radius: 22, rotatable: false, maxHp: 600, requiresTotem: true },
+    recipe: { costs: [{ itemId: 'wood', count: 40 }, { itemId: 'stone', count: 40 }, { itemId: 'rope', count: 10 }], outputCount: 1, station: 'hand' }
   }
 ];

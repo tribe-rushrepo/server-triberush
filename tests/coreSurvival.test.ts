@@ -750,11 +750,11 @@ describe('3. Phase 5: Random Safe Spawning, 10s Spawn Protection, 15s Combat Mod
     assert.strictEqual(wtRes.ok, true);
     assert.strictEqual(wtRes.structure?.rotationQuarter, 2, 'Watchtower must preserve 4-way rotation');
 
-    leader.inventory[4] = { itemId: 'hut', count: 1 };
+    leader.inventory[4] = { itemId: 'cooking_pot', count: 1 };
     room.handleSelectSlot('king-1', 4);
-    const hutRes = room.handleUseOrPlaceItem('king-1', TEST_C - 160, TEST_C, undefined, 3);
-    assert.strictEqual(hutRes.ok, true);
-    assert.strictEqual(hutRes.structure?.rotationQuarter, 0, 'Non-Watchtower structures must stay fixed at rotation 0');
+    const potRes = room.handleUseOrPlaceItem('king-1', TEST_C - 160, TEST_C, undefined, 3);
+    assert.strictEqual(potRes.ok, true);
+    assert.strictEqual(potRes.structure?.rotationQuarter, 0, 'Non-rotatable structures must stay fixed at rotation 0');
 
     leader.inventory[5] = { itemId: 'campfire', count: 1 };
     room.handleSelectSlot('king-1', 5);

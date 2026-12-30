@@ -15,6 +15,8 @@ import { isPlayerOnSurfaceLayer } from '../player/playerStateGuards.js';
 import { snapGridLine, type WorldRoomContext } from '../roomContext.js';
 import { getStructureFootprintHalfExtents } from './BoxHutInteriorHelper.js';
 import { unregisterStructureCollidersCore } from './buildingLimitHelper.js';
+import { clearWallColliderCore, registerWallColliderCore } from './StructuralWallHelper.js';
+import { recomputeAndSyncStructuralBuildingsCore } from './StructuralBuildingDamageHandler.js';
 
 export interface PoleBannerActionResult {
   ok: boolean;
@@ -375,9 +377,7 @@ export function movePoleBannerBuildingCore(
       ctx.world.removeSolidCollider('totem', banner.id, banner.x, banner.y, banner.radius);
     }
     for (const w of movingWalls) {
-      const hw = w.orientation === 'h' ? w.length / 2 : w.thickness / 2;
-      const hh = w.orientation === 'h' ? w.thickness / 2 : w.length / 2;
-      ctx.world.removeBoxCollider('wall', w.id, w.x, w.y, hw, hh);
+      clearWallColliderCore(ctx, w.id, w.x, w.y, w.length);
     }
     for (const s of movingStructures) {
       unregisterStructureCollidersCore(ctx, s, { releaseBench: false });
@@ -397,9 +397,7 @@ export function movePoleBannerBuildingCore(
       });
     }
     for (const w of movingWalls) {
-      const hw = w.orientation === 'h' ? w.length / 2 : w.thickness / 2;
-      const hh = w.orientation === 'h' ? w.thickness / 2 : w.length / 2;
-      ctx.world.addBoxCollider({ kind: 'wall', id: w.id, x: w.x, y: w.y, halfW: hw, halfH: hh });
+      registerWallColliderCore(ctx, w);
     }
     for (const s of movingStructures) {
       ctx.registerStructureColliders(s);
@@ -597,6 +595,7 @@ export function movePoleBannerBuildingCore(
   for (const f of movingFarmland) {
     ctx.emitRosterEvent({ type: 'FARMLAND_UPDATED', tile: f });
   }
+  recomputeAndSyncStructuralBuildingsCore(ctx, { suppressCollapseVfx: true });
 
   const movedCount =
     movingWalls.length +

@@ -13,11 +13,11 @@ function createHarness() {
   const rosterEvents: Array<Record<string, unknown>> = [];
   const playerEvents: Array<{ playerId: string; payload: Record<string, unknown> }> = [];
   room.setCallbacks({
-    onBinarySnapshot: () => {},
+    onBinarySnapshot: () => { },
     onPlayerEvent: (playerId, payload) => {
       playerEvents.push({ playerId, payload });
     },
-    onProximityEvent: () => {},
+    onProximityEvent: () => { },
     onRosterEvent: (payload) => {
       rosterEvents.push(payload);
     }
@@ -52,14 +52,17 @@ function createHarness() {
   return { room, ctx, chief, clearX, clearY, rosterEvents, playerEvents };
 }
 
-test('Phase 23: Water Wheel & Shovels marked In Development and strictly blocked from crafting & building', () => {
+test('Water Wheel marked In Development and deprecated Shovels/Huts/Townhall completely removed from catalog and crafting', () => {
   const { room, chief, clearX, clearY } = createHarness();
   const catalog = getClientCatalogPayload();
-  for (const id of ['water_wheel', 'wooden_shovel', 'stone_shovel']) {
+  const wwDef = getItemDef('water_wheel');
+  assert.ok(wwDef?.inDevelopment, 'water_wheel must be marked inDevelopment: true');
+  assert.equal(catalog.find((c) => c.id === 'water_wheel')?.inDevelopment, true);
+
+  for (const id of ['wooden_shovel', 'stone_shovel', 'townhall', 'hut', 'hut_box']) {
     const def = getItemDef(id);
-    assert.ok(def?.inDevelopment, `${id} must be marked inDevelopment: true`);
-    const catEntry = catalog.find((c) => c.id === id);
-    assert.equal(catEntry?.inDevelopment, true, `${id} must expose inDevelopment in client catalog`);
+    assert.equal(def?.deprecated, true, `${id} must remain deprecated in-place for netId stability`);
+    assert.equal(catalog.some((c) => c.id === id), false, `${id} must be excluded from client catalog`);
   }
 
   chief.inventory[0] = { itemId: 'wood', count: 64 };
@@ -68,13 +71,11 @@ test('Phase 23: Water Wheel & Shovels marked In Development and strictly blocked
   chief.inventory[3] = { itemId: 'rope', count: 64 };
   chief.inventory[4] = { itemId: 'blueprint', count: 1 };
 
-  const craftWoodShovel = room.handleCraftItem(chief.id, 'wooden_shovel');
-  assert.equal(craftWoodShovel.ok, false);
-  assert.match(craftWoodShovel.error || '', /In Development/i);
-
-  const craftStoneShovel = room.handleCraftItem(chief.id, 'stone_shovel');
-  assert.equal(craftStoneShovel.ok, false);
-  assert.match(craftStoneShovel.error || '', /In Development/i);
+  assert.equal(room.handleCraftItem(chief.id, 'wooden_shovel').ok, false);
+  assert.equal(room.handleCraftItem(chief.id, 'stone_shovel').ok, false);
+  assert.equal(room.handleBlueprintPlaceBuild(chief.id, 'townhall', clearX, clearY).ok, false);
+  assert.equal(room.handleBlueprintPlaceBuild(chief.id, 'hut', clearX, clearY).ok, false);
+  assert.equal(room.handleBlueprintPlaceBuild(chief.id, 'hut_box', clearX, clearY).ok, false);
 
   const buildWaterWheel = room.handleBlueprintPlaceBuild(chief.id, 'water_wheel', clearX, clearY);
   assert.equal(buildWaterWheel.ok, false);
@@ -104,8 +105,8 @@ test('Phase 23: Boosted bird feather drop rates & Mallard Duck now drops feather
       onSpawnDrop: (itemId, count) => {
         drops.push({ itemId, count });
       },
-      onBroadcastProximityEvent: () => {},
-      onBroadcastGlobalEvent: () => {}
+      onBroadcastProximityEvent: () => { },
+      onBroadcastGlobalEvent: () => { }
     },
     Date.now(),
     undefined,
@@ -115,114 +116,72 @@ test('Phase 23: Boosted bird feather drop rates & Mallard Duck now drops feather
   assert.ok(featherDrop && featherDrop.count >= 2 && featherDrop.count <= 4, `Duck must drop 2-4 feathers, got ${JSON.stringify(drops)}`);
 });
 
-test('Phase 23: 7x6 Townhall recipe, hollow walkable interior with 3&4 doorway, rotation 7x6<->6x7, indoor Storage Barrel (+30 slots & Sign) + Bench Chair sitting', () => {
+test('Custom Enclosed Townhall Pillar building, indoor Storage Barrel (+30 slots & Sign) + Bench Chair 2-player sitting', () => {
   const { room, ctx, chief, clearX, clearY } = createHarness();
 
-  // 1. Verify exact Townhall recipe (150 wood, 100 stone, 50 rope) & 7x6 footprint
-  const thDef = getItemDef('townhall')!;
-  assert.equal(thDef.name, 'Townhall');
-  assert.equal(thDef.placeable?.tilesW, 7);
-  assert.equal(thDef.placeable?.tilesH, 6);
-  assert.deepEqual(thDef.recipe?.costs, [
-    { itemId: 'wood', count: 150 },
-    { itemId: 'stone', count: 100 },
-    { itemId: 'rope', count: 50 }
-  ]);
-
-  // 2. Place 7x6 Townhall via Blueprint (7 odd -> tile center X, 6 even -> grid line Y)
   chief.inventory[0] = { itemId: 'blueprint', count: 1 };
-  chief.inventory[1] = { itemId: 'wood', count: 64 };
-  chief.inventory[2] = { itemId: 'wood', count: 64 };
-  chief.inventory[3] = { itemId: 'wood', count: 32 };
-  chief.inventory[4] = { itemId: 'stone', count: 64 };
-  chief.inventory[5] = { itemId: 'stone', count: 64 };
-  chief.inventory[6] = { itemId: 'rope', count: 50 };
+  chief.inventory[1] = { itemId: 'wood', count: 256 };
+  chief.inventory[2] = { itemId: 'stone', count: 256 };
+  chief.inventory[3] = { itemId: 'rope', count: 64 };
   chief.activeSlot = 0;
 
-  const thX = snapTileCenter(clearX);
-  const thY = snapGridLine(clearY);
-  const thRes = room.handleBlueprintPlaceBuild(chief.id, 'townhall', thX, thY, undefined, 0);
-  assert.equal(thRes.ok, true, thRes.error);
-  const townhall = thRes.structure!;
-  assert.equal(townhall.kind, 'townhall');
-  assert.equal(townhall.tilesW, 7);
-  assert.equal(townhall.tilesH, 6);
+  // Build a 4x4 enclosed custom hall with Build Walls + 2x2 Wall Door + complete Wooden Floor Tiles
+  const hx = snapGridLine(clearX);
+  const hy = snapGridLine(clearY);
+  chief.x = hx;
+  chief.y = hy;
+  // North & South walls (each 4 tiles = two 2x2 walls)
+  assert.equal(room.handleBlueprintPlaceBuild(chief.id, 'build_wall_2x2', hx - 64, hy - 128, 'h').ok, true);
+  assert.equal(room.handleBlueprintPlaceBuild(chief.id, 'build_wall_2x2', hx + 64, hy - 128, 'h').ok, true);
+  assert.equal(room.handleBlueprintPlaceBuild(chief.id, 'build_wall_2x2', hx - 64, hy + 128, 'h').ok, true);
+  assert.equal(room.handleBlueprintPlaceBuild(chief.id, 'build_wall_2x2', hx + 64, hy + 128, 'h').ok, true);
+  // West wall (two 2x2 walls) & East wall (1x1 wall + 2x2 Wall Door + 1x1 wall)
+  assert.equal(room.handleBlueprintPlaceBuild(chief.id, 'build_wall_2x2', hx - 128, hy - 64, 'v').ok, true);
+  assert.equal(room.handleBlueprintPlaceBuild(chief.id, 'build_wall_2x2', hx - 128, hy + 64, 'v').ok, true);
+  assert.equal(room.handleBlueprintPlaceBuild(chief.id, 'build_wall_1x1', hx + 128, hy - 96, 'v').ok, true);
+  assert.equal(room.handleBlueprintPlaceBuild(chief.id, 'build_wall_1x1', hx + 128, hy + 96, 'v').ok, true);
+  const doorRes = room.handleBlueprintPlaceBuild(chief.id, 'wall_door_2x2', hx + 128, hy, 'v');
+  assert.equal(doorRes.ok, true, doorRes.error);
 
-  // Verify +X (East) entrance spans rows 3 & 4 (y = -60..+60) cleanly while outer East wings + West/North/South walls block
-  const isBlocked = (px: number, py: number) => {
-    const r = ctx.world.resolvePlayerPosition(px, py, 18);
-    return Math.hypot(r.x - px, r.y - py) > 1;
-  };
-  assert.equal(isBlocked(townhall.x + 212, townhall.y), false, 'East doorway center (rows 3 & 4) must be walkable');
-  assert.equal(isBlocked(townhall.x + 212, townhall.y - 32), false, 'East doorway row 3 must be walkable');
-  assert.equal(isBlocked(townhall.x + 212, townhall.y + 32), false, 'East doorway row 4 must be walkable');
-  assert.equal(isBlocked(townhall.x + 212, townhall.y - 120), true, 'East upper wall (rows 1 & 2) must block');
-  assert.equal(isBlocked(townhall.x + 212, townhall.y + 120), true, 'East lower wall (rows 5 & 6) must block');
-  assert.equal(isBlocked(townhall.x - 212, townhall.y), true, 'West rear wall must block');
-  assert.equal(isBlocked(townhall.x, townhall.y - 180), true, 'North wall must block');
-  assert.equal(isBlocked(townhall.x, townhall.y + 180), true, 'South wall must block');
+  for (let row = 0; row < 4; row++) {
+    for (let col = 0; col < 4; col++) {
+      const fx = hx - 96 + col * 64;
+      const fy = hy - 96 + row * 64;
+      chief.x = fx;
+      chief.y = fy;
+      assert.equal(room.handleBlueprintPlaceBuild(chief.id, 'wooden_tile', fx, fy).ok, true);
+    }
+  }
+  const hall = room.structuralRoofEngine.getBuildingAtPoint(hx - 32, hy - 32);
+  assert.ok(hall, '4x4 floored enclosed hall must auto-generate roof and building');
+  assert.equal(hall.maxHp, 1500, '4x4 completed building must have 1,500 shared max HP');
 
-  // Verify Blueprint rotation flips 7x6 -> 6x7 (entrance now on South +Y across cols 3 & 4) and rotates back cleanly
-  chief.x = townhall.x;
-  chief.y = townhall.y;
-  const rotTh1 = room.handleBlueprintRotateEntity(chief.id, 'structure', townhall.id);
-  assert.equal(rotTh1.ok, true, rotTh1.error);
-  assert.equal(townhall.tilesW, 6);
-  assert.equal(townhall.tilesH, 7);
-  assert.equal(isBlocked(townhall.x, townhall.y + 212), false, 'Rotated South doorway (cols 3 & 4) must be walkable');
-  assert.equal(isBlocked(townhall.x + 180, townhall.y), true, 'Rotated East side wall must block');
-  const rotThBack = room.handleBlueprintRotateEntity(chief.id, 'structure', townhall.id);
-  assert.equal(rotThBack.ok, true, rotThBack.error);
-  assert.equal(townhall.tilesW, 7);
-  assert.equal(townhall.tilesH, 6);
+  // Place 1x1 Townhall Pillar inside to designate it as Tribe Townhall
+  chief.x = hx - 32;
+  chief.y = hy - 32;
+  const pillarRes = room.handleBlueprintPlaceBuild(chief.id, 'townhall_pillar', hx - 32, hy - 32);
+  assert.equal(pillarRes.ok, true, pillarRes.error);
+  assert.equal(room.structuralRoofEngine.buildingsById.get(hall.id)?.isTownhall, true);
 
-  // Set Respawn Home inside Townhall
-  const homeRes = room.handleSetHutHome(chief.id, townhall.id);
-  assert.equal(homeRes.ok, true, homeRes.error);
-  assert.equal(chief.homeHutId, townhall.id);
-
-  // 3. Place Storage Barrel INSIDE the 6x6 Townhall, verify 30 slots, Display Sign, and Blueprint Store -> 'storage_barrel'!
-  chief.x = townhall.x;
-  chief.y = townhall.y + 40;
-  chief.inventory[1] = { itemId: 'wood', count: 32 };
-  chief.inventory[2] = { itemId: 'rope', count: 10 };
-  const barrelX = snapTileCenter(townhall.x - 96);
-  const barrelY = snapTileCenter(townhall.y - 96);
+  // Place Storage Barrel inside, verify 30 slots, Display Sign, and Blueprint Store -> 'storage_barrel'
+  const barrelX = hx - 96;
+  const barrelY = hy - 96;
+  chief.x = barrelX + 32;
+  chief.y = barrelY + 32;
   const barrelRes = room.handleBlueprintPlaceBuild(chief.id, 'storage_barrel', barrelX, barrelY);
-  assert.equal(barrelRes.ok, true, `Storage Barrel inside Townhall failed: ${barrelRes.error}`);
+  assert.equal(barrelRes.ok, true, `Storage Barrel inside custom hall failed: ${barrelRes.error}`);
   const barrel = barrelRes.chest!;
   assert.equal(barrel.variant, 'barrel');
   assert.equal(barrel.slots.length, CONFIG.CHEST_SLOTS);
-
-  // Set Display Sign on Storage Barrel
-  chief.x = barrel.x;
-  chief.y = barrel.y + 48;
   const signRes = room.handleSetChestSign(chief.id, barrel.id, 'wheat');
   assert.equal(signRes.ok, true, signRes.error);
   assert.equal(barrel.signItemId, 'wheat');
 
-  // 4. Place 2-tile Bench Chair in the OUTER CORNER of the 7x6 Townhall (-160, -160) & verify walls CANNOT be placed inside hallway!
-  chief.x = townhall.x - 128;
-  chief.y = townhall.y - 128;
-  chief.inventory[1] = { itemId: 'wood', count: 64 };
-  chief.inventory[3] = { itemId: 'stone', count: 20 };
-  const cornerBenchRes = room.handleBlueprintPlaceBuild(chief.id, 'bench_chair', snapGridLine(townhall.x - 160), snapTileCenter(townhall.y - 160), undefined, 0);
-  assert.equal(cornerBenchRes.ok, true, `Corner Bench inside Townhall failed: ${cornerBenchRes.error}`);
-  const wallInsideHall = room.handleBlueprintPlaceBuild(chief.id, 'wooden_wall', snapGridLine(townhall.x), snapGridLine(townhall.y), 'h', 0);
-  assert.equal(wallInsideHall.ok, false, 'Wall inside Townhall hallway must be blocked');
-  assert.match(wallInsideHall.error || '', /inside a structure/i);
-  const wall1x1InsideHall = room.handleBlueprintPlaceBuild(chief.id, 'wooden_wall_1x1', snapTileCenter(townhall.x - 64), snapGridLine(townhall.y), 'h', 0);
-  assert.equal(wall1x1InsideHall.ok, false, '1x1 Wall inside Townhall hallway must be blocked');
-  chief.x = townhall.x + 256;
-  chief.y = townhall.y;
-  const wallFlushOutside = room.handleBlueprintPlaceBuild(chief.id, 'wooden_wall', snapGridLine(townhall.x + 224), snapGridLine(townhall.y), 'v', 0);
-  assert.equal(wallFlushOutside.ok, true, `Exterior flush wall beside Townhall should remain allowed: ${wallFlushOutside.error}`);
-
-  // Also test rotatable Bench Chair & 2-player sitting inside Townhall
-  chief.x = townhall.x + 64;
-  chief.y = townhall.y;
-  const benchRes = room.handleBlueprintPlaceBuild(chief.id, 'bench_chair', snapGridLine(townhall.x + 64), snapTileCenter(townhall.y - 64), undefined, 0);
-  assert.equal(benchRes.ok, true, `Bench inside Townhall failed: ${benchRes.error}`);
+  // Place rotatable Bench Chair & test 2-player sitting + auto-stand on move
+  chief.x = hx + 32;
+  chief.y = hy;
+  const benchRes = room.handleBlueprintPlaceBuild(chief.id, 'bench_chair', hx + 64, hy - 32, undefined, 0);
+  assert.equal(benchRes.ok, true, `Bench inside custom hall failed: ${benchRes.error}`);
   const bench = benchRes.structure!;
   assert.equal(bench.tilesW, 2);
   assert.equal(bench.tilesH, 1);
@@ -232,7 +191,6 @@ test('Phase 23: 7x6 Townhall recipe, hollow walkable interior with 3&4 doorway, 
   assert.equal(bench.tilesW, 1);
   assert.equal(bench.tilesH, 2);
 
-  // Two players sit on the bench simultaneously; third player sees bench full; moving auto-stands!
   chief.x = bench.x + 48;
   chief.y = bench.y;
   const sit1 = room.handleSitBench(chief.id, bench.id);
@@ -254,12 +212,12 @@ test('Phase 23: 7x6 Townhall recipe, hollow walkable interior with 3&4 doorway, 
   assert.equal(sit3.ok, false);
   assert.match(sit3.error || '', /full/i);
 
-  // Chief moves -> automatically stands up on simulation tick!
   room.handleInputState(chief.id, 1, 0, 0, false, 1);
   room.stepSimulation(0.05);
   assert.equal(chief.seatedBenchId, null);
 
-  // Blueprint remove on Storage Barrel stores 'storage_barrel' (NOT 'wooden_chest')
+  chief.x = barrel.x + 32;
+  chief.y = barrel.y + 32;
   const rmBarrel = room.handleBlueprintRemoveEntity(chief.id, 'chest', barrel.id);
   assert.equal(rmBarrel.ok, true, rmBarrel.error);
   assert.equal(rmBarrel.storedItemId, 'storage_barrel');
@@ -367,43 +325,46 @@ test('Phase 23: Connected Wooden Tile (2 wood) & Stone Tile (2 stone) uncapped p
   }
 });
 
-test('Phase 23: Flying birds can soar over Townhall/Huts but NEVER land inside or enter enclosed structures', () => {
+test('Flying birds soar over custom enclosed buildings but NEVER land inside them', () => {
   const { room, ctx, chief, clearX, clearY } = createHarness();
   chief.inventory[0] = { itemId: 'blueprint', count: 1 };
-  chief.inventory[1] = { itemId: 'wood', count: 64 };
-  chief.inventory[2] = { itemId: 'wood', count: 64 };
-  chief.inventory[3] = { itemId: 'wood', count: 32 };
-  chief.inventory[4] = { itemId: 'stone', count: 64 };
-  chief.inventory[5] = { itemId: 'stone', count: 64 };
-  chief.inventory[6] = { itemId: 'rope', count: 50 };
+  chief.inventory[1] = { itemId: 'wood', count: 256 };
+  chief.inventory[2] = { itemId: 'stone', count: 256 };
   chief.activeSlot = 0;
 
-  const thRes = room.handleBlueprintPlaceBuild(chief.id, 'townhall', snapTileCenter(clearX), snapGridLine(clearY), undefined, 0);
-  assert.equal(thRes.ok, true, thRes.error);
-  const townhall = thRes.structure!;
+  const rx = snapGridLine(clearX);
+  const ry = snapGridLine(clearY);
+  chief.x = rx;
+  chief.y = ry;
+  assert.equal(room.handleBlueprintPlaceBuild(chief.id, 'build_wall_2x2', rx, ry - 64, 'h').ok, true);
+  assert.equal(room.handleBlueprintPlaceBuild(chief.id, 'build_wall_2x2', rx, ry + 64, 'h').ok, true);
+  assert.equal(room.handleBlueprintPlaceBuild(chief.id, 'build_wall_2x2', rx - 64, ry, 'v').ok, true);
+  assert.equal(room.handleBlueprintPlaceBuild(chief.id, 'build_wall_2x2', rx + 64, ry, 'v').ok, true);
+  for (const [dx, dy] of [[-32, -32], [32, -32], [-32, 32], [32, 32]]) {
+    assert.equal(room.handleBlueprintPlaceBuild(chief.id, 'wooden_tile', rx + dx, ry + dy).ok, true);
+  }
+  assert.equal(room.structuralRoofEngine.isPointRoofed(rx - 32, ry - 32), true);
 
   const sparrow = ctx.animalService.animals.find((a) => a.kind === 'sparrow' && !a.isDead)!;
   assert.ok(sparrow, 'Expected a sparrow in world');
-  sparrow.x = townhall.x;
-  sparrow.y = townhall.y;
+  sparrow.x = rx - 32;
+  sparrow.y = ry - 32;
   sparrow.isAirborne = true;
   sparrow.birdPhaseUntil = Date.now() - 1000;
-  sparrow.wanderTargetX = townhall.x + 420;
-  sparrow.wanderTargetY = townhall.y;
-  chief.x = townhall.x;
-  chief.y = townhall.y;
+  sparrow.wanderTargetX = rx + 420;
+  sparrow.wanderTargetY = ry;
+  chief.x = rx - 32;
+  chief.y = ry - 32;
 
-  // Stepping simulation while sparrow is directly over Townhall must keep it airborne (flying OVER roof, never landing inside!)
   room.stepSimulation(0.05);
-  assert.equal(sparrow.isAirborne, true, 'Airborne bird over Townhall must NOT land inside the structure');
+  assert.equal(sparrow.isAirborne, true, 'Airborne bird over custom roofed building must NOT land inside');
 
-  // If a grounded bird somehow ends up inside a structure, it immediately lifts off instead of staying trapped indoors
-  sparrow.x = townhall.x;
-  sparrow.y = townhall.y;
+  sparrow.x = rx - 32;
+  sparrow.y = ry - 32;
   sparrow.isAirborne = false;
   sparrow.fleeUntil = 0;
   room.stepSimulation(0.05);
-  assert.equal(sparrow.isAirborne, true, 'Grounded bird caught inside Townhall must take off immediately');
+  assert.equal(sparrow.isAirborne, true, 'Grounded bird caught inside custom roofed building must take off immediately');
 });
 
 test('Phase 23: Floor tiles allowed on dry beach sand, strictly blocked on ocean/water/mud', () => {

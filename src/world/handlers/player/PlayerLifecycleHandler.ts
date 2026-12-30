@@ -300,13 +300,7 @@ export function joinPlayerCore(
         ? 'dev'
         : null;
 
-  const candidateHutId = stateSource ? stateSource.homeHutId : null;
-  const candidateStructKind = candidateHutId !== null ? ctx.placedStructures.get(candidateHutId)?.kind : undefined;
-  const restoredHomeHutId =
-    candidateHutId !== null &&
-    (resumed !== null || candidateStructKind === 'hut' || candidateStructKind === 'hut_box' || candidateStructKind === 'townhall')
-      ? candidateHutId
-      : null;
+  const restoredHomeHutId: number | null = null;
 
   const player: ActiveWorldPlayer = {
     id: profile.id,

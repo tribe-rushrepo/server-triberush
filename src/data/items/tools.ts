@@ -182,6 +182,7 @@ export const TOOL_ITEMS: readonly Omit<ItemDefinition, 'netId'>[] = [
     toolTier: 1
   },
   {
+    // Retained solely as a deprecated netId placeholder so subsequent item netIds never shift.
     id: 'wooden_shovel',
     name: 'Wooden Shovel',
     category: 'Tools',
@@ -190,25 +191,10 @@ export const TOOL_ITEMS: readonly Omit<ItemDefinition, 'netId'>[] = [
     handStyle: 'heavy_swing',
     trailTheme: 'wood',
     toolTier: 1,
-    maxDurability: 59,
-    inDevelopment: true,
-    combat: {
-      cooldownMs: 480,
-      durationMs: 340,
-      reach: 108,
-      treeDmg: 0,
-      bushDmg: 20,
-      rockDmg: 0,
-      combatDmg: 8,
-      knockback: 260
-    },
-    recipe: {
-      costs: [{ itemId: 'wood', count: 10 }],
-      outputCount: 1,
-      station: 'hand'
-    }
+    deprecated: true
   },
   {
+    // Retained solely as a deprecated netId placeholder so subsequent item netIds never shift.
     id: 'stone_shovel',
     name: 'Stone Shovel',
     category: 'Tools',
@@ -217,26 +203,7 @@ export const TOOL_ITEMS: readonly Omit<ItemDefinition, 'netId'>[] = [
     handStyle: 'heavy_swing',
     trailTheme: 'stone',
     toolTier: 2,
-    maxDurability: 131,
-    inDevelopment: true,
-    combat: {
-      cooldownMs: 420,
-      durationMs: 310,
-      reach: 112,
-      treeDmg: 0,
-      bushDmg: 28,
-      rockDmg: 0,
-      combatDmg: 11,
-      knockback: 290
-    },
-    recipe: {
-      costs: [
-        { itemId: 'wood', count: 10 },
-        { itemId: 'stone', count: 7 }
-      ],
-      outputCount: 1,
-      station: 'hand'
-    }
+    deprecated: true
   }
 ];
 

@@ -39,6 +39,7 @@ import type { NpcTribeService } from '../npcs/NpcTribeService.js';
 import type { UndergroundService } from '../underground/UndergroundService.js';
 import type { SeededWorld } from '../SeededWorld.js';
 import type { SpatialGrid } from '../SpatialGrid.js';
+import type { StructuralRoofEngine } from '../structuralRoofEngine.js';
 import type { SurvivalService } from '../SurvivalService.js';
 import type { TotemService } from '../TotemService.js';
 import type { TribeManager } from '../TribeManager.js';
@@ -84,6 +85,7 @@ export interface WorldRoomContext {
   readonly projectileService: ProjectileService;
   readonly npcTribeService: NpcTribeService;
   readonly undergroundService: UndergroundService;
+  readonly structuralRoofEngine: StructuralRoofEngine;
 
   readonly playersById: Map<string, ActiveWorldPlayer>;
   readonly playersByShortId: Map<number, ActiveWorldPlayer>;

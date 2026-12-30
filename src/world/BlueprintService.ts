@@ -2,18 +2,9 @@ import fs from 'fs';
 import path from 'path';
 import { CONFIG } from '../config/index.js';
 import type {
-  ActiveWorldPlayer,
-  BlueprintStoredBuilds,
-  ItemId,
-  SavedBaseBlueprintSlot,
-  WorldFarmlandTile,
-  WorldFloorTile,
-  WorldPlacedChest,
-  WorldPlacedObsidianSpire,
-  WorldPlacedStructure,
-  WorldPlacedTorch,
-  WorldPlacedTotem,
-  WorldPlacedWall
+  ActiveWorldPlayer, BlueprintStoredBuilds, ItemId, SavedBaseBlueprintSlot, WorldFarmlandTile,
+  WorldFloorTile, WorldPlacedChest, WorldPlacedObsidianSpire, WorldPlacedStructure,
+  WorldPlacedTorch, WorldPlacedTotem, WorldPlacedWall
 } from '../models/types.js';
 import type { TotemService } from './TotemService.js';
 import { StoredBuildHpVault, type StoredBuildHpMap } from './StoredBuildHpVault.js';
@@ -50,9 +41,11 @@ interface PersistedBlueprintPayload {
 }
 
 const ALLOWED_STORED_BUILD_IDS = new Set<string>([
-  'tribe_totem', 'pole_banner', 'wooden_wall', 'wooden_wall_1x1', 'stone_wall', 'stone_wall_1x1', 'wall_gate',
+  'tribe_totem', 'pole_banner',
+  'wooden_wall', 'wooden_wall_1x1', 'stone_wall', 'stone_wall_1x1', 'wall_gate',
+  'build_wall_2x2', 'build_wall_1x1', 'wall_door_2x2', 'wall_door', 'townhall_pillar',
   'campfire', 'cooking_pot', 'furnace', 'wooden_chest', 'storage_barrel', 'torch',
-  'hut', 'hut_box', 'townhall', 'bench_chair', 'wooden_tile', 'stone_tile',
+  'bench_chair', 'wooden_tile', 'stone_tile',
   'windmill', 'composter', 'water_wheel', 'well_water', 'watchtower', 'dock_hut', 'pirate_boat'
 ]);
 
@@ -450,7 +443,7 @@ export class BlueprintService {
     let campfireCount = 0;
     let cookingPotCount = 0;
     for (const s of slot.structures) {
-      if (s.kind === 'hut' || s.kind === 'hut_box' || s.kind === 'townhall') hutCount++;
+      if (s.kind === 'townhall_pillar') hutCount++;
       else if (s.kind === 'watchtower') watchtowerCount++;
       else if (s.kind === 'campfire') campfireCount++;
       else if (s.kind === 'cooking_pot') cookingPotCount++;
@@ -618,8 +611,10 @@ export class BlueprintService {
         dx: w.x - anchorX,
         dy: w.y - anchorY,
         orientation: w.orientation,
-        ...(w.wallTier === 'stone' ? { wallTier: 'stone' as const } : {}),
+        ...(w.wallTier && w.wallTier !== 'wood' ? { wallTier: w.wallTier } : {}),
         ...(w.length !== CONFIG.WALL_LENGTH ? { length: w.length } : {}),
+        ...(w.doorOpen ? { doorOpen: true } : {}),
+        ...(typeof w.hpRatio === 'number' && w.hpRatio < 1 ? { hpRatio: Math.max(0.01, Math.min(1, w.hpRatio)) } : {}),
         ...(w.hp < w.maxHp ? { hp: Math.max(1, Math.round(w.hp)) } : {})
       })),
       structures: structures.map((s) => ({

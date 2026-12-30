@@ -3,6 +3,9 @@ import type { RotationQuarter, WallOrientation } from '../../../models/types.js'
 import { getEffectiveStructureTiles } from './BenchAndFloorHandler.js';
 import { doesWallOverlapAnyStructure } from './BoxHutInteriorHelper.js';
 import { unregisterStructureCollidersCore } from './buildingLimitHelper.js';
+import { getWallOuterEndpoints, isStructuralWallTier, validateStructuralWallPlacement } from '../../structuralRoofEngine.js';
+import { syncWallAndNeighborCollidersCore } from './StructuralWallHelper.js';
+import { recomputeAndSyncStructuralBuildingsCore } from './StructuralBuildingDamageHandler.js';
 import { isPlayerOnSurfaceLayer } from '../player/playerStateGuards.js';
 import { snapGridLine, snapTileCenter, type WorldRoomContext } from '../roomContext.js';
 
@@ -53,8 +56,7 @@ export function handleBlueprintRotateEntityCore(
         error: 'Only the Tribe Host or members with Build Permission can rotate this structure.'
       };
     }
-    const reach = s.kind === 'townhall' ? 420 : BLUEPRINT_ROTATE_MAX_DIST;
-    if (Math.hypot(s.x - player.x, s.y - player.y) > reach) {
+    if (Math.hypot(s.x - player.x, s.y - player.y) > BLUEPRINT_ROTATE_MAX_DIST) {
       return { ok: false, error: 'Walk closer to rotate this structure.' };
     }
     if (s.lastDamagedAt > 0 && now - s.lastDamagedAt < CONFIG.BLUEPRINT_RAID_LOCK_MS) {
@@ -64,8 +66,6 @@ export function handleBlueprintRotateEntityCore(
       s.kind !== 'watchtower' &&
       s.kind !== 'dock_hut' &&
       s.kind !== 'wall_gate' &&
-      s.kind !== 'hut_box' &&
-      s.kind !== 'townhall' &&
       s.kind !== 'bench_chair' &&
       s.kind !== 'windmill' &&
       s.kind !== 'water_wheel' &&
@@ -75,51 +75,12 @@ export function handleBlueprintRotateEntityCore(
       return { ok: false, error: 'This structure cannot be rotated.' };
     }
     const nextRot = ((s.rotationQuarter + 1) & 3) as RotationQuarter;
-    if (s.kind === 'townhall') {
-      const eff = getEffectiveStructureTiles(7, 6, nextRot);
-      const nextX = eff.tilesW % 2 === 1 ? snapTileCenter(s.x) : snapGridLine(s.x);
-      const nextY = eff.tilesH % 2 === 1 ? snapTileCenter(s.y) : snapGridLine(s.y);
-      const halfW = (eff.tilesW * CONFIG.BUILD_GRID_SIZE) / 2;
-      const halfH = (eff.tilesH * CONFIG.BUILD_GRID_SIZE) / 2;
-      const thClaims = ctx.totemService.findClaimsForTribe(
-        s.tribeId ?? player.tribeId,
-        ctx.placedTotems.values()
-      );
-      if (
-        thClaims.length > 0 &&
-        !ctx.totemService.findCoveringTribeClaim(
-          s.tribeId ?? player.tribeId,
-          nextX,
-          nextY,
-          halfW - 2,
-          halfH - 2,
-          thClaims
-        )
-      ) {
-        return { ok: false, error: 'Rotated Townhall would extend outside Tribe territory.' };
-      }
-      ctx.world.removeBoxCollider('structure', s.id, s.x, s.y, 232, 232);
-      const blockedRot =
-        ctx.farmingService.hasFarmlandInRect(nextX, nextY, halfW - 4, halfH - 4) ||
-        ctx.world.overlapsWaterOrMud(nextX, nextY, Math.min(halfW, halfH) - 10) ||
-        ctx.world.overlapsAnySolid(nextX, nextY, Math.min(halfW, halfH) - 10);
-      if (blockedRot) {
-        ctx.registerStructureColliders(s);
-        return { ok: false, error: 'Not enough clear space to rotate Townhall here.' };
-      }
-      s.x = nextX;
-      s.y = nextY;
+    unregisterStructureCollidersCore(ctx, s);
+    s.rotationQuarter = nextRot;
+    if (s.kind === 'bench_chair') {
+      const eff = getEffectiveStructureTiles(2, 1, s.rotationQuarter);
       s.tilesW = eff.tilesW;
       s.tilesH = eff.tilesH;
-      s.rotationQuarter = nextRot;
-    } else {
-      unregisterStructureCollidersCore(ctx, s);
-      s.rotationQuarter = nextRot;
-      if (s.kind === 'bench_chair') {
-        const eff = getEffectiveStructureTiles(2, 1, s.rotationQuarter);
-        s.tilesW = eff.tilesW;
-        s.tilesH = eff.tilesH;
-      }
     }
     ctx.registerStructureColliders(s);
     ctx.emitRosterEvent({ type: 'STRUCTURE_PLACED', structure: s });
@@ -142,18 +103,23 @@ export function handleBlueprintRotateEntityCore(
   if (Math.hypot(wall.x - player.x, wall.y - player.y) > BLUEPRINT_ROTATE_MAX_DIST) {
     return { ok: false, error: 'Walk closer to rotate this wall.' };
   }
-  if (wall.lastDamagedAt > 0 && now - wall.lastDamagedAt < CONFIG.BLUEPRINT_RAID_LOCK_MS) {
-    return { ok: false, error: 'Raid Lock active: wall took damage within the last 60s.' };
+  const sharedRotBld = ctx.structuralRoofEngine.getBuildingByWallId(wall.id);
+  const latestRotHit = Math.max(wall.lastDamagedAt || 0, sharedRotBld?.lastDamagedAt || 0);
+  if (latestRotHit > 0 && now - latestRotHit < CONFIG.BLUEPRINT_RAID_LOCK_MS) {
+    return { ok: false, error: 'Raid Lock active: structure took damage within the last 60s.' };
   }
   const wallClaims = ctx.totemService.findClaimsForTribe(
     wall.tribeId ?? player.tribeId,
     ctx.placedTotems.values()
   );
   const nextOri: WallOrientation = wall.orientation === 'h' ? 'v' : 'h';
+  const is1x1 = wall.length <= CONFIG.WALL_1X1_LENGTH + 4;
+  const nextX = is1x1 && nextOri === 'h' ? snapTileCenter(wall.x) : snapGridLine(wall.x);
+  const nextY = is1x1 && nextOri === 'v' ? snapTileCenter(wall.y) : snapGridLine(wall.y);
   const wallClaim = ctx.totemService.findCoveringTribeClaim(
     wall.tribeId ?? player.tribeId,
-    wall.x,
-    wall.y,
+    nextX,
+    nextY,
     nextOri === 'h' ? wall.length / 2 - 2 : 0,
     nextOri === 'v' ? wall.length / 2 - 2 : 0,
     wallClaims
@@ -161,25 +127,45 @@ export function handleBlueprintRotateEntityCore(
   if (wallClaims.length > 0 && !wallClaim) {
     return { ok: false, error: 'Rotated wall would extend outside Tribe territory.' };
   }
-  if (doesWallOverlapAnyStructure(ctx.placedStructures, wall.x, wall.y, nextOri, wall.length)) {
+  for (const w of ctx.placedWalls.values()) {
+    if (w.id === wall.id) continue;
+    if (w.orientation === nextOri) {
+      const minGap = (w.length + wall.length) / 2 - 2;
+      if (nextOri === 'h' && w.y === nextY && Math.abs(w.x - nextX) < minGap) {
+        return { ok: false, error: 'A wall already spans this grid line.' };
+      }
+      if (nextOri === 'v' && w.x === nextX && Math.abs(w.y - nextY) < minGap) {
+        return { ok: false, error: 'A wall already spans this grid line.' };
+      }
+    }
+  }
+  const structRotErr = validateStructuralWallPlacement(
+    ctx.placedWalls,
+    nextX,
+    nextY,
+    nextOri,
+    wall.length,
+    wall.wallTier,
+    wall.ownerId,
+    wall.tribeId,
+    wall.id
+  );
+  if (structRotErr) return { ok: false, error: structRotErr };
+  if (doesWallOverlapAnyStructure(ctx.placedStructures, nextX, nextY, nextOri, wall.length)) {
     return { ok: false, error: 'Rotated wall would intersect a structure.' };
   }
-  const oldHalfW = wall.orientation === 'h' ? wall.length / 2 : wall.thickness / 2;
-  const oldHalfH = wall.orientation === 'h' ? wall.thickness / 2 : wall.length / 2;
-  ctx.world.removeBoxCollider('wall', wall.id, wall.x, wall.y, oldHalfW, oldHalfH);
+  const oldPts = getWallOuterEndpoints(wall);
+  const clearHalf = Math.max(wall.length / 2 + 12, CONFIG.WALL_LENGTH / 2 + 12);
+  ctx.world.removeBoxCollider('wall', wall.id, wall.x, wall.y, clearHalf, clearHalf);
 
+  wall.x = nextX;
+  wall.y = nextY;
   wall.orientation = nextOri;
-  const newHalfW = wall.orientation === 'h' ? wall.length / 2 : wall.thickness / 2;
-  const newHalfH = wall.orientation === 'h' ? wall.thickness / 2 : wall.length / 2;
-  ctx.world.addBoxCollider({
-    kind: 'wall',
-    id: wall.id,
-    x: wall.x,
-    y: wall.y,
-    halfW: newHalfW,
-    halfH: newHalfH
-  });
+  syncWallAndNeighborCollidersCore(ctx, wall, oldPts);
   ctx.emitRosterEvent({ type: 'WALL_PLACED', wall });
+  if (isStructuralWallTier(wall.wallTier)) {
+    recomputeAndSyncStructuralBuildingsCore(ctx);
+  }
   if (wallClaim && wallClaim.kind !== 'banner') {
     ctx.syncStandingBaseAutosave(wallClaim.tribeId || wallClaim.ownerId || wall.ownerId);
   } else {

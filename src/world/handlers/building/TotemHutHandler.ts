@@ -9,8 +9,8 @@ import {
   purgeFloorTilesForTribeCore,
   releaseSeatedPlayersOnBench
 } from './BenchAndFloorHandler.js';
-import { buildTownhallWallColliders } from './BoxHutInteriorHelper.js';
 import { packAndVanishTribeBaseCore } from './TotemLifecycleHandler.js';
+import { recomputeAndSyncStructuralBuildingsCore } from './StructuralBuildingDamageHandler.js';
 import { isPlayerOnSurfaceLayer } from '../player/playerStateGuards.js';
 import type { WorldRoomContext } from '../roomContext.js';
 
@@ -21,25 +21,20 @@ export function checkPlayerShelterCore(
   x: number,
   y: number
 ): { nearCampfire: boolean; insideHut: boolean } {
-  if (ctx.placedStructures.size === 0) return NO_SHELTER;
   let nearCampfire = false;
-  let insideHut = false;
+  let insideHut = ctx.structuralRoofEngine.isPointRoofed(x, y);
+  if (ctx.placedStructures.size === 0) {
+    return insideHut ? { nearCampfire: false, insideHut: true } : NO_SHELTER;
+  }
   const now = Date.now();
   const cfRadSq = CONFIG.CAMPFIRE_HEAL_RADIUS * CONFIG.CAMPFIRE_HEAL_RADIUS;
-  const hutRadSq = 92 * 92;
   for (const s of ctx.placedStructures.values()) {
     const dx = s.x - x;
     const dy = s.y - y;
     const dSq = dx * dx + dy * dy;
     if (s.kind === 'campfire' && s.litUntil && now < s.litUntil && dSq <= cfRadSq) {
       nearCampfire = true;
-    } else if (
-      ((s.kind === 'hut' || s.kind === 'hut_box') && dSq <= hutRadSq) ||
-      (s.kind === 'townhall' &&
-        Math.abs(dx) <= ((s.rotationQuarter & 1) === 1 ? 186 : 218) &&
-        Math.abs(dy) <= ((s.rotationQuarter & 1) === 1 ? 218 : 186)) ||
-      (s.kind === 'dock_hut' && dSq <= 150 * 150)
-    ) {
+    } else if (s.kind === 'dock_hut' && dSq <= 150 * 150) {
       insideHut = true;
     }
     if (nearCampfire && insideHut) break;
@@ -52,14 +47,8 @@ export function registerStructureCollidersCore(
   ctx: WorldRoomContext,
   s: WorldPlacedStructure
 ): void {
-  if (s.kind === 'hut') {
-    ctx.world.registerHutColliders(s.id, s.x, s.y, 0);
-  } else if (s.kind === 'hut_box') {
-    ctx.world.registerBoxHutColliders(s.id, s.x, s.y, s.rotationQuarter);
-  } else if (s.kind === 'townhall') {
-    ctx.world.removeBoxCollider('structure', s.id, s.x, s.y, 232, 232);
-    const walls = buildTownhallWallColliders(s.id, s.x, s.y, s.rotationQuarter);
-    for (let i = 0; i < walls.length; i++) ctx.world.addBoxCollider(walls[i]);
+  if (s.kind === 'townhall_pillar') {
+    ctx.world.addSolidCollider({ kind: 'structure', id: s.id, x: s.x, y: s.y, radius: CONFIG.TOWNHALL_PILLAR_RADIUS });
   } else if (s.kind === 'bench_chair') {
     ctx.world.removeBoxCollider('structure', s.id, s.x, s.y, 68, 68);
     const isV = (s.rotationQuarter & 1) === 1;
@@ -101,21 +90,8 @@ export function removeStructureEntityCore(
   s: WorldPlacedStructure
 ): void {
   ctx.placedStructures.delete(s.id);
-  if (s.kind === 'hut') {
-    ctx.world.removeHutColliders(s.id, s.x, s.y);
-    for (const p of ctx.playersById.values()) {
-      if (p.homeHutId === s.id) p.homeHutId = null;
-    }
-  } else if (s.kind === 'hut_box') {
-    ctx.world.removeBoxHutColliders(s.id, s.x, s.y);
-    for (const p of ctx.playersById.values()) {
-      if (p.homeHutId === s.id) p.homeHutId = null;
-    }
-  } else if (s.kind === 'townhall') {
-    ctx.world.removeBoxCollider('structure', s.id, s.x, s.y, 232, 232);
-    for (const p of ctx.playersById.values()) {
-      if (p.homeHutId === s.id) p.homeHutId = null;
-    }
+  if (s.kind === 'townhall_pillar') {
+    ctx.world.removeSolidCollider('structure', s.id, s.x, s.y, CONFIG.TOWNHALL_PILLAR_RADIUS);
   } else if (s.kind === 'bench_chair') {
     ctx.world.removeBoxCollider('structure', s.id, s.x, s.y, 68, 68);
     releaseSeatedPlayersOnBench(ctx, s.id);
@@ -208,6 +184,7 @@ export function purgeUnpackedBuildsForTribeCore(ctx: WorldRoomContext, tribeId: 
     removedAny = true;
   }
   if (purgeFloorTilesForTribeCore(ctx, tribeId)) removedAny = true;
+  if (removedAny) recomputeAndSyncStructuralBuildingsCore(ctx, { suppressCollapseVfx: true });
   return removedAny;
 }
 
@@ -269,6 +246,7 @@ export function purgeUnpackedSoloBuildsForOwnerCore(
     removedAny = true;
   }
   if (purgeFloorTilesForSoloOwnerCore(ctx, ownerId)) removedAny = true;
+  if (removedAny) recomputeAndSyncStructuralBuildingsCore(ctx, { suppressCollapseVfx: true });
   return removedAny;
 }
 
@@ -378,30 +356,4 @@ export function handleRemoveTotemCore(
     ok: false,
     error: 'Tribe Totem cannot be removed once placed.'
   };
-}
-
-export function handleSetHutHomeCore(
-  ctx: WorldRoomContext,
-  playerId: string,
-  structureId: number
-): { ok: boolean; error?: string } {
-  const player = ctx.playersById.get(playerId);
-  if (!player || player.isDead || !isPlayerOnSurfaceLayer(player)) return { ok: false, error: 'Player not available.' };
-  const s = ctx.placedStructures.get(structureId);
-  if (!s || (s.kind !== 'hut' && s.kind !== 'hut_box' && s.kind !== 'townhall')) return { ok: false, error: 'Hut or Townhall not found.' };
-  if (s.ownerId !== player.id && (!player.tribeId || s.tribeId !== player.tribeId)) {
-    return { ok: false, error: 'This building belongs to another Tribe.' };
-  }
-  const reachLimit = s.kind === 'townhall' ? 320 : 210;
-  if (Math.hypot(s.x - player.x, s.y - player.y) > reachLimit) {
-    return { ok: false, error: 'Walk closer to set Respawn Home.' };
-  }
-  player.homeHutId = s.id;
-  ctx.emitPlayerEvent(player.id, {
-    type: 'ACTION_NOTICE',
-    message: s.kind === 'townhall' ? 'Townhall Respawn Home Set!' : s.kind === 'hut_box' ? 'Home Box Hut Respawn Set!' : 'Home Circular Hut Respawn Set!',
-    x: s.x,
-    y: s.y
-  });
-  return { ok: true };
 }

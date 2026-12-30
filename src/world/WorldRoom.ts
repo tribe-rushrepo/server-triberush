@@ -19,39 +19,23 @@ import { UndergroundService } from './underground/UndergroundService.js';
 import { handleUndergroundPortalCore, type UndergroundPortalAction } from './handlers/underground/UndergroundPortalHandler.js';
 import { clearBowStateForPlayer, handleBowActionCore } from './handlers/combat/BowAndQuiverHandler.js';
 import { handleEquipCosmeticCore, handleUnequipCosmeticCore } from './handlers/player/CosmeticSlotHandler.js';
-import { SeededWorld } from './SeededWorld.js';
-import { SpatialGrid } from './SpatialGrid.js';
-import { SurvivalService } from './SurvivalService.js';
-import { TotemService } from './TotemService.js';
-import { TribeManager } from './TribeManager.js';
+import { SeededWorld } from './SeededWorld.js'; import { SpatialGrid } from './SpatialGrid.js';
+import { StructuralRoofEngine } from './structuralRoofEngine.js'; import { SurvivalService } from './SurvivalService.js';
+import { TotemService } from './TotemService.js'; import { TribeManager } from './TribeManager.js';
 import { handleLoadBlueprintBuildCore, handleSaveBlueprintBuildCore } from './handlers/building/BlueprintBaseHandler.js';
-import {
-  handleBlueprintMoveEntityCore, handleBlueprintPlaceBuildCore,
-  handleBlueprintRemoveEntityCore, handleBlueprintRotateEntityCore
-} from './handlers/building/BlueprintEditHandler.js';
+import { handleBlueprintMoveEntityCore, handleBlueprintPlaceBuildCore, handleBlueprintRemoveEntityCore, handleBlueprintRotateEntityCore } from './handlers/building/BlueprintEditHandler.js';
 import { handleUseOrPlaceItemCore } from './handlers/building/BuildingHandler.js';
 import { handleRespawnCore, handleSwingCore } from './handlers/combat/CombatSwingHandler.js';
 import { handleToggleAdminPolearmCore } from './handlers/admin/AdminPolearmHandler.js';
 import { handleAdminSlashCommandCore, type ForceDisconnectPlayerFn } from './handlers/admin/AdminCommandHandler.js';
 import type { TribeRushAuthService } from '../services/AuthService.js';
-import {
-  addItemToSlotsCore, countPlayerItemCore, deductPlayerItemCore, handleCraftItemCore,
-  handleDropHeldItemCore, handleEquipHeldItemCore, handleMoveSlotCore, handleOpenChestCore,
-  handlePickupOrHarvestCore, handleSetChestSignCore, spawnGroundDropCore
-} from './handlers/player/InventoryHandler.js';
+import { addItemToSlotsCore, countPlayerItemCore, deductPlayerItemCore, handleCraftItemCore, handleDropHeldItemCore, handleEquipHeldItemCore, handleMoveSlotCore, handleOpenChestCore, handlePickupOrHarvestCore, handleSetChestSignCore, spawnGroundDropCore } from './handlers/player/InventoryHandler.js';
 import { joinPlayerCore, removePlayerCore, stepPlayersAndWorldCore, type LifecycleHooks } from './handlers/player/PlayerLifecycleHandler.js';
 import { enqueuePlayerInputState } from './handlers/player/PlayerMovementStepHelper.js';
-import {
-  buildAllPlayersMeta, buildDynamicWorldStateSnapshot, buildLeaderboardEntries,
-  checkpointDirtyPlayerInventories, collectSafePlayerInventorySnapshots,
-  encodePlayerBinarySnapshot, sendPlayerInventorySync, sendPlayerVitalsSync
-} from './handlers/player/SnapshotHandler.js';
-import {
-  handleRemoveTotemCore, handleSetHutHomeCore, handleUpgradeTotemCore,
-  purgeUnpackedBuildsForTribeCore, purgeUnpackedSoloBuildsForOwnerCore,
-  registerStructureCollidersCore, removeStructureEntityCore, removeTotemFromWorldCore,
-  stripSpareTribeTotemItemsCore, sweepExpiredOfflineBasesCore
-} from './handlers/building/TotemHutHandler.js';
+import { buildAllPlayersMeta, buildDynamicWorldStateSnapshot, buildLeaderboardEntries, checkpointDirtyPlayerInventories, collectSafePlayerInventorySnapshots, encodePlayerBinarySnapshot, sendPlayerInventorySync, sendPlayerVitalsSync } from './handlers/player/SnapshotHandler.js';
+import { handleRemoveTotemCore, handleUpgradeTotemCore, purgeUnpackedBuildsForTribeCore, purgeUnpackedSoloBuildsForOwnerCore, registerStructureCollidersCore, removeStructureEntityCore, removeTotemFromWorldCore, stripSpareTribeTotemItemsCore, sweepExpiredOfflineBasesCore } from './handlers/building/TotemHutHandler.js';
+import { handleToggleWallDoorCore } from './handlers/building/StructuralWallHelper.js';
+import { registerStructuralRoofEngineForStructuresMap } from './handlers/building/BoxHutInteriorHelper.js';
 import {
   getBlueprintSummaryForPlayerCore, handleBlueprintRetrieveBoatCore,
   stepDormantTotemsAndCollapseZonesCore, syncBoatBlueprintForOwner, syncStandingBaseAutosaveCore
@@ -85,7 +69,7 @@ export class WorldRoom {
   public readonly totemService: TotemService; public readonly blueprintService: BlueprintService;
   public readonly pirateBoatService: PirateBoatService; public readonly adminTankService: AdminTankService; public readonly adminViperService: AdminViperService; public readonly adminObsidianSpireService: AdminObsidianSpireService; public readonly seashellService: SeashellService;
   public readonly projectileService: ProjectileService; public readonly npcTribeService: NpcTribeService;
-  public readonly undergroundService: UndergroundService;
+  public readonly undergroundService: UndergroundService; public readonly structuralRoofEngine: StructuralRoofEngine;
 
   private readonly spatialGrid: SpatialGrid;
   private readonly playersById: Map<string, ActiveWorldPlayer> = new Map();
@@ -151,6 +135,7 @@ export class WorldRoom {
     this.blueprintService = new BlueprintService(blueprintStoragePath); this.pirateBoatService = new PirateBoatService(); this.adminTankService = new AdminTankService(); this.adminViperService = new AdminViperService(); this.adminObsidianSpireService = new AdminObsidianSpireService();
     this.seashellService = new SeashellService(this.world, defer); this.projectileService = new ProjectileService();
     this.npcTribeService = new NpcTribeService(); this.undergroundService = new UndergroundService(seed, CONFIG.WORLD_SIZE);
+    this.structuralRoofEngine = new StructuralRoofEngine(); registerStructuralRoofEngineForStructuresMap(this.placedStructures, this.structuralRoofEngine);
     this.blueprintService.onMarkTribeVaultDirty = () => this.onMarkWorldDirty?.();
 
     this.ctx = {
@@ -158,7 +143,7 @@ export class WorldRoom {
       survivalService: this.survivalService, combatService: this.combatService, farmingService: this.farmingService,
       animalService: this.animalService, totemService: this.totemService, blueprintService: this.blueprintService,
       pirateBoatService: this.pirateBoatService, adminTankService: this.adminTankService, adminViperService: this.adminViperService, adminObsidianSpireService: this.adminObsidianSpireService, seashellService: this.seashellService,
-      projectileService: this.projectileService, npcTribeService: this.npcTribeService, undergroundService: this.undergroundService,
+      projectileService: this.projectileService, npcTribeService: this.npcTribeService, undergroundService: this.undergroundService, structuralRoofEngine: this.structuralRoofEngine,
       playersById: this.playersById, playersByShortId: this.playersByShortId, groundDrops: this.groundDrops,
       placedChests: this.placedChests, placedTorches: this.placedTorches, placedWalls: this.placedWalls,
       placedTotems: this.placedTotems, placedStructures: this.placedStructures, placedFloorTiles: this.placedFloorTiles,
@@ -401,7 +386,7 @@ export class WorldRoom {
     this.dayNumber = 1; this.tickAccumulator = 0; this.emptySince = null;
     this.groundDrops.clear(); this.placedChests.clear(); this.placedTorches.clear();
     this.placedWalls.clear(); this.placedTotems.clear(); this.placedStructures.clear();
-    this.placedFloorTiles.clear(); this.farmingService.clear(); this.placedBoats.clear(); this.placedTanks.clear(); this.placedVipers.clear(); this.placedObsidianSpires.clear(); this.adminObsidianSpireService.clearRuntime();
+    this.placedFloorTiles.clear(); this.farmingService.clear(); this.structuralRoofEngine.clear(); this.placedBoats.clear(); this.placedTanks.clear(); this.placedVipers.clear(); this.placedObsidianSpires.clear(); this.adminObsidianSpireService.clearRuntime();
     this.brokenTotemZones.clear(); this.pendingTreeRespawns.clear(); this.pendingRockRespawns.clear();
     this.pendingBushRespawns.clear(); this.pendingMushroomRespawns.clear(); this.offlineSoloOwners.clear();
     if (typeof explicitSeed === 'number') this.tribeManager.clear();
@@ -491,6 +476,7 @@ export class WorldRoom {
   public handleWindmillAction(playerId: string, structureId: number, action: 'load_2' | 'load_3' | 'load_all' | 'load_qty' | 'collect' | 'collect_flour' | 'set_mode_rice' | 'set_mode_flour', count?: number) { return this.farmingService.handleWindmillAction(this.ctx, playerId, structureId, action, count); }
   public handleComposterConvert(playerId: string, structureId: number, targetSeed: 'corn_seed' | 'potato_seed', convertAll = false, count?: number, action?: 'convert' | 'load' | 'collect') { return this.farmingService.handleComposterConvert(this.ctx, playerId, structureId, targetSeed, convertAll, count, action); }
   public handleToggleWallGate(playerId: string, structureId: number) { return this.dirtyIfOk(this.farmingService.handleToggleWallGate(this.ctx, playerId, structureId)); }
+  public handleToggleWallDoor(playerId: string, wallId: number) { return this.dirtyIfOk(handleToggleWallDoorCore(this.ctx, playerId, wallId)); }
   public handleSitBench(playerId: string, structureId: number) { return handleSitBenchCore(this.ctx, playerId, structureId); }
   public handlePickupOrHarvest(playerId: string) { return handlePickupOrHarvestCore(this.ctx, playerId); }
   public handleDropHeldItem(playerId: string, dropAll = false, source: 'inventory' | 'chest' | 'quiver' = 'inventory', explicitSlot?: number, chestId?: number, explicitCount?: number) { const res = handleDropHeldItemCore(this.ctx, playerId, dropAll, source, explicitSlot, chestId, explicitCount); if (res.ok && source === 'chest') this.onMarkWorldDirty?.(); return res; }
@@ -502,7 +488,6 @@ export class WorldRoom {
   public handleUseOrPlaceItem(playerId: string, targetX?: number, targetY?: number, orientation?: WallOrientation, rotationQuarter?: RotationQuarter) { const res = handleUseOrPlaceItemCore(this.ctx, playerId, targetX, targetY, orientation, rotationQuarter); if (res.ok && res.action !== 'healed') this.onMarkWorldDirty?.(); return res; }
   public handleUpgradeTotem(playerId: string, totemId: number) { return this.dirtyIfOk(handleUpgradeTotemCore(this.ctx, playerId, totemId)); }
   public handleRemoveTotem(playerId: string, totemId: number) { return this.dirtyIfOk(handleRemoveTotemCore(this.ctx, playerId, totemId)); }
-  public handleSetHutHome(playerId: string, structureId: number) { return handleSetHutHomeCore(this.ctx, playerId, structureId); }
   public handleSaveBlueprintBuild(playerId: string) { return this.dirtyIfOk(handleSaveBlueprintBuildCore(this.ctx, playerId)); }
   public handleLoadBlueprintBuild(playerId: string, targetX: number, targetY: number, opts?: { verifiedSpireOwners?: ReadonlySet<string> }) { return this.dirtyIfOk(handleLoadBlueprintBuildCore(this.ctx, playerId, targetX, targetY, opts)); }
   public handleBlueprintPlaceBuild(playerId: string, itemId: ItemId, targetX: number, targetY: number, orientation?: WallOrientation, rotationQuarter?: RotationQuarter, placementMode?: BlueprintPlacementMode) {

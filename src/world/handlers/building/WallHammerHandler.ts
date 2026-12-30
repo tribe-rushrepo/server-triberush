@@ -1,5 +1,6 @@
 import { CONFIG } from '../../../config/index.js';
 import type { WorldPlacedWall } from '../../../models/types.js';
+import { isStructuralWallTier } from '../../structuralRoofEngine.js';
 import { consumeEquippedToolDurabilityCore } from '../player/ToolDurabilityHelper.js';
 import type { WorldRoomContext } from '../roomContext.js';
 import { getWallHalfExtents } from './StructureWallOcclusionHelper.js';
@@ -25,6 +26,14 @@ export function computeWallHammerPlan(
   wall: Pick<WorldPlacedWall, 'hp' | 'maxHp' | 'length' | 'wallTier'>
 ): WallHammerPlan {
   const is1x1 = wall.length <= CONFIG.WALL_1X1_LENGTH + 4;
+  if (isStructuralWallTier(wall.wallTier)) {
+    if (wall.hp < wall.maxHp) {
+      const missRatio = Math.max(0, (wall.maxHp - wall.hp) / Math.max(1, wall.maxHp));
+      const cost = Math.max(1, Math.min(3, Math.ceil(missRatio * 4)));
+      return { mode: 'fix', woodCost: cost, stoneCost: cost, healAmount: 350 };
+    }
+    return { mode: 'max' };
+  }
   const isStone = wall.wallTier === 'stone';
   if (wall.hp < wall.maxHp) {
     const missRatio = Math.max(0, (wall.maxHp - wall.hp) / Math.max(1, wall.maxHp));
@@ -99,9 +108,26 @@ export function handleWallHammerActionCore(
     return { ok: false, error: 'Walk closer to the wall.' };
   }
 
-  const plan = computeWallHammerPlan(wall);
+  const sharedBuilding = ctx.structuralRoofEngine.getBuildingByWallId(wall.id);
+  const plan = sharedBuilding
+    ? sharedBuilding.hp < sharedBuilding.maxHp
+      ? {
+          mode: 'fix' as const,
+          woodCost: 2,
+          stoneCost: 2,
+          healAmount: Math.max(300, Math.round(sharedBuilding.maxHp * 0.25))
+        }
+      : { mode: 'max' as const }
+    : computeWallHammerPlan(wall);
   if (plan.mode === 'max') {
-    return { ok: false, error: 'Stone Wall is already at full HP.' };
+    return {
+      ok: false,
+      error: sharedBuilding
+        ? 'Building is already at full HP.'
+        : isStructuralWallTier(wall.wallTier)
+          ? 'Build Wall is already at full HP.'
+          : 'Stone Wall Fence is already at full HP.'
+    };
   }
 
   const woodOwned = ctx.countPlayerItem(player, 'wood');
@@ -121,12 +147,47 @@ export function handleWallHammerActionCore(
   player.swingHand = player.swingHand === 0 ? 1 : 0;
   player.angle = Math.atan2(wall.y - player.y, wall.x - player.x);
 
+  if (sharedBuilding && plan.mode === 'fix') {
+    sharedBuilding.hp = Math.min(sharedBuilding.maxHp, sharedBuilding.hp + plan.healAmount);
+    const ratio = sharedBuilding.maxHp > 0 ? sharedBuilding.hp / sharedBuilding.maxHp : 1;
+    for (const pid of [...sharedBuilding.wallIds, ...sharedBuilding.doorIds]) {
+      const pw = ctx.placedWalls.get(pid);
+      if (pw) pw.hpRatio = ratio;
+    }
+    consumeEquippedToolDurabilityCore(ctx, player, 1);
+    ctx.syncPlayerInventory(player);
+    ctx.markWorldStateDirty();
+    ctx.syncStandingBaseAutosave(wall.tribeId || wall.ownerId, now);
+    ctx.broadcastProximityEvent(player.x, player.y, {
+      type: 'PLAYER_SWING', shortId: player.shortId, hand: player.swingHand,
+      angle: player.angle, itemId: 'iron_hammer', durationMs: 360
+    });
+    ctx.broadcastProximityEvent(sharedBuilding.cx, sharedBuilding.cy, {
+      type: 'STRUCTURAL_BUILDING_UPDATED',
+      building: {
+        ...sharedBuilding,
+        enclosedTileKeys: [...sharedBuilding.enclosedTileKeys],
+        wallIds: [...sharedBuilding.wallIds],
+        doorIds: [...sharedBuilding.doorIds]
+      }
+    });
+    ctx.emitPlayerEvent(player.id, {
+      type: 'ACTION_NOTICE',
+      message: `Fixed Structure (${sharedBuilding.hp}/${sharedBuilding.maxHp})`,
+      x: wall.x,
+      y: wall.y
+    });
+    return { ok: true, action: 'fix', wall };
+  }
+
   if (plan.mode === 'fix') {
     wall.hp = Math.min(wall.maxHp, wall.hp + plan.healAmount);
+    wall.hpRatio = wall.maxHp > 0 ? wall.hp / wall.maxHp : 1;
   } else {
     wall.wallTier = 'stone';
     wall.maxHp = plan.targetMaxHp;
     wall.hp = plan.targetMaxHp;
+    wall.hpRatio = 1;
     player.score += 20;
   }
 
@@ -146,7 +207,7 @@ export function handleWallHammerActionCore(
   ctx.emitRosterEvent({ type: 'WALL_UPDATED', wall });
   ctx.emitPlayerEvent(player.id, {
     type: 'ACTION_NOTICE',
-    message: plan.mode === 'upgrade' ? 'Upgraded to Stone Wall' : `Fixed (${wall.hp}/${wall.maxHp})`,
+    message: plan.mode === 'upgrade' ? 'Upgraded to Stone Wall Fence' : `Fixed (${wall.hp}/${wall.maxHp})`,
     x: wall.x,
     y: wall.y
   });

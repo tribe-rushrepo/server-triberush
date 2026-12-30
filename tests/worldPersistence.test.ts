@@ -86,7 +86,7 @@ describe('Phase 12: Full Supabase World, Standing Base, Chest, Tribe & Position 
     host.unlockedSlots = CONFIG.INVENTORY_TOTAL_SLOTS;
     host.inventory[0] = { itemId: 'tribe_totem', count: 1 };
     host.inventory[1] = { itemId: 'wooden_wall', count: 2 };
-    host.inventory[2] = { itemId: 'hut', count: 1 };
+    host.inventory[2] = { itemId: 'cooking_pot', count: 1 };
     host.inventory[3] = { itemId: 'watchtower', count: 1 };
     host.inventory[4] = { itemId: 'campfire', count: 1 };
     host.inventory[5] = { itemId: 'wooden_chest', count: 1 };
@@ -105,11 +105,8 @@ describe('Phase 12: Full Supabase World, Standing Base, Chest, Tribe & Position 
     host.x = spot.x + 128;
     host.y = spot.y;
     host.activeSlot = 2;
-    const hutRes = roomA.handleUseOrPlaceItem(host.id, spot.x + 160, spot.y + 32);
-    assert.strictEqual(hutRes.ok, true, hutRes.error);
-    const hutId = hutRes.structure!.id;
-    assert.strictEqual(roomA.handleSetHutHome(host.id, hutId).ok, true);
-    assert.strictEqual(host.homeHutId, hutId);
+    const potRes = roomA.handleUseOrPlaceItem(host.id, spot.x + 160, spot.y + 32);
+    assert.strictEqual(potRes.ok, true, potRes.error);
 
     host.x = spot.x - 128;
     host.y = spot.y + 128;
@@ -201,7 +198,7 @@ describe('Phase 12: Full Supabase World, Standing Base, Chest, Tribe & Position 
     assert.strictEqual(rejoinedHost.hasBackpack, true);
     assert.strictEqual(rejoinedHost.inventory[8]?.itemId, 'wooden_pickaxe');
     assert.strictEqual(rejoinedHost.inventory[9]?.count, 19);
-    assert.strictEqual(rejoinedHost.homeHutId, hutId);
+    assert.strictEqual(rejoinedHost.homeHutId, null);
     assert.strictEqual(rejoinedHost.tribeId, tribeId);
     assert.strictEqual(rejoinedHost.tribeTag, 'IRON');
     assert.strictEqual(roomB.tribeManager.isTribeLeader(rejoinedHost.id, tribeId), true);

@@ -15,6 +15,8 @@ import {
   isPlayerProtectedByInfinity
 } from './handlers/admin/LimitlessDestructionHelper.js';
 import { getEffectiveStructureTiles } from './handlers/building/BenchAndFloorHandler.js';
+import { damageWallOrBuildingCore, recomputeAndSyncStructuralBuildingsCore } from './handlers/building/StructuralBuildingDamageHandler.js';
+import { syncWallAndNeighborCollidersCore } from './handlers/building/StructuralWallHelper.js';
 import type { WorldRoomContext } from './handlers/roomContext.js';
 
 const TANK_CRUSH_RADIUS = 108;
@@ -111,15 +113,12 @@ export function crushObstaclesAndEnemiesInTankPath(
   // 2. Crush Enemy / Non-Own Walls, Structures & Torches (Caves & Mineshafts are IMMUNE!)
   let worldDirty = false;
   for (const w of Array.from(ctx.placedWalls.values())) {
+    if (!ctx.placedWalls.has(w.id)) continue;
     if (actorForChecks && isOwnProtectedBuild(actorForChecks, w.ownerId, w.tribeId)) continue;
     const halfW = (w.orientation === 'h' ? w.length / 2 : w.thickness / 2) + r;
     const halfH = (w.orientation === 'h' ? w.thickness / 2 : w.length / 2) + r;
     if (Math.abs(cx - w.x) < halfW && Math.abs(cy - w.y) < halfH) {
-      const bw = w.orientation === 'h' ? w.length / 2 : w.thickness / 2;
-      const bh = w.orientation === 'h' ? w.thickness / 2 : w.length / 2;
-      ctx.placedWalls.delete(w.id);
-      ctx.world.removeBoxCollider('wall', w.id, w.x, w.y, bw, bh);
-      ctx.emitRosterEvent({ type: 'WALL_HIT', id: w.id, hp: 0, destroyed: true });
+      damageWallOrBuildingCore(ctx, w.id, 999999, now, { dropSalvage: false });
       worldDirty = true;
     }
   }
@@ -458,19 +457,18 @@ function detonateCannonShell(
   }
 
   let dirty = false;
+  const hitBuildingIds = new Set<number>();
   for (const w of Array.from(ctx.placedWalls.values())) {
+    if (!ctx.placedWalls.has(w.id)) continue;
     if (shooter && isOwnProtectedBuild(shooter, w.ownerId, w.tribeId)) continue;
     const dist = Math.hypot(w.x - bx, w.y - by);
     if (dist <= splashR + 64) {
-      w.hp = Math.max(0, w.hp - Math.round(900 * Math.max(0.35, 1 - dist / (splashR + 64))));
-      const destroyed = w.hp <= 0;
-      if (destroyed) {
-        const bw = w.orientation === 'h' ? w.length / 2 : w.thickness / 2;
-        const bh = w.orientation === 'h' ? w.thickness / 2 : w.length / 2;
-        ctx.placedWalls.delete(w.id);
-        ctx.world.removeBoxCollider('wall', w.id, w.x, w.y, bw, bh);
+      const bid = ctx.structuralRoofEngine.wallIdToBuildingId.get(w.id);
+      if (bid !== undefined) {
+        if (hitBuildingIds.has(bid)) continue;
+        hitBuildingIds.add(bid);
       }
-      ctx.emitRosterEvent({ type: 'WALL_HIT', id: w.id, hp: w.hp, destroyed });
+      damageWallOrBuildingCore(ctx, w.id, Math.round(900 * Math.max(0.35, 1 - dist / (splashR + 64))), now, { dropSalvage: false });
       dirty = true;
     }
   }
@@ -556,19 +554,7 @@ function applyBulletImpact(
     return;
   }
   if (hitWallId !== null && p.kind === '50cal') {
-    const w = ctx.placedWalls.get(hitWallId);
-    if (w) {
-      w.hp = Math.max(0, w.hp - 45);
-      const destroyed = w.hp <= 0;
-      if (destroyed) {
-        const bw = w.orientation === 'h' ? w.length / 2 : w.thickness / 2;
-        const bh = w.orientation === 'h' ? w.thickness / 2 : w.length / 2;
-        ctx.placedWalls.delete(w.id);
-        ctx.world.removeBoxCollider('wall', w.id, w.x, w.y, bw, bh);
-      }
-      ctx.emitRosterEvent({ type: 'WALL_HIT', id: w.id, hp: w.hp, destroyed });
-      ctx.markWorldStateDirty();
-    }
+    damageWallOrBuildingCore(ctx, hitWallId, 45, now, { dropSalvage: false });
     return;
   }
   if (hitStructId !== null && p.kind === '50cal') {

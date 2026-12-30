@@ -102,11 +102,6 @@ export const RemoveTotemSchema = z.object({
   totemId: z.number().int().positive()
 });
 
-export const SetHutHomeSchema = z.object({
-  type: z.literal('SET_HUT_HOME'),
-  structureId: z.number().int().positive()
-});
-
 export const SaveBlueprintBuildSchema = z.object({
   type: z.literal('SAVE_BLUEPRINT_BUILD')
 });
@@ -126,6 +121,11 @@ export const BlueprintPlaceBuildSchema = z.object({
     'wooden_wall_1x1',
     'stone_wall',
     'stone_wall_1x1',
+    'build_wall_2x2',
+    'build_wall_1x1',
+    'wall_door_2x2',
+    'wall_door',
+    'townhall_pillar',
     'wall_gate',
     'campfire',
     'cooking_pot',
@@ -133,9 +133,6 @@ export const BlueprintPlaceBuildSchema = z.object({
     'wooden_chest',
     'storage_barrel',
     'torch',
-    'hut',
-    'hut_box',
-    'townhall',
     'bench_chair',
     'wooden_tile',
     'stone_tile',
@@ -427,6 +424,11 @@ export const ToggleWallGateSchema = z.object({
   structureId: z.number().int().positive()
 });
 
+export const ToggleWallDoorSchema = z.object({
+  type: z.literal('TOGGLE_WALL_DOOR'),
+  wallId: z.number().int().positive()
+});
+
 export const SitBenchSchema = z.object({
   type: z.literal('SIT_BENCH'),
   structureId: z.number().int().positive()
@@ -501,7 +503,6 @@ export const ClientMessageSchema = z.discriminatedUnion('type', [
   UseOrPlaceItemSchema,
   UpgradeTotemSchema,
   RemoveTotemSchema,
-  SetHutHomeSchema,
   SaveBlueprintBuildSchema,
   LoadBlueprintBuildSchema,
   BlueprintPlaceBuildSchema,
@@ -545,6 +546,7 @@ export const ClientMessageSchema = z.discriminatedUnion('type', [
   WindmillActionSchema,
   ComposterConvertSchema,
   ToggleWallGateSchema,
+  ToggleWallDoorSchema,
   SitBenchSchema,
   BowActionSchema,
   EquipCosmeticSchema,

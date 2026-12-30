@@ -11,6 +11,7 @@ import type {
 } from '../../../models/types.js';
 import { snapTileCenter, type WorldRoomContext } from '../roomContext.js';
 import { findOccludingWallOrClosedGate } from './StructureWallOcclusionHelper.js';
+import { recomputeAndSyncStructuralBuildingsCore } from './StructuralBuildingDamageHandler.js';
 import { clearBowStateForPlayer } from '../combat/BowAndQuiverHandler.js';
 import { isPlayerGrabbedOrParalyzed, isPlayerOnSurfaceLayer } from '../player/playerStateGuards.js';
 
@@ -249,6 +250,7 @@ export function placeFloorTileCore(
   };
   ctx.placedFloorTiles.set(key, tile);
   ctx.emitRosterEvent({ type: 'FLOOR_TILE_PLACED', tile });
+  recomputeAndSyncStructuralBuildingsCore(ctx);
   ctx.markWorldStateDirty();
   if (claim.kind !== 'banner') {
     ctx.syncStandingBaseAutosave(claim.tribeId || claim.ownerId);

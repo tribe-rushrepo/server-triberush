@@ -10,9 +10,7 @@ interface StructureLimitSpec {
 }
 
 const STRUCTURE_LIMITS: Partial<Record<StructureKind, StructureLimitSpec>> = {
-  hut: { perPlayer: CONFIG.MAX_HUTS_PER_PLAYER, world: CONFIG.MAX_WORLD_HUTS, label: 'Circular Huts' },
-  hut_box: { perPlayer: CONFIG.MAX_HUT_BOXES_PER_PLAYER, world: CONFIG.MAX_WORLD_HUT_BOXES, label: 'Timber Box Huts' },
-  townhall: { perPlayer: CONFIG.MAX_TOWNHALLS_PER_PLAYER, world: CONFIG.MAX_WORLD_TOWNHALLS, label: 'Townhalls' },
+  townhall_pillar: { perPlayer: CONFIG.MAX_TOWNHALL_PILLARS_PER_TRIBE, world: CONFIG.MAX_WORLD_TOWNHALL_PILLARS, label: 'Townhall Pillars' },
   bench_chair: { perPlayer: CONFIG.MAX_BENCHES_PER_PLAYER, world: CONFIG.MAX_WORLD_BENCHES, label: 'Bench Chairs' },
   windmill: { perPlayer: CONFIG.MAX_WINDMILLS_PER_PLAYER, world: CONFIG.MAX_WORLD_WINDMILLS, label: 'Windmills' },
   composter: { perPlayer: Math.max(CONFIG.MAX_COMPOSTERS_PER_PLAYER, 16), world: CONFIG.MAX_WORLD_COMPOSTERS, label: 'Composters' },
@@ -24,7 +22,7 @@ const STRUCTURE_LIMITS: Partial<Record<StructureKind, StructureLimitSpec>> = {
   campfire: { perPlayer: CONFIG.MAX_CAMPFIRES_PER_PLAYER, world: CONFIG.MAX_WORLD_CAMPFIRES, label: 'Campfires' },
   cooking_pot: { perPlayer: CONFIG.MAX_COOKING_POTS_PER_PLAYER, world: CONFIG.MAX_WORLD_COOKING_POTS, label: 'Cooking Pots' },
   furnace: { perPlayer: CONFIG.MAX_FURNACES_PER_PLAYER, world: CONFIG.MAX_WORLD_FURNACES, label: 'Stone Furnaces' },
-  wall_gate: { perPlayer: CONFIG.MAX_WALL_GATES_PER_PLAYER, world: CONFIG.MAX_WORLD_WALL_GATES, label: 'Wall Gates' }
+  wall_gate: { perPlayer: CONFIG.MAX_WALL_GATES_PER_PLAYER, world: CONFIG.MAX_WORLD_WALL_GATES, label: 'Fence Gates' }
 };
 
 export function checkChestBuildLimits(ctx: WorldRoomContext, playerId: string): string | null {
@@ -55,16 +53,76 @@ export function checkTorchBuildLimits(ctx: WorldRoomContext, playerId: string): 
   return null;
 }
 
-export function checkWallBuildLimits(ctx: WorldRoomContext, playerId: string): string | null {
-  if (ctx.placedWalls.size >= CONFIG.MAX_WORLD_WALLS) {
-    return 'World wall limit reached.';
+export function checkWallBuildLimits(
+  ctx: WorldRoomContext,
+  playerId: string,
+  wallTier?: 'wood' | 'stone' | 'build' | 'build_door'
+): string | null {
+  if (wallTier === 'build') {
+    let owned = 0;
+    let total = 0;
+    for (const w of ctx.placedWalls.values()) {
+      if (w.wallTier !== 'build') continue;
+      total += 1;
+      if (w.ownerId === playerId) owned += 1;
+    }
+    if (total >= CONFIG.MAX_WORLD_BUILD_WALLS) return 'World Build Wall limit reached.';
+    if (owned >= CONFIG.MAX_BUILD_WALLS_PER_PLAYER) {
+      return `Maximum ${CONFIG.MAX_BUILD_WALLS_PER_PLAYER} Build Walls per survivor.`;
+    }
+    return null;
+  }
+  if (wallTier === 'build_door') {
+    let owned = 0;
+    let total = 0;
+    for (const w of ctx.placedWalls.values()) {
+      if (w.wallTier !== 'build_door') continue;
+      total += 1;
+      if (w.ownerId === playerId) owned += 1;
+    }
+    if (total >= CONFIG.MAX_WORLD_WALL_DOORS) return 'World Wall Door limit reached.';
+    if (owned >= CONFIG.MAX_WALL_DOORS_PER_PLAYER) {
+      return `Maximum ${CONFIG.MAX_WALL_DOORS_PER_PLAYER} Wall Doors per survivor.`;
+    }
+    return null;
   }
   let owned = 0;
+  let total = 0;
   for (const w of ctx.placedWalls.values()) {
+    if (w.wallTier === 'build' || w.wallTier === 'build_door') continue;
+    total += 1;
     if (w.ownerId === playerId) owned += 1;
   }
+  if (total >= CONFIG.MAX_WORLD_WALLS) {
+    return 'World Wall Fence limit reached.';
+  }
   if (owned >= CONFIG.MAX_WALLS_PER_PLAYER) {
-    return `Maximum ${CONFIG.MAX_WALLS_PER_PLAYER} walls per survivor.`;
+    return `Maximum ${CONFIG.MAX_WALLS_PER_PLAYER} Wall Fences per survivor.`;
+  }
+  return null;
+}
+
+export function checkTownhallPillarTribeLimit(
+  ctx: WorldRoomContext,
+  tribeId: string | null | undefined,
+  ignoreStructureId?: number
+): string | null {
+  if (!tribeId) {
+    return 'Join or create a Tribe before placing a Townhall Pillar.';
+  }
+  let tribeCount = 0;
+  let worldCount = 0;
+  for (const s of ctx.placedStructures.values()) {
+    if (s.kind !== 'townhall_pillar') continue;
+    worldCount += 1;
+    if (ignoreStructureId !== undefined && s.id === ignoreStructureId) continue;
+    if (s.tribeId === tribeId) tribeCount += 1;
+  }
+  if (worldCount >= CONFIG.MAX_WORLD_TOWNHALL_PILLARS) {
+    return 'World Townhall Pillar limit reached.';
+  }
+  if (tribeCount >= CONFIG.MAX_TOWNHALL_PILLARS_PER_TRIBE) {
+    return 'Your Tribe already has a Townhall Pillar placed (Limit: 1 per Tribe). Move or store it first.';
   }
   return null;
 }
@@ -101,12 +159,8 @@ export function unregisterStructureCollidersCore(
   s: WorldPlacedStructure,
   opts?: { releaseBench?: boolean }
 ): void {
-  if (s.kind === 'hut') {
-    ctx.world.removeHutColliders(s.id, s.x, s.y);
-  } else if (s.kind === 'hut_box') {
-    ctx.world.removeBoxHutColliders(s.id, s.x, s.y);
-  } else if (s.kind === 'townhall') {
-    ctx.world.removeBoxCollider('structure', s.id, s.x, s.y, 232, 232);
+  if (s.kind === 'townhall_pillar') {
+    ctx.world.removeSolidCollider('structure', s.id, s.x, s.y, CONFIG.TOWNHALL_PILLAR_RADIUS);
   } else if (s.kind === 'bench_chair') {
     ctx.world.removeBoxCollider('structure', s.id, s.x, s.y, 68, 68);
     if (opts?.releaseBench !== false) {

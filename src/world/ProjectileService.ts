@@ -7,6 +7,11 @@ import {
   getWallHalfExtents,
   segmentIntersectsAabb
 } from './handlers/building/StructureWallOcclusionHelper.js';
+import {
+  damageCompletedBuildingCore,
+  damageWallOrBuildingCore,
+  findFirstHostileRoofHitAlongRay
+} from './handlers/building/StructuralBuildingDamageHandler.js';
 import type { WorldRoomContext } from './handlers/roomContext.js';
 import { getEffectiveStructureTiles } from './handlers/building/BenchAndFloorHandler.js';
 import { applyVenomToPlayerCore } from './handlers/combat/WildlifeStatusHandler.js';
@@ -227,6 +232,7 @@ export class ProjectileService {
     now: number
   ):
     | { kind: 'wall'; t: number; x: number; y: number; wallId: number }
+    | { kind: 'roof'; t: number; x: number; y: number; buildingId: number }
     | { kind: 'structure'; t: number; x: number; y: number; structureId: number }
     | { kind: 'obstacle'; t: number; x: number; y: number }
     | { kind: 'player'; t: number; x: number; y: number; player: ActiveWorldPlayer }
@@ -236,6 +242,7 @@ export class ProjectileService {
     let bestT = 1.0001;
     let best:
       | { kind: 'wall'; t: number; x: number; y: number; wallId: number }
+      | { kind: 'roof'; t: number; x: number; y: number; buildingId: number }
       | { kind: 'structure'; t: number; x: number; y: number; structureId: number }
       | { kind: 'obstacle'; t: number; x: number; y: number }
       | { kind: 'player'; t: number; x: number; y: number; player: ActiveWorldPlayer }
@@ -307,9 +314,10 @@ export class ProjectileService {
 
     const isElevated = arrow.elevatedWatchtowerId !== null;
 
-    // 1. Placed Walls (ground arrows are blocked; elevated Watchtower arrows clear walls!)
+    // 1. Placed Walls & Closed Wall Doors (open Wall Doors let arrows pass; elevated Watchtower arrows clear walls!)
     if (!isElevated) {
       for (const wall of ctx.placedWalls.values()) {
+        if (wall.wallTier === 'build_door' && wall.doorOpen) continue;
         const { halfW, halfH } = getWallHalfExtents(wall);
         if (Math.abs(wall.x - midX) > halfW + segHalf || Math.abs(wall.y - midY) > halfH + segHalf) continue;
         const t = segmentIntersectsAabb(
@@ -322,17 +330,22 @@ export class ProjectileService {
           best = { kind: 'wall', t, x: ax + (bx - ax) * t, y: ay + (by - ay) * t, wallId: wall.id };
         }
       }
+    } else if (!arrow.isNpc) {
+      const roofHit = findFirstHostileRoofHitAlongRay(
+        ctx, ax, ay, bx, by, arrow.ownerId, arrow.ownerTribeId, bestT
+      );
+      if (roofHit && roofHit.t < bestT) {
+        bestT = roofHit.t;
+        best = { kind: 'roof', t: roofHit.t, x: roofHit.x, y: roofHit.y, buildingId: roofHit.buildingId };
+      }
     }
 
-    // 2. Closed Wall Gates & Enclosed Buildings (huts, townhall, dock_hut, watchtower)
+    // 2. Closed Wall Gates & Enclosed Buildings (dock_hut, watchtower)
     for (const s of ctx.placedStructures.values()) {
       if (s.kind === 'wall_gate' && (s.gateOpen || isElevated)) continue;
       if (s.kind === 'watchtower' && s.id === arrow.elevatedWatchtowerId) continue;
       if (
         s.kind !== 'wall_gate' &&
-        s.kind !== 'hut' &&
-        s.kind !== 'hut_box' &&
-        s.kind !== 'townhall' &&
         s.kind !== 'dock_hut' &&
         s.kind !== 'watchtower'
       ) {
@@ -446,22 +459,16 @@ export class ProjectileService {
           (wall.ownerId !== arrow.ownerId && (!arrow.ownerTribeId || wall.tribeId !== arrow.ownerTribeId)))
       ) {
         wallChip = Math.round(5 + arrow.charge * 5);
-        wall.hp = Math.max(0, wall.hp - wallChip);
-        wall.lastDamagedAt = now;
-        const destroyed = wall.hp <= 0;
-        if (destroyed) {
-          const { halfW, halfH } = getWallHalfExtents(wall);
-          ctx.placedWalls.delete(wall.id);
-          ctx.world.removeBoxCollider('wall', wall.id, wall.x, wall.y, halfW, halfH);
-          ctx.spawnGroundDrop('wood', 3, wall.x, wall.y);
-          ctx.syncStandingBaseAutosave(wall.tribeId || wall.ownerId, now);
-          ctx.markWorldStateDirty();
-        }
-        const payload = { type: 'WALL_HIT', id: wall.id, hp: wall.hp, maxHp: wall.maxHp, destroyed };
-        if (destroyed) ctx.emitRosterEvent(payload);
-        else ctx.broadcastProximityEvent(wall.x, wall.y, payload);
+        damageWallOrBuildingCore(ctx, wall.id, wallChip, now);
       }
       this.emitArrowHit(ctx, arrow, hit.x, hit.y, 'wall', true, wallChip);
+      return;
+    }
+
+    if (hit.kind === 'roof') {
+      const roofChip = Math.round(5 + arrow.charge * 5);
+      damageCompletedBuildingCore(ctx, hit.buildingId, roofChip, now);
+      this.emitArrowHit(ctx, arrow, hit.x, hit.y, 'wall', true, roofChip);
       return;
     }
 

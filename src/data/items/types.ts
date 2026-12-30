@@ -42,9 +42,7 @@ export interface ItemPlaceableConfig {
     | 'wall_gate'
     | 'totem'
     | 'pole_banner'
-    | 'hut'
-    | 'hut_box'
-    | 'townhall'
+    | 'townhall_pillar'
     | 'bench_chair'
     | 'floor_tile'
     | 'windmill'
@@ -64,7 +62,7 @@ export interface ItemPlaceableConfig {
     | 'admin_electric_spire';
   variant?: 'chest' | 'barrel';
   floorVariant?: 'wooden_tile' | 'stone_tile';
-  wallTier?: 'wood' | 'stone';
+  wallTier?: 'wood' | 'stone' | 'build' | 'build_door';
   maxDistance: number;
   radius?: number;
   chestSlots?: number;

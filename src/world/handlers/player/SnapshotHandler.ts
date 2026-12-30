@@ -165,6 +165,7 @@ export function buildDynamicWorldStateSnapshot(ctx: WorldRoomContext) {
     totems: Array.from(ctx.placedTotems.values()).map((t) => ctx.totemService.serializeTotem(t)),
     collapseZones: Array.from(ctx.brokenTotemZones.values()),
     structures: Array.from(ctx.placedStructures.values()),
+    structuralBuildings: ctx.structuralRoofEngine.serializeAll(),
     floorTiles: Array.from(ctx.placedFloorTiles.values()),
     farmland: ctx.farmingService.serializeAll(),
     boats: Array.from(ctx.placedBoats.values()).map((b) =>
@@ -231,7 +232,7 @@ export function buildSavedPlayerWorldState(
     stamina: Math.max(0, Math.min(p.maxStamina, p.stamina)),
     hunger: Math.max(0, Math.min(p.maxHunger, p.hunger)),
     activeSlot: p.activeSlot,
-    homeHutId: p.homeHutId && ctx.placedStructures.has(p.homeHutId) ? p.homeHutId : null,
+    homeHutId: null,
     tribeId: p.tribeId,
     hadBuildPermission: p.tribeId ? ctx.tribeManager.hasBuildPermission(p) : false,
     worldSeed: ctx.world.seed,

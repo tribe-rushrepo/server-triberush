@@ -210,12 +210,12 @@ test('Blueprint Anti-Tamper: proximity, 60s raid-lock, durability preservation, 
   chief.y = totemY + 96;
   assert.equal(room.handleBlueprintPlaceBuild(chief.id, 'tribe_totem', totemX, totemY).ok, true);
 
-  // Place a rotatable Timber Box Hut and a chest
+  // Place a rotatable Wooden Fence Gate (uses boxColliderBuckets) and a chest
   const hutX = snapGridLine(totemX + 192);
   const hutY = snapGridLine(totemY);
   chief.x = hutX - 140;
   chief.y = hutY;
-  const hutRes = room.handleBlueprintPlaceBuild(chief.id, 'hut_box', hutX, hutY);
+  const hutRes = room.handleBlueprintPlaceBuild(chief.id, 'wall_gate', hutX, hutY);
   assert.equal(hutRes.ok, true, hutRes.error);
   const hut = hutRes.structure!;
 

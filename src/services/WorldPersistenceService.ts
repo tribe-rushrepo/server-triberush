@@ -2,16 +2,18 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { CONFIG } from '../config/index.js';
 import { getItemDef } from '../data/items/index.js';
 import type {
-  BrokenTotemCollapseZone, InventorySlotItem, ItemId, RotationQuarter, StructureKind,
+  BrokenTotemCollapseZone, CompletedBuildingStructure, InventorySlotItem, ItemId, RotationQuarter, StructureKind,
   WallOrientation, WorldFloorTile, WorldGroundDrop, WorldPirateBoat, WorldPlacedChest, WorldPlacedStructure,
   WorldPlacedTorch, WorldPlacedTotem, WorldPlacedWall
 } from '../models/types.js';
+import { getWallDefaultMaxHp, getWallDefaultThickness } from '../world/handlers/building/StructuralWallHelper.js';
 import { hydrateFloorTilesCore } from '../world/handlers/building/BenchAndFloorHandler.js';
 import { clampSlotDurability, migrateLegacyItemId, type EncodedSlotTuple } from '../world/handlers/player/ToolDurabilityHelper.js';
 import {
   clearOverlappingNaturalNodesForHydratedBase,
   decodeChestSlots,
-  encodeChestSlots
+  encodeChestSlots,
+  registerHydratedWorldColliders
 } from './worldHydrationCleanupHelper.js';
 import {
   computeBackoffDelayMs,
@@ -56,6 +58,7 @@ export interface PersistedWorldStateJson {
   boats?: WorldPirateBoat[];
   farmland?: WorldFarmlandTile[];
   floorTiles?: WorldFloorTile[];
+  structuralBuildings?: CompletedBuildingStructure[];
   storedBuildHps?: Record<string, Record<string, number[]>>;
   obsidianSpires?: PersistedObsidianSpireRecord[];
 }
@@ -123,6 +126,7 @@ export function serializeWorldRoom(
       drops,
       farmland: room.farmingService.serializeAll(),
       floorTiles: Array.from(room.placedFloorTiles.values()).filter((ft) => !isNpcTag(ft.tribeId)).map((ft) => ({ ...ft })),
+      structuralBuildings: room.structuralRoofEngine.serializeAll().filter((b) => !isNpcTag(b.tribeId)),
       storedBuildHps: room.blueprintService.exportAllStoredBuildHps(),
       obsidianSpires: serializeObsidianSpiresForPersistence(room),
       boats: Array.from(room.placedBoats.values()).map((b) => ({
@@ -239,16 +243,26 @@ export function hydrateWorldRoomFromRow(
       if (raw.tribeId && !room.tribeManager.hasTribe(raw.tribeId)) continue;
       const ori: WallOrientation = raw.orientation === 'v' ? 'v' : 'h';
       const wPos = shiftPt(Number(raw.x) || 0, Number(raw.y) || 0);
+      const tier =
+        raw.wallTier === 'stone' || raw.wallTier === 'build' || raw.wallTier === 'build_door'
+          ? raw.wallTier
+          : undefined;
+      const wLen = Number(raw.length) || CONFIG.WALL_LENGTH;
+      const defMax = getWallDefaultMaxHp(tier, wLen);
       const wall: WorldPlacedWall = {
         id: Math.floor(raw.id),
         x: wPos.x,
         y: wPos.y,
         orientation: ori,
-        ...(raw.wallTier === 'stone' ? { wallTier: 'stone' as const } : {}),
-        length: Number(raw.length) || CONFIG.WALL_LENGTH,
-        thickness: Number(raw.thickness) || CONFIG.WALL_THICKNESS,
-        hp: Math.max(1, Number(raw.hp) || CONFIG.WALL_MAX_HP),
-        maxHp: Number(raw.maxHp) || CONFIG.WALL_MAX_HP,
+        ...(tier ? { wallTier: tier } : {}),
+        ...(tier === 'build_door' ? { doorOpen: Boolean(raw.doorOpen) } : {}),
+        length: wLen,
+        thickness: Number(raw.thickness) || getWallDefaultThickness(tier),
+        hp: Math.max(1, Number(raw.hp) || defMax),
+        maxHp: Number(raw.maxHp) || defMax,
+        ...(typeof raw.hpRatio === 'number' && Number.isFinite(raw.hpRatio)
+          ? { hpRatio: Math.max(0.01, Math.min(1, raw.hpRatio)) }
+          : {}),
         ownerId: String(raw.ownerId || ''),
         tribeId: raw.tribeId ? String(raw.tribeId) : null,
         createdAt: Number(raw.createdAt) || bootNow,
@@ -264,7 +278,8 @@ export function hydrateWorldRoomFromRow(
     for (const raw of state.structures) {
       if (!raw || typeof raw.id !== 'number') continue;
       if (raw.tribeId && !room.tribeManager.hasTribe(raw.tribeId)) continue;
-      const kind: StructureKind = isMultiTileStructureKind(String(raw.kind)) ? (raw.kind as StructureKind) : 'campfire';
+      if (!isMultiTileStructureKind(String(raw.kind))) continue;
+      const kind: StructureKind = raw.kind as StructureKind;
       const spec = getStructurePlacementSpec(kind);
       const rot = ((Number(raw.rotationQuarter) || 0) & 3) as RotationQuarter;
       const sPos = shiftPt(Number(raw.x) || 0, Number(raw.y) || 0);
@@ -302,7 +317,10 @@ export function hydrateWorldRoomFromRow(
         id: Math.floor(raw.id), x: cPos.x, y: cPos.y, radius: Number(raw.radius) || 25,
         ...(raw.variant === 'barrel' ? { variant: 'barrel' as const } : {}),
         ownerId: String(raw.ownerId || ''), ownerTribeId: raw.ownerTribeId ? String(raw.ownerTribeId) : null,
-        signItemId: typeof raw.signItemId === 'string' && getItemDef(raw.signItemId) ? raw.signItemId : null,
+        signItemId: (() => {
+          const sDef = typeof raw.signItemId === 'string' ? getItemDef(raw.signItemId) : undefined;
+          return sDef && !sDef.deprecated ? sDef.id : null;
+        })(),
         slots: decodeChestSlots(raw.items), createdAt: Number(raw.createdAt) || bootNow
       };
       room.placedChests.set(chest.id, chest);
@@ -385,41 +403,7 @@ export function hydrateWorldRoomFromRow(
   clearOverlappingNaturalNodesForHydratedBase(room);
   room.animalService.expelFromPlayerBases(room.placedTotems, room.placedStructures);
 
-  // Register all solid & box colliders for hydrated entities
-  for (const totem of room.placedTotems.values()) {
-    if (totem.kind === 'banner' && totem.isHidden) continue;
-    room.world.addSolidCollider({
-      kind: 'totem',
-      id: totem.id,
-      x: totem.x,
-      y: totem.y,
-      radius: totem.radius
-    });
-  }
-  for (const wall of room.placedWalls.values()) {
-    const halfW = wall.orientation === 'h' ? wall.length / 2 : wall.thickness / 2;
-    const halfH = wall.orientation === 'h' ? wall.thickness / 2 : wall.length / 2;
-    room.world.addBoxCollider({
-      kind: 'wall',
-      id: wall.id,
-      x: wall.x,
-      y: wall.y,
-      halfW,
-      halfH
-    });
-  }
-  for (const s of room.placedStructures.values()) {
-    room.registerHydratedStructureColliders(s);
-  }
-  for (const chest of room.placedChests.values()) {
-    room.world.addSolidCollider({
-      kind: 'chest',
-      id: chest.id,
-      x: chest.x,
-      y: chest.y,
-      radius: chest.radius
-    });
-  }
+  registerHydratedWorldColliders(room, state.structuralBuildings);
 
   const soloMap = new Map<string, number>();
   if (Array.isArray(state.offlineSoloOwners)) {

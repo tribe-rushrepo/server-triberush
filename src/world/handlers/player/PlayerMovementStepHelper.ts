@@ -4,6 +4,7 @@ import type { ShelterCheck, SurvivalDamageEvent } from '../../SurvivalService.js
 import { resolvePlayerOutOfBoats } from '../../pirateBoatCollision.js';
 import { computeSurfaceMovementStep } from '../../terrain/surfaceMovementPhysics.js';
 import { applyLimitlessInfinityMovement } from '../admin/AdminLimitlessInfinityHelper.js';
+import { applyDoorwayCornerSlideAssist } from '../building/StructuralWallHelper.js';
 import { checkUndergroundWalkThroughExit } from '../underground/UndergroundPortalHandler.js';
 import type { WorldRoomContext } from '../roomContext.js';
 
@@ -170,9 +171,20 @@ function applySingleMovementSlice(
       checkUndergroundWalkThroughExit(ctx, p, now);
       return;
     }
+    const assisted =
+      ctx.placedWalls.size > 0
+        ? applyDoorwayCornerSlideAssist(
+            prevX + intendedX,
+            prevY + intendedY,
+            intendedX,
+            intendedY,
+            CONFIG.PLAYER_RADIUS,
+            ctx.placedWalls.values()
+          )
+        : { x: prevX + intendedX, y: prevY + intendedY };
     const resolved = ctx.world.resolvePositionInto(
-      prevX + intendedX,
-      prevY + intendedY,
+      assisted.x,
+      assisted.y,
       CONFIG.PLAYER_RADIUS,
       resolvePosScratch
     );

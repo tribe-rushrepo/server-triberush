@@ -22,6 +22,7 @@ import {
   isPlayerProtectedByInfinity
 } from './handlers/admin/LimitlessDestructionHelper.js';
 import { getEffectiveStructureTiles } from './handlers/building/BenchAndFloorHandler.js';
+import { damageWallOrBuildingCore, recomputeAndSyncStructuralBuildingsCore } from './handlers/building/StructuralBuildingDamageHandler.js';
 import type { WorldRoomContext } from './handlers/roomContext.js';
 
 export function isPlayerAirborneInViper(player: Pick<ActiveWorldPlayer, 'isAirborneInViper'> | null | undefined): boolean {
@@ -320,19 +321,7 @@ function applyM197RoundImpact(
   }
 
   if (hitWallId !== null) {
-    const w = ctx.placedWalls.get(hitWallId);
-    if (w) {
-      w.hp = Math.max(0, w.hp - 75);
-      const destroyed = w.hp <= 0;
-      if (destroyed) {
-        const bw = w.orientation === 'h' ? w.length / 2 : w.thickness / 2;
-        const bh = w.orientation === 'h' ? w.thickness / 2 : w.length / 2;
-        ctx.placedWalls.delete(w.id);
-        ctx.world.removeBoxCollider('wall', w.id, w.x, w.y, bw, bh);
-      }
-      ctx.emitRosterEvent({ type: 'WALL_HIT', id: w.id, hp: w.hp, maxHp: w.maxHp, destroyed });
-      ctx.markWorldStateDirty();
-    }
+    damageWallOrBuildingCore(ctx, hitWallId, 75, now, { dropSalvage: false });
     return;
   }
 
@@ -564,12 +553,9 @@ export function detonateViperMissile(
   let floorsChanged = false;
 
   for (const w of Array.from(ctx.placedWalls.values())) {
+    if (!ctx.placedWalls.has(w.id)) continue;
     if (Math.hypot(w.x - bx, w.y - by) <= splashR + Math.max(w.length, w.thickness) * 0.5) {
-      const bw = w.orientation === 'h' ? w.length / 2 : w.thickness / 2;
-      const bh = w.orientation === 'h' ? w.thickness / 2 : w.length / 2;
-      ctx.placedWalls.delete(w.id);
-      ctx.world.removeBoxCollider('wall', w.id, w.x, w.y, bw, bh);
-      ctx.emitRosterEvent({ type: 'WALL_HIT', id: w.id, hp: 0, maxHp: w.maxHp, destroyed: true });
+      damageWallOrBuildingCore(ctx, w.id, 999999, now, { dropSalvage: false });
       dirty = true;
     }
   }

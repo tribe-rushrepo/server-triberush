@@ -12,10 +12,10 @@ import { tryStepCrowCropRaiding } from '../src/world/animals/crowCropTheftAi.js'
 function createHarness() {
   const room = new WorldRoom(20261214, null);
   room.setCallbacks({
-    onBinarySnapshot: () => {},
-    onPlayerEvent: () => {},
-    onProximityEvent: () => {},
-    onRosterEvent: () => {}
+    onBinarySnapshot: () => { },
+    onPlayerEvent: () => { },
+    onProximityEvent: () => { },
+    onRosterEvent: () => { }
   });
   const ctx = room.getRoomContext();
   let clearX = snapTileCenter(CONFIG.SPAWN_CENTER);
@@ -169,49 +169,57 @@ test('Phase 22 Farming: 64-tile cap, strict water-only 1d/3d growth, Water Wheel
   assert.equal(room2.farmingService.tiles.get(farmlandKey(t2x, t2y))?.daysGrown, 3);
 });
 
-test('Phase 22 Buildings: 3x3 Box Hut interior Chest/Composter/Haybale, Haybale Axe -> 16 Wheat, 1x1 Wall & Line Long Torch', () => {
+test('Custom Building Interiors: Chest/Composter/Haybale inside 2x2 Room, Haybale Axe -> 16 Wheat, 1x1 Wall & Line Long Torch', () => {
   const { room, ctx, chief, clearX, clearY } = createHarness();
 
-  // 1. Place 3x3 Timber Box Hut
-  chief.inventory[0] = { itemId: 'hut_box', count: 1 };
-  chief.activeSlot = 0;
-  const hutRes = room.handleUseOrPlaceItem(chief.id, clearX, clearY, undefined, 0);
-  assert.equal(hutRes.ok, true, hutRes.error);
-  const hut = hutRes.structure!;
+  // 1. Build a 2x2 enclosed structural room (4 Build Walls + 4 Wooden Floor Tiles -> Auto-Roof!)
+  const rx = snapGridLine(clearX);
+  const ry = snapGridLine(clearY);
+  chief.x = rx;
+  chief.y = ry;
+  chief.inventory[1] = { itemId: 'blueprint', count: 1 };
+  chief.inventory[2] = { itemId: 'wood', count: 64 };
+  chief.inventory[3] = { itemId: 'stone', count: 64 };
+  assert.equal(room.handleBlueprintPlaceBuild(chief.id, 'build_wall_2x2', rx, ry - 64, 'h').ok, true);
+  assert.equal(room.handleBlueprintPlaceBuild(chief.id, 'build_wall_2x2', rx, ry + 64, 'h').ok, true);
+  assert.equal(room.handleBlueprintPlaceBuild(chief.id, 'build_wall_2x2', rx - 64, ry, 'v').ok, true);
+  assert.equal(room.handleBlueprintPlaceBuild(chief.id, 'build_wall_2x2', rx + 64, ry, 'v').ok, true);
+  for (const [dx, dy] of [[-32, -32], [32, -32], [-32, 32], [32, 32]]) {
+    assert.equal(room.handleBlueprintPlaceBuild(chief.id, 'wooden_tile', rx + dx, ry + dy).ok, true);
+  }
+  assert.equal(room.structuralRoofEngine.isPointRoofed(rx - 32, ry - 32), true);
 
-  // 2. Place Chest, Composter, AND Haybale INSIDE the 3x3 Timber Box Hut!
-  chief.x = hut.x;
-  chief.y = hut.y + 40;
+  // 2. Place Chest, Composter, AND Haybale INSIDE the custom enclosed building!
   chief.inventory[0] = { itemId: 'wooden_chest', count: 1 };
-  const chestInHut = room.handleUseOrPlaceItem(chief.id, hut.x - 64, hut.y - 64);
-  assert.equal(chestInHut.ok, true, `Chest inside Box Hut failed: ${chestInHut.error}`);
+  chief.activeSlot = 0;
+  const chestInRoom = room.handleUseOrPlaceItem(chief.id, rx - 32, ry - 32);
+  assert.equal(chestInRoom.ok, true, `Chest inside custom room failed: ${chestInRoom.error}`);
 
   chief.inventory[0] = { itemId: 'composter', count: 1 };
-  const compInHut = room.handleUseOrPlaceItem(chief.id, hut.x + 64, hut.y - 64);
-  assert.equal(compInHut.ok, true, `Composter inside Box Hut failed: ${compInHut.error}`);
+  const compInRoom = room.handleUseOrPlaceItem(chief.id, rx + 32, ry - 32);
+  assert.equal(compInRoom.ok, true, `Composter inside custom room failed: ${compInRoom.error}`);
 
   chief.inventory[0] = { itemId: 'haybale', count: 1 };
-  const hayInHut = room.handleUseOrPlaceItem(chief.id, hut.x, hut.y, undefined, 1);
-  assert.equal(hayInHut.ok, true, `Haybale inside Box Hut failed: ${hayInHut.error}`);
+  const hayInHut = room.handleUseOrPlaceItem(chief.id, rx - 32, ry + 32, undefined, 1);
+  assert.equal(hayInHut.ok, true, `Haybale inside custom room failed: ${hayInHut.error}`);
   assert.equal(hayInHut.structure?.rotationQuarter, 1);
-  chief.inventory[1] = { itemId: 'blueprint', count: 1 };
   assert.equal(room.handleBlueprintRotateEntity(chief.id, 'structure', hayInHut.structure!.id).ok, true);
   assert.equal(hayInHut.structure?.rotationQuarter, 2);
 
-  // 3. Large outdoor building (Windmill) MUST remain blocked inside Box Hut!
+  // 3. Large 3x3 Windmill MUST remain blocked by the 2x2 enclosing walls!
   chief.inventory[0] = { itemId: 'windmill', count: 1 };
-  const millInHut = room.handleUseOrPlaceItem(chief.id, hut.x, hut.y);
+  const millInHut = room.handleUseOrPlaceItem(chief.id, rx + 32, ry + 32);
   assert.equal(millInHut.ok, false);
 
-  // 4. Chopping OWN Haybale with Wooden Axe destroys it and returns all 16 Wheat!
+  // 4. Chopping OWN Haybale with Wooden Axe from INSIDE the room destroys it and returns all 16 Wheat!
   chief.inventory[0] = { itemId: 'wooden_axe', count: 1 };
   chief.activeSlot = 0;
-  chief.x = hayInHut.structure!.x;
-  chief.y = hayInHut.structure!.y + 42;
+  chief.x = hayInHut.structure!.x + 42;
+  chief.y = hayInHut.structure!.y;
   chief.lastSwingAt = 0;
-  room.handleSwing(chief.id, -Math.PI / 2);
+  room.handleSwing(chief.id, Math.PI);
   chief.lastSwingAt = 0;
-  room.handleSwing(chief.id, -Math.PI / 2);
+  room.handleSwing(chief.id, Math.PI);
   assert.equal(ctx.placedStructures.has(hayInHut.structure!.id), false);
   assert.equal(ctx.countPlayerItem(chief, 'wheat'), 16);
 
@@ -295,9 +303,9 @@ test('Phase 22 Windmill Flour (3 Wheat -> 1 Flour), Cooking Pot Bread (2 Flour -
     world: ctx.world, animal: fakeCrow, dt: 0.05, now: nowC,
     farmlandTiles: ctx.farmingService.tiles,
     callbacks: {
-      onPredatorAttackPlayer: () => {},
+      onPredatorAttackPlayer: () => { },
       onCrowStealDrop: () => false,
-      onCrowDropStolenItem: () => {},
+      onCrowDropStolenItem: () => { },
       onCrowStealCrop: (_c, t, item) => { t.cropType = null; t.stage = null; stolenFromTile = item; return true; }
     }
   });
@@ -305,9 +313,9 @@ test('Phase 22 Windmill Flour (3 Wheat -> 1 Flour), Cooking Pot Bread (2 Flour -
     world: ctx.world, animal: fakeCrow, dt: 0.05, now: nowC + 1500,
     farmlandTiles: ctx.farmingService.tiles,
     callbacks: {
-      onPredatorAttackPlayer: () => {},
+      onPredatorAttackPlayer: () => { },
       onCrowStealDrop: () => false,
-      onCrowDropStolenItem: () => {},
+      onCrowDropStolenItem: () => { },
       onCrowStealCrop: (_c, t, item) => { t.cropType = null; t.stage = null; stolenFromTile = item; return true; }
     }
   });
@@ -336,8 +344,8 @@ test('Chest display sign: tribe member sets/clears sign, outsider blocked, persi
   const { room, ctx, chief, clearX, clearY } = createHarness();
   const broadcastEvents: Array<Record<string, unknown>> = [];
   room.setCallbacks({
-    onBinarySnapshot: () => {},
-    onPlayerEvent: () => {},
+    onBinarySnapshot: () => { },
+    onPlayerEvent: () => { },
     onProximityEvent: (_x, _y, _r, p) => { broadcastEvents.push(p); },
     onRosterEvent: (p) => { broadcastEvents.push(p); }
   });

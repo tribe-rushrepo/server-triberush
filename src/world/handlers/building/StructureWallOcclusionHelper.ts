@@ -129,6 +129,7 @@ export function findOccludingWallOrClosedGate(
   const pad = 2;
   for (const wall of placedWalls) {
     if (ignoreWallId !== undefined && wall.id === ignoreWallId) continue;
+    if (wall.wallTier === 'build_door' && wall.doorOpen) continue;
     const { halfW, halfH } = getWallHalfExtents(wall);
     const t = segmentIntersectsAabb(
       ax,
