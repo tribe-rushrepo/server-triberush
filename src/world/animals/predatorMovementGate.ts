@@ -1,9 +1,10 @@
 import type { ActiveWorldPlayer, WorldAnimalEntity } from '../../models/types.js';
 import type { SeededWorld } from '../SeededWorld.js';
 import { classifyArchipelagoPoint, isStrictLandGrassPoint } from '../terrain/islandArchipelago.js';
+import { RETALIATORY_ANIMAL_KINDS } from './animalConfig.js';
 
-export const PREDATOR_MOVE_JITTER_GRACE_MS = 180;
-export const PREDATOR_PROVOKE_MEMORY_MS = 6500;
+export const PREDATOR_PROVOKE_RETALIATION_MS = 12_000;
+export const PREDATOR_PROVOKE_CHASE_RADIUS = 760;
 
 const biomeMovePosScratch = { x: 0, y: 0 };
 
@@ -66,14 +67,18 @@ export function stepBiomeGenericRoam(
   allowLake: boolean
 ): boolean {
   if (now < a.fleeUntil) {
-    if (now - a.lastDamagedAt < 180) return false;
-    const moved = moveBiomeAnimalWithBounds(world, a, a.fleeDirX * a.fleeSpeed, a.fleeDirY * a.fleeSpeed, dt, allowSand, allowLake);
-    if (!moved) {
-      const nextA = Math.atan2(a.fleeDirY, a.fleeDirX) + (a.id % 2 === 0 ? 1.1 : -1.1);
-      a.fleeDirX = Math.cos(nextA);
-      a.fleeDirY = Math.sin(nextA);
+    if (RETALIATORY_ANIMAL_KINDS.has(a.kind)) {
+      a.fleeUntil = 0;
+    } else {
+      if (now - a.lastDamagedAt < 180) return false;
+      const moved = moveBiomeAnimalWithBounds(world, a, a.fleeDirX * a.fleeSpeed, a.fleeDirY * a.fleeSpeed, dt, allowSand, allowLake);
+      if (!moved) {
+        const nextA = Math.atan2(a.fleeDirY, a.fleeDirX) + (a.id % 2 === 0 ? 1.1 : -1.1);
+        a.fleeDirX = Math.cos(nextA);
+        a.fleeDirY = Math.sin(nextA);
+      }
+      return moved;
     }
-    return moved;
   }
   const dx = a.wanderTargetX - a.x;
   const dy = a.wanderTargetY - a.y;
@@ -100,49 +105,78 @@ export function stepBiomeGenericRoam(
   return moved;
 }
 
-/**
- * Returns true when a player is intentionally moving or running.
- * Deliberately checks intentional input/surface velocity (moveX/moveY and vx/vy)
- * and ignores knockback (kbVx/kbVy) so predator hit knockback never tricks a predator
- * into thinking a stopped player is still running.
- */
-export function isPlayerActivelyMoving(player: ActiveWorldPlayer, now: number): boolean {
-  if (Math.hypot(player.moveX, player.moveY) > 0.05) return true;
-  if (Math.hypot(player.vx, player.vy) > 12) return true;
-  if (
-    player.usesTimedInputs &&
-    typeof player.lastActiveTimedMoveAt === 'number' &&
-    player.lastActiveTimedMoveAt > 0 &&
-    now - player.lastActiveTimedMoveAt < PREDATOR_MOVE_JITTER_GRACE_MS
-  ) {
-    return true;
-  }
-  return false;
-}
-
-export function isPredatorProvokedByPlayer(
-  animal: WorldAnimalEntity,
-  playerId: string,
-  now: number
-): boolean {
+export function isValidPredatorTarget(player: ActiveWorldPlayer, now: number): boolean {
   return (
-    animal.aggroTargetId === playerId &&
-    animal.lastDamagedAt > 0 &&
-    now - animal.lastDamagedAt < PREDATOR_PROVOKE_MEMORY_MS
+    !player.isDead &&
+    !player.aboardBoatId &&
+    !player.aboardTankId &&
+    !player.aboardViperId &&
+    now >= player.spawnProtectedUntil
   );
 }
 
-/**
- * Predators pursue and attack players who are moving/running, OR players who actively
- * attacked/provoked that predator recently. The moment an unprovoked player stops moving,
- * predators stop chasing and stop attacking.
- */
-export function canPredatorPursuePlayer(
-  animal: WorldAnimalEntity,
-  player: ActiveWorldPlayer,
-  now: number
-): boolean {
-  return isPlayerActivelyMoving(player, now) || isPredatorProvokedByPlayer(animal, player.id, now);
+export function isPredatorRecentlyProvoked(animal: WorldAnimalEntity, now: number): boolean {
+  return animal.lastDamagedAt > 0 && now - animal.lastDamagedAt < PREDATOR_PROVOKE_RETALIATION_MS;
+}
+
+export function findPredatorTargetPlayer(params: {
+  animal: WorldAnimalEntity;
+  players: ReadonlyArray<ActiveWorldPlayer>;
+  playersById?: ReadonlyMap<string, ActiveWorldPlayer>;
+  aggroRadius: number;
+  deaggroRadius: number;
+  now: number;
+  maxDistFromHome?: number;
+  provokedMaxDistFromHome?: number;
+}): { player: ActiveWorldPlayer; dist: number; isProvoked: boolean } | null {
+  const {
+    animal,
+    players,
+    playersById,
+    aggroRadius,
+    deaggroRadius,
+    now,
+    maxDistFromHome,
+    provokedMaxDistFromHome
+  } = params;
+
+  if (animal.aggroTargetId) {
+    let current = playersById?.get(animal.aggroTargetId);
+    if (!current) {
+      for (let i = 0; i < players.length; i++) {
+        if (players[i].id === animal.aggroTargetId) {
+          current = players[i];
+          break;
+        }
+      }
+    }
+    if (current && isValidPredatorTarget(current, now)) {
+      const provoked = isPredatorRecentlyProvoked(animal, now);
+      const maxChase = provoked ? Math.max(deaggroRadius, PREDATOR_PROVOKE_CHASE_RADIUS) : deaggroRadius;
+      const homeLimit = provoked && provokedMaxDistFromHome !== undefined ? provokedMaxDistFromHome : maxDistFromHome;
+      const dist = Math.hypot(current.x - animal.x, current.y - animal.y);
+      const withinHome = homeLimit === undefined || Math.hypot(current.x - animal.homeX, current.y - animal.homeY) <= homeLimit;
+      if (dist <= maxChase && withinHome) {
+        return { player: current, dist, isProvoked: provoked };
+      }
+    }
+  }
+
+  let best: ActiveWorldPlayer | null = null;
+  let bestDist = aggroRadius;
+  for (let i = 0; i < players.length; i++) {
+    const p = players[i];
+    if (!isValidPredatorTarget(p, now)) continue;
+    if (maxDistFromHome !== undefined && Math.hypot(p.x - animal.homeX, p.y - animal.homeY) > maxDistFromHome) {
+      continue;
+    }
+    const d = Math.hypot(p.x - animal.x, p.y - animal.y);
+    if (d <= bestDist) {
+      bestDist = d;
+      best = p;
+    }
+  }
+  return best ? { player: best, dist: bestDist, isProvoked: false } : null;
 }
 
 export function haltPredatorAtStrikeRange(
@@ -167,24 +201,4 @@ export function disengagePredatorToStillIdle(
   animal.wanderTargetY = animal.y;
   animal.wanderWaitUntil = Math.max(animal.wanderWaitUntil, now + 1800);
   return false;
-}
-
-export function findNearestPursuablePlayer(
-  animal: WorldAnimalEntity,
-  players: ReadonlyArray<ActiveWorldPlayer>,
-  maxDist: number,
-  now: number
-): { player: ActiveWorldPlayer; dist: number } | null {
-  let best: ActiveWorldPlayer | null = null;
-  let bestDist = maxDist;
-  for (let i = 0; i < players.length; i++) {
-    const p = players[i];
-    if (p.isDead || p.aboardBoatId || now < p.spawnProtectedUntil) continue;
-    const d = Math.hypot(p.x - animal.x, p.y - animal.y);
-    if (d >= bestDist) continue;
-    if (!canPredatorPursuePlayer(animal, p, now)) continue;
-    bestDist = d;
-    best = p;
-  }
-  return best ? { player: best, dist: bestDist } : null;
 }

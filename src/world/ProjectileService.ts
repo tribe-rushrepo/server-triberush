@@ -1,6 +1,6 @@
 import { CONFIG } from '../config/index.js';
 import type { ActiveWorldPlayer, WorldLayerKind } from '../models/types.js';
-import { ANIMAL_SPECIES } from './animals/animalConfig.js';
+import { ANIMAL_SPECIES, applyAnimalHitReaction } from './animals/animalConfig.js';
 import { isDeerProtectedFromAttacker } from './animals/biomeWildlifeCatalog.js';
 import {
   getClosedWallGateHalfExtents,
@@ -600,14 +600,16 @@ export class ProjectileService {
       if (attackerPlayer && animal && !animal.isDead && !isDeerProtectedFromAttacker(attackerPlayer, animal.kind)) {
         animal.hp = Math.max(0, animal.hp - arrow.damage);
         animal.lastDamagedAt = now;
-        animal.kbVx = dirX * arrow.knockback;
-        animal.kbVy = dirY * arrow.knockback;
+        const kbResist = Math.max(0, Math.min(0.95, ANIMAL_SPECIES[animal.kind].knockbackResist ?? 0));
+        animal.kbVx = dirX * arrow.knockback * (1 - kbResist);
+        animal.kbVy = dirY * arrow.knockback * (1 - kbResist);
         const killed = animal.hp <= 0;
         if (killed) {
           animal.isDead = true;
           animal.respawnAt = now + 45000;
-          animal.isMoving = false;
-          animal.aggroTargetId = null;
+          animal.fleeUntil = 0; animal.isMoving = false; animal.isAirborne = false;
+          animal.aggroTargetId = null; animal.grabTargetPlayerId = null; animal.grabTargetAnimalId = null;
+          animal.kbVx = 0; animal.kbVy = 0;
           attackerPlayer.animalKills += 1;
           attackerPlayer.score += 25;
           const spec = ANIMAL_SPECIES[animal.kind];
@@ -623,10 +625,8 @@ export class ProjectileService {
             ctx.spawnGroundDrop('feather', 2 + Math.floor(Math.random() * 2), animal.x, animal.y);
           }
         } else {
-          animal.fleeUntil = now + 4500;
-          animal.fleeDirX = dirX;
-          animal.fleeDirY = dirY;
-          if (animal.kind === 'wolf' || animal.kind === 'lion') animal.aggroTargetId = attackerPlayer.id;
+          applyAnimalHitReaction(animal, attackerPlayer.id, dirX, dirY, now, 4500);
+          ctx.animalService.markAnimalActive(animal);
         }
         ctx.broadcastProximityEvent(animal.x, animal.y, {
           type: 'ANIMAL_HIT',

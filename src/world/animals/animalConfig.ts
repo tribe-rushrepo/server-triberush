@@ -21,6 +21,44 @@ export const ANIMAL_RECORD_STRIDE = 16;
 
 export const ANIMAL_FLEE_DURATION_MS = 4000;
 export const ANIMAL_RESPAWN_MS = 50_000;
+export const RETALIATORY_ANIMAL_KINDS: ReadonlySet<AnimalKind> = new Set([
+  'wolf', 'lion', 'polar_bear', 'snow_leopard', 'wolverine',
+  'walrus', 'crocodile', 'cobra', 'tiger', 'panther', 'bear', 'ant_swarm'
+]);
+
+export function applyAnimalHitReaction(
+  animal: WorldAnimalEntity,
+  attackerId: string,
+  dirX: number,
+  dirY: number,
+  now: number,
+  fleeDurationMs: number = ANIMAL_FLEE_DURATION_MS
+): void {
+  if (RETALIATORY_ANIMAL_KINDS.has(animal.kind)) {
+    animal.fleeUntil = 0;
+    animal.aggroTargetId = attackerId;
+    if (animal.kind === 'lion' || animal.kind === 'tiger' || animal.kind === 'panther') {
+      animal.lionSneakReady = false;
+      animal.lionSpotted = true;
+    }
+    if (animal.kind === 'wolverine' && animal.isTreeClimbing) {
+      animal.isTreeClimbing = false;
+      animal.isAirborne = false;
+    }
+    if (animal.kind === 'crocodile') {
+      animal.grabTargetAnimalId = null;
+    }
+    animal.howlUntil = 0;
+    animal.angle = Math.atan2(-dirY, -dirX);
+    animal.isMoving = true;
+  } else if (animal.kind !== 'ant_mound') {
+    animal.fleeUntil = now + fleeDurationMs;
+    animal.fleeDirX = dirX;
+    animal.fleeDirY = dirY;
+    animal.angle = Math.atan2(dirY, dirX);
+    animal.isMoving = true;
+  }
+}
 export const ANIMAL_AOI_RADIUS = 1650;
 export const ANIMAL_WAKE_RADIUS = 2200;
 export const ANIMAL_MAX_DUCKS = 6;

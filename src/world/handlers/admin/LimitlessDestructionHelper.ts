@@ -1,6 +1,6 @@
 import { CONFIG } from '../../../config/index.js';
 import type { ActiveWorldPlayer, ItemId, WorldAnimalEntity } from '../../../models/types.js';
-import { ANIMAL_RESPAWN_MS, ANIMAL_SPECIES } from '../../AnimalService.js';
+import { ANIMAL_FLEE_DURATION_MS, ANIMAL_RESPAWN_MS, ANIMAL_SPECIES, applyAnimalHitReaction } from '../../animals/animalConfig.js';
 import { isDeerProtectedFromAttacker } from '../../animals/biomeWildlifeCatalog.js';
 import { isSameWorldLayer } from '../../underground/UndergroundService.js';
 import { isPlayerOnSurfaceLayer } from '../player/playerStateGuards.js';
@@ -194,6 +194,8 @@ export function applyLimitlessDamageToAnimal(params: {
     animal.isMoving = false;
     animal.isAirborne = false;
     animal.aggroTargetId = null;
+    animal.grabTargetPlayerId = null;
+    animal.grabTargetAnimalId = null;
     animal.kbVx = 0;
     animal.kbVy = 0;
 
@@ -229,6 +231,9 @@ export function applyLimitlessDamageToAnimal(params: {
         totem: ctx.totemService.serializeTotem(updatedTotem)
       });
     }
+  } else {
+    applyAnimalHitReaction(animal, actor.id, nx, ny, now, ANIMAL_FLEE_DURATION_MS);
+    ctx.animalService.markAnimalActive(animal);
   }
   return true;
 }

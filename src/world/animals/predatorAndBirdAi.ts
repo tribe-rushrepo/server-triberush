@@ -13,7 +13,7 @@ import { isStrictLandGrassPoint } from '../terrain/islandArchipelago.js';
 import type { AnimalStepCallbacks } from './animalConfig.js';
 import { canSeagullStealItem } from './beachWildlifeAi.js';
 import { tryStepCrowCropRaiding } from './crowCropTheftAi.js';
-import { canPredatorPursuePlayer, disengagePredatorToStillIdle } from './predatorMovementGate.js';
+import { disengagePredatorToStillIdle, findPredatorTargetPlayer } from './predatorMovementGate.js';
 
 export const PREDATOR_CHASE_SPEED = 242; // Faster than human walk (215), slower than sprint (335)
 const WOLF_AGGRO_RADIUS = 430;
@@ -150,31 +150,16 @@ function findNearestPreyPlayer(
   deaggroRadius: number,
   now: number
 ): ActiveWorldPlayer | null {
-  if (a.aggroTargetId && playersById) {
-    const current = playersById.get(a.aggroTargetId);
-    if (
-      current &&
-      !current.isDead &&
-      now >= current.spawnProtectedUntil &&
-      Math.hypot(current.x - a.x, current.y - a.y) <= deaggroRadius &&
-      canPredatorPursuePlayer(a, current, now)
-    ) {
-      return current;
-    }
-  }
-  let best: ActiveWorldPlayer | null = null;
-  let bestDist = aggroRadius;
-  for (let i = 0; i < players.length; i++) {
-    const p = players[i];
-    if (p.isDead || now < p.spawnProtectedUntil) continue;
-    if (!canPredatorPursuePlayer(a, p, now)) continue;
-    const d = Math.hypot(p.x - a.x, p.y - a.y);
-    if (d <= bestDist) {
-      bestDist = d;
-      best = p;
-    }
-  }
-  return best;
+  return (
+    findPredatorTargetPlayer({
+      animal: a,
+      players,
+      playersById,
+      aggroRadius,
+      deaggroRadius,
+      now
+    })?.player ?? null
+  );
 }
 
 export function stepPredatorOrBirdEntity(params: {

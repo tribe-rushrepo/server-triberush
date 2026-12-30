@@ -9,11 +9,12 @@ import type { SeededWorld } from '../SeededWorld.js';
 import type { AnimalStepCallbacks } from './animalConfig.js';
 import { stepDeerHartGreeting } from './biomeWildlifeCatalog.js';
 import {
-  canPredatorPursuePlayer,
   disengagePredatorToStillIdle,
   findNearestBiomePlayer as findNearestPlayer,
-  findNearestPursuablePlayer,
+  findPredatorTargetPlayer,
   haltPredatorAtStrikeRange,
+  isPredatorRecentlyProvoked,
+  isValidPredatorTarget,
   moveBiomeAnimalWithBounds as moveWithBounds,
   stepBiomeGenericRoam as stepGenericRoam
 } from './predatorMovementGate.js';
@@ -58,9 +59,9 @@ export function stepBiomeWildlifeEntity(ctx: BiomeWildlifeAiContext): boolean {
 
   // ---- 2. ANT SWARM (Forages dropped food for mound OR attacks player in angry group!) ----
   if (a.kind === 'ant_swarm') {
-    if (a.aggroTargetId && playersById) {
-      const target = playersById.get(a.aggroTargetId);
-      if (target && !target.isDead && Math.hypot(target.x - a.x, target.y - a.y) < 760) {
+    if (a.aggroTargetId) {
+      const target = playersById?.get(a.aggroTargetId) ?? activePlayers.find((p) => p.id === a.aggroTargetId);
+      if (target && isValidPredatorTarget(target, now) && Math.hypot(target.x - a.x, target.y - a.y) < 760) {
         const dx = target.x - a.x;
         const dy = target.y - a.y;
         const d = Math.hypot(dx, dy);
@@ -162,11 +163,20 @@ export function stepBiomeWildlifeEntity(ctx: BiomeWildlifeAiContext): boolean {
     }
 
     const canGrab = now >= (a.grabCooldownUntil || 0);
-    const nearP = findNearestPursuablePlayer(a, activePlayers, 260, now);
-    if (nearP && Math.hypot(nearP.player.x - a.homeX, nearP.player.y - a.homeY) <= a.homeRadius + 110) {
+    const nearP = findPredatorTargetPlayer({
+      animal: a,
+      players: activePlayers,
+      playersById,
+      aggroRadius: 260,
+      deaggroRadius: 560,
+      now,
+      maxDistFromHome: a.homeRadius + 110,
+      provokedMaxDistFromHome: a.homeRadius + 420
+    });
+    if (nearP) {
       const dx = nearP.player.x - a.x;
       const dy = nearP.player.y - a.y;
-      const d = Math.hypot(dx, dy);
+      const d = nearP.dist;
       a.aggroTargetId = nearP.player.id;
       if (d <= a.radius + 32) {
         haltPredatorAtStrikeRange(a, dx, dy);
@@ -185,6 +195,22 @@ export function stepBiomeWildlifeEntity(ctx: BiomeWildlifeAiContext): boolean {
       }
       const spd = canGrab ? a.fleeSpeed : 165;
       return moveWithBounds(world, a, (dx / d) * spd, (dy / d) * spd, dt, true, true);
+    }
+    if (a.aggroTargetId && isPredatorRecentlyProvoked(a, now)) {
+      const shooter = playersById?.get(a.aggroTargetId) ?? activePlayers.find((p) => p.id === a.aggroTargetId);
+      if (shooter && isValidPredatorTarget(shooter, now)) {
+        const dx = shooter.x - a.x;
+        const dy = shooter.y - a.y;
+        const d = Math.hypot(dx, dy);
+        if (d <= 1100) {
+          if (Math.hypot(a.x - a.homeX, a.y - a.homeY) < a.homeRadius + 300) {
+            const spd = canGrab ? a.fleeSpeed : 165;
+            return moveWithBounds(world, a, (dx / Math.max(1, d)) * spd, (dy / Math.max(1, d)) * spd, dt, true, true);
+          }
+          haltPredatorAtStrikeRange(a, dx, dy);
+          return false;
+        }
+      }
     }
     if (a.aggroTargetId) return disengagePredatorToStillIdle(a, now);
 
@@ -229,7 +255,14 @@ export function stepBiomeWildlifeEntity(ctx: BiomeWildlifeAiContext): boolean {
         return false;
       }
     }
-    const nearP = findNearestPursuablePlayer(a, activePlayers, 440, now);
+    const nearP = findPredatorTargetPlayer({
+      animal: a,
+      players: activePlayers,
+      playersById,
+      aggroRadius: 440,
+      deaggroRadius: 720,
+      now
+    });
     if (nearP) {
       const dx = nearP.player.x - a.x;
       const dy = nearP.player.y - a.y;
@@ -262,7 +295,14 @@ export function stepBiomeWildlifeEntity(ctx: BiomeWildlifeAiContext): boolean {
 
   // ---- 5. VENOMOUS COBRA (Hides under trees + flares hood + 10 DMG bite + 30s Venom -3 DMG!) ----
   if (a.kind === 'cobra') {
-    const nearP = findNearestPursuablePlayer(a, activePlayers, 240, now);
+    const nearP = findPredatorTargetPlayer({
+      animal: a,
+      players: activePlayers,
+      playersById,
+      aggroRadius: 240,
+      deaggroRadius: 560,
+      now
+    });
     if (nearP) {
       a.hoodFlared = true;
       a.lionSneakReady = true; // Encoded on flags bit4 so frontend flares detailed cobra hood!
@@ -330,7 +370,14 @@ export function stepBiomeWildlifeEntity(ctx: BiomeWildlifeAiContext): boolean {
       a.lionSneakReady = true;
       a.lionSpotted = false;
     }
-    const nearP = findNearestPursuablePlayer(a, activePlayers, 400, now);
+    const nearP = findPredatorTargetPlayer({
+      animal: a,
+      players: activePlayers,
+      playersById,
+      aggroRadius: 400,
+      deaggroRadius: 720,
+      now
+    });
     if (nearP) {
       const dx = nearP.player.x - a.x;
       const dy = nearP.player.y - a.y;
@@ -364,6 +411,7 @@ export function stepBiomeWildlifeEntity(ctx: BiomeWildlifeAiContext): boolean {
   // ---- 8. OAK GRIZZLY BEAR (Invisible Circle 50% Aggro Trigger on Entry; Exit & Re-enter Re-rolls!) ----
   if (a.kind === 'bear') {
     if (!a.bearInsidePlayerIds) a.bearInsidePlayerIds = new Set();
+    let disengaged = false;
     for (let i = 0; i < activePlayers.length; i++) {
       const p = activePlayers[i];
       if (p.isDead || p.aboardBoatId) {
@@ -375,17 +423,22 @@ export function stepBiomeWildlifeEntity(ctx: BiomeWildlifeAiContext): boolean {
       if (!wasInside && d <= BEAR_TERRITORY_RING_RADIUS) {
         a.bearInsidePlayerIds.add(p.id);
         // 50% chance to attack strictly when stepping into Bear's invisible circle!
-        if (canPredatorPursuePlayer(a, p, now) && Math.random() < 0.5) {
+        if (isValidPredatorTarget(p, now) && Math.random() < 0.5) {
           a.aggroTargetId = p.id;
         }
       } else if (wasInside && d > BEAR_TERRITORY_RING_RADIUS + 26) {
         a.bearInsidePlayerIds.delete(p.id);
-        if (a.aggroTargetId === p.id && d > 380) a.aggroTargetId = null;
+        if (a.aggroTargetId === p.id && d > 460 && !isPredatorRecentlyProvoked(a, now)) {
+          a.aggroTargetId = null;
+          disengaged = true;
+        }
       }
     }
-    if (a.aggroTargetId && playersById) {
-      const target = playersById.get(a.aggroTargetId);
-      if (target && !target.isDead && Math.hypot(target.x - a.x, target.y - a.y) < 460 && canPredatorPursuePlayer(a, target, now)) {
+    if (disengaged && !a.aggroTargetId) return disengagePredatorToStillIdle(a, now);
+    if (a.aggroTargetId) {
+      const target = playersById?.get(a.aggroTargetId) ?? activePlayers.find((p) => p.id === a.aggroTargetId);
+      const maxBearDist = isPredatorRecentlyProvoked(a, now) ? 760 : 520;
+      if (target && isValidPredatorTarget(target, now) && Math.hypot(target.x - a.x, target.y - a.y) < maxBearDist) {
         const dx = target.x - a.x;
         const dy = target.y - a.y;
         const d = Math.hypot(dx, dy);
@@ -407,7 +460,14 @@ export function stepBiomeWildlifeEntity(ctx: BiomeWildlifeAiContext): boolean {
 
   // ---- 9. POLAR BEAR & SMALL POLAR BEAR CUB (Attacks moving humans on sight!) ----
   if (a.kind === 'polar_bear') {
-    const nearP = findNearestPursuablePlayer(a, activePlayers, 350, now);
+    const nearP = findPredatorTargetPlayer({
+      animal: a,
+      players: activePlayers,
+      playersById,
+      aggroRadius: 350,
+      deaggroRadius: 680,
+      now
+    });
     if (nearP) {
       const dx = nearP.player.x - a.x;
       const dy = nearP.player.y - a.y;
@@ -443,9 +503,10 @@ export function stepBiomeWildlifeEntity(ctx: BiomeWildlifeAiContext): boolean {
 
   // ---- 10. SNOW LEOPARD (Peaceful neutral — ONLY attacks if provoked/attacked!) ----
   if (a.kind === 'snow_leopard') {
-    if (a.aggroTargetId && playersById) {
-      const target = playersById.get(a.aggroTargetId);
-      if (target && !target.isDead && Math.hypot(target.x - a.x, target.y - a.y) < 540) {
+    if (a.aggroTargetId) {
+      const target = playersById?.get(a.aggroTargetId) ?? activePlayers.find((p) => p.id === a.aggroTargetId);
+      const maxLeopardDist = isPredatorRecentlyProvoked(a, now) ? 760 : 540;
+      if (target && isValidPredatorTarget(target, now) && Math.hypot(target.x - a.x, target.y - a.y) < maxLeopardDist) {
         const dx = target.x - a.x;
         const dy = target.y - a.y;
         const d = Math.hypot(dx, dy);
@@ -496,7 +557,14 @@ export function stepBiomeWildlifeEntity(ctx: BiomeWildlifeAiContext): boolean {
       a.isTreeClimbing = false;
       a.isAirborne = false;
     }
-    const nearP = findNearestPursuablePlayer(a, activePlayers, 290, now);
+    const nearP = findPredatorTargetPlayer({
+      animal: a,
+      players: activePlayers,
+      playersById,
+      aggroRadius: 290,
+      deaggroRadius: 600,
+      now
+    });
     if (nearP && !a.isTreeClimbing) {
       const dx = nearP.player.x - a.x;
       const dy = nearP.player.y - a.y;
@@ -576,9 +644,10 @@ export function stepBiomeWildlifeEntity(ctx: BiomeWildlifeAiContext): boolean {
   }
 
   if (a.kind === 'walrus') {
-    if (a.aggroTargetId && playersById) {
-      const target = playersById.get(a.aggroTargetId);
-      if (target && !target.isDead && Math.hypot(target.x - a.x, target.y - a.y) < 340) {
+    if (a.aggroTargetId) {
+      const target = playersById?.get(a.aggroTargetId) ?? activePlayers.find((p) => p.id === a.aggroTargetId);
+      const maxWalrusDist = isPredatorRecentlyProvoked(a, now) ? 540 : 340;
+      if (target && isValidPredatorTarget(target, now) && Math.hypot(target.x - a.x, target.y - a.y) < maxWalrusDist) {
         const dx = target.x - a.x; const dy = target.y - a.y; const d = Math.hypot(dx, dy);
         if (d <= a.radius + 32) {
           haltPredatorAtStrikeRange(a, dx, dy);

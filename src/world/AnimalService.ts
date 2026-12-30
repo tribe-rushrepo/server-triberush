@@ -16,7 +16,7 @@ import {
   ANIMAL_AOI_RADIUS, ANIMAL_FLEE_DURATION_MS, ANIMAL_GRID_CELL, ANIMAL_HEADER_BYTES,
   ANIMAL_MAX_DUCKS, ANIMAL_RECORD_STRIDE, ANIMAL_RESPAWN_MS, ANIMAL_SPECIES, ANIMAL_WAKE_RADIUS,
   BINARY_PACKET_ANIMALS, COW_LEATHER_DROP_CHANCE, DUCK_SPAWN_RATE, PIG_SPAWN_RATE,
-  createMonomorphicAnimalEntity, encodeBinaryAnimalSnapshotBuffer,
+  applyAnimalHitReaction, createMonomorphicAnimalEntity, encodeBinaryAnimalSnapshotBuffer,
   type AnimalCombatCallbacks, type AnimalSpeciesSpec, type AnimalStepCallbacks
 } from './animals/animalConfig.js';
 import { isBeachWildlifeSpecies, stepBeachWildlifeEntity } from './animals/beachWildlifeAi.js';
@@ -40,11 +40,6 @@ export {
   BINARY_PACKET_ANIMALS, COW_LEATHER_DROP_CHANCE, DUCK_SPAWN_RATE, PIG_SPAWN_RATE,
   type AnimalCombatCallbacks, type AnimalSpeciesSpec
 };
-
-const RETALIATORY_ANIMAL_KINDS: ReadonlySet<AnimalKind> = new Set([
-  'wolf', 'lion', 'polar_bear', 'snow_leopard', 'wolverine',
-  'walrus', 'crocodile', 'cobra', 'tiger', 'panther', 'bear'
-]);
 
 /**
  * Server-Authoritative Wildlife Spawning, Dormancy-Aware AI, 4-Second Hit-Flee,
@@ -119,6 +114,7 @@ export class AnimalService {
   public queryNearby(x: number, y: number, radius: number): WorldAnimalEntity[] {
     return this.spatialGrid.queryNearbyInto(x, y, radius, []);
   }
+  public markAnimalActive(a: WorldAnimalEntity): void { this.persistentActiveAnimals.add(a); }
 
   private createAnimal(
     kind: AnimalKind, x: number, y: number, homeX: number, homeY: number, homeRadius: number,
@@ -236,20 +232,7 @@ export class AnimalService {
       animal.kbVx = nx * kbSpeed;
       animal.kbVy = ny * kbSpeed;
 
-      if (RETALIATORY_ANIMAL_KINDS.has(animal.kind)) {
-        animal.aggroTargetId = attacker.id;
-        if (animal.kind === 'lion' || animal.kind === 'tiger') {
-          animal.lionSneakReady = false;
-          animal.lionSpotted = true;
-        }
-        animal.angle = Math.atan2(-ny, -nx);
-      } else if (animal.kind !== 'ant_mound') {
-        animal.fleeUntil = now + ANIMAL_FLEE_DURATION_MS;
-        animal.fleeDirX = nx;
-        animal.fleeDirY = ny;
-        animal.angle = Math.atan2(ny, nx);
-      }
-      animal.isMoving = animal.kind !== 'ant_mound';
+      applyAnimalHitReaction(animal, attacker.id, nx, ny, now, ANIMAL_FLEE_DURATION_MS);
 
       const killed = animal.hp <= 0;
       hits += 1;
