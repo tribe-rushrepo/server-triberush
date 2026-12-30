@@ -177,6 +177,7 @@ export function handleBlueprintRotateEntityCore(
   }
   const structRotErr = validateStructuralWallPlacement(
     ctx.placedWalls,
+    ctx.placedFloorTiles,
     nextX,
     nextY,
     nextOri,

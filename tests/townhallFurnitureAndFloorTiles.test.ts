@@ -125,9 +125,18 @@ test('Custom Enclosed Townhall Pillar building, indoor Storage Barrel (+30 slots
   chief.inventory[3] = { itemId: 'rope', count: 64 };
   chief.activeSlot = 0;
 
-  // Build a 4x4 enclosed custom hall with Build Walls + 2x2 Wall Door + complete Wooden Floor Tiles
+  // Build a 4x4 enclosed custom hall: flooring first, then Build Walls + 2x2 Wall Door -> auto-roof!
   const hx = snapGridLine(clearX);
   const hy = snapGridLine(clearY);
+  for (let row = 0; row < 4; row++) {
+    for (let col = 0; col < 4; col++) {
+      const fx = hx - 96 + col * 64;
+      const fy = hy - 96 + row * 64;
+      chief.x = fx;
+      chief.y = fy;
+      assert.equal(room.handleBlueprintPlaceBuild(chief.id, 'wooden_tile', fx, fy).ok, true);
+    }
+  }
   chief.x = hx;
   chief.y = hy;
   // North & South walls (each 4 tiles = two 2x2 walls)
@@ -142,16 +151,6 @@ test('Custom Enclosed Townhall Pillar building, indoor Storage Barrel (+30 slots
   assert.equal(room.handleBlueprintPlaceBuild(chief.id, 'build_wall_1x1', hx + 128, hy + 96, 'v').ok, true);
   const doorRes = room.handleBlueprintPlaceBuild(chief.id, 'wall_door_2x2', hx + 128, hy, 'v');
   assert.equal(doorRes.ok, true, doorRes.error);
-
-  for (let row = 0; row < 4; row++) {
-    for (let col = 0; col < 4; col++) {
-      const fx = hx - 96 + col * 64;
-      const fy = hy - 96 + row * 64;
-      chief.x = fx;
-      chief.y = fy;
-      assert.equal(room.handleBlueprintPlaceBuild(chief.id, 'wooden_tile', fx, fy).ok, true);
-    }
-  }
   const hall = room.structuralRoofEngine.getBuildingAtPoint(hx - 32, hy - 32);
   assert.ok(hall, '4x4 floored enclosed hall must auto-generate roof and building');
   assert.equal(hall.maxHp, 1500, '4x4 completed building must have 1,500 shared max HP');
@@ -336,13 +335,13 @@ test('Flying birds soar over custom enclosed buildings but NEVER land inside the
   const ry = snapGridLine(clearY);
   chief.x = rx;
   chief.y = ry;
+  for (const [dx, dy] of [[-32, -32], [32, -32], [-32, 32], [32, 32]]) {
+    assert.equal(room.handleBlueprintPlaceBuild(chief.id, 'wooden_tile', rx + dx, ry + dy).ok, true);
+  }
   assert.equal(room.handleBlueprintPlaceBuild(chief.id, 'build_wall_2x2', rx, ry - 64, 'h').ok, true);
   assert.equal(room.handleBlueprintPlaceBuild(chief.id, 'build_wall_2x2', rx, ry + 64, 'h').ok, true);
   assert.equal(room.handleBlueprintPlaceBuild(chief.id, 'build_wall_2x2', rx - 64, ry, 'v').ok, true);
   assert.equal(room.handleBlueprintPlaceBuild(chief.id, 'build_wall_2x2', rx + 64, ry, 'v').ok, true);
-  for (const [dx, dy] of [[-32, -32], [32, -32], [-32, 32], [32, 32]]) {
-    assert.equal(room.handleBlueprintPlaceBuild(chief.id, 'wooden_tile', rx + dx, ry + dy).ok, true);
-  }
   assert.equal(room.structuralRoofEngine.isPointRoofed(rx - 32, ry - 32), true);
 
   const sparrow = ctx.animalService.animals.find((a) => a.kind === 'sparrow' && !a.isDead)!;

@@ -180,13 +180,13 @@ test('Custom Building Interiors: Chest/Composter/Haybale inside 2x2 Room, Haybal
   chief.inventory[1] = { itemId: 'blueprint', count: 1 };
   chief.inventory[2] = { itemId: 'wood', count: 64 };
   chief.inventory[3] = { itemId: 'stone', count: 64 };
+  for (const [dx, dy] of [[-32, -32], [32, -32], [-32, 32], [32, 32]]) {
+    assert.equal(room.handleBlueprintPlaceBuild(chief.id, 'wooden_tile', rx + dx, ry + dy).ok, true);
+  }
   assert.equal(room.handleBlueprintPlaceBuild(chief.id, 'build_wall_2x2', rx, ry - 64, 'h').ok, true);
   assert.equal(room.handleBlueprintPlaceBuild(chief.id, 'build_wall_2x2', rx, ry + 64, 'h').ok, true);
   assert.equal(room.handleBlueprintPlaceBuild(chief.id, 'build_wall_2x2', rx - 64, ry, 'v').ok, true);
   assert.equal(room.handleBlueprintPlaceBuild(chief.id, 'build_wall_2x2', rx + 64, ry, 'v').ok, true);
-  for (const [dx, dy] of [[-32, -32], [32, -32], [-32, 32], [32, 32]]) {
-    assert.equal(room.handleBlueprintPlaceBuild(chief.id, 'wooden_tile', rx + dx, ry + dy).ok, true);
-  }
   assert.equal(room.structuralRoofEngine.isPointRoofed(rx - 32, ry - 32), true);
 
   // 2. Place Chest, Composter, AND Haybale INSIDE the custom enclosed building!

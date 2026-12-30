@@ -72,6 +72,7 @@ export function placeWallEntityCore(
 
   const structErr = validateStructuralWallPlacement(
     ctx.placedWalls,
+    ctx.placedFloorTiles,
     placeX,
     placeY,
     wallOri,
@@ -191,6 +192,7 @@ export function moveWallEntityCore(
   }
   const structMvErr = validateStructuralWallPlacement(
     ctx.placedWalls,
+    ctx.placedFloorTiles,
     placeX,
     placeY,
     nextOri,

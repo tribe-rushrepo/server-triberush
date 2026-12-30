@@ -70,6 +70,19 @@ function build2x2Box(
   fillFloorCount = 4
 ) {
   const playerId = player.id;
+  const tiles: Array<[number, number]> = [
+    [cx - 32, cy - 32],
+    [cx + 32, cy - 32],
+    [cx - 32, cy + 32],
+    [cx + 32, cy + 32]
+  ];
+  for (let i = 0; i < Math.min(fillFloorCount, tiles.length); i++) {
+    player.x = tiles[i][0];
+    player.y = tiles[i][1];
+    const f = room.handleBlueprintPlaceBuild(playerId, 'wooden_tile', tiles[i][0], tiles[i][1]);
+    assert.equal(f.ok, true, `Floor tile ${i} failed: ${f.error}`);
+  }
+
   player.x = cx;
   player.y = cy;
   const n = room.handleBlueprintPlaceBuild(playerId, 'build_wall_2x2', cx, cy - 64, 'h');
@@ -93,19 +106,6 @@ function build2x2Box(
   } else {
     const s = room.handleBlueprintPlaceBuild(playerId, 'build_wall_2x2', cx, cy + 64, 'h');
     assert.equal(s.ok, true, `South wall failed: ${s.error}`);
-  }
-
-  const tiles: Array<[number, number]> = [
-    [cx - 32, cy - 32],
-    [cx + 32, cy - 32],
-    [cx - 32, cy + 32],
-    [cx + 32, cy + 32]
-  ];
-  for (let i = 0; i < Math.min(fillFloorCount, tiles.length); i++) {
-    player.x = tiles[i][0];
-    player.y = tiles[i][1];
-    const f = room.handleBlueprintPlaceBuild(playerId, 'wooden_tile', tiles[i][0], tiles[i][1]);
-    assert.equal(f.ok, true, `Floor tile ${i} failed: ${f.error}`);
   }
   return { northWall: n.wall!, westWall: w.wall!, eastWall: e.wall!, doorWall, tiles };
 }
@@ -160,42 +160,119 @@ describe('Building System Overhaul: Structural Pieces, Auto-Roofs, Shared HP & T
     assert.deepEqual(chest.slots[1], { itemId: 'wood', count: 12 });
   });
 
-  it('enforces 100% complete room flooring for auto-roofs and keeps Wall Fences non-roofing', () => {
+  it('requires flooring before Build Walls/Doors, blocks sole-foundation floor removal, auto-roofs enclosed floored rooms, and keeps Wall Fences free', () => {
     const { room, ctx, chief, clearX, clearY } = createHarness(20269903);
 
-    // 1. Build 2x2 Build Wall enclosure with 0 floor tiles -> NO roof!
-    const { tiles } = build2x2Box(room, chief, clearX, clearY, false, 0);
-    assert.equal(room.structuralRoofEngine.buildingsById.size, 0, '0 floor tiles must produce 0 roofs');
-    assert.equal(room.structuralRoofEngine.isPointRoofed(clearX - 32, clearY - 32), false);
-
-    // 2. Lay tiles 1, 2, and 3 -> STILL NO roof!
-    for (let i = 0; i < 3; i++) {
-      chief.x = tiles[i][0];
-      chief.y = tiles[i][1];
-      assert.equal(room.handleBlueprintPlaceBuild(chief.id, 'wooden_tile', tiles[i][0], tiles[i][1]).ok, true);
-      assert.equal(room.structuralRoofEngine.buildingsById.size, 0, `Partial flooring (${i + 1}/4) must NOT generate a roof`);
+    // 1. Without flooring, ALL Build Walls & Wall Doors must be strictly rejected
+    chief.x = clearX;
+    chief.y = clearY;
+    for (const [id, x, y] of [
+      ['build_wall_2x2', clearX, clearY - 64],
+      ['build_wall_1x1', clearX - 32, clearY - 64],
+      ['wall_door_2x2', clearX, clearY + 64],
+      ['wall_door', clearX - 32, clearY + 64]
+    ] as const) {
+      const res = room.handleBlueprintPlaceBuild(chief.id, id, x, y, 'h');
+      assert.equal(res.ok, false, `${id} on bare grass without flooring must be rejected`);
+      assert.match(res.error || '', /Place flooring first/i);
     }
 
-    // 3. Lay 4th floor tile (100% complete!) -> Auto-roof & 500 HP Completed Building appear!
-    chief.x = tiles[3][0];
-    chief.y = tiles[3][1];
-    assert.equal(room.handleBlueprintPlaceBuild(chief.id, 'wooden_tile', tiles[3][0], tiles[3][1]).ok, true);
+    // 2. A 2x2 Build Wall overhanging bare grass (only 1 of 2 edges floored) must be rejected; 1x1 on that floored edge succeeds
+    assert.equal(room.handleBlueprintPlaceBuild(chief.id, 'wooden_tile', clearX - 32, clearY - 32).ok, true);
+    const overhang = room.handleBlueprintPlaceBuild(chief.id, 'build_wall_2x2', clearX, clearY - 64, 'h');
+    assert.equal(overhang.ok, false, '2x2 Build Wall overhanging bare grass must be rejected');
+    const single1x1 = room.handleBlueprintPlaceBuild(chief.id, 'build_wall_1x1', clearX - 32, clearY - 64, 'h');
+    assert.equal(single1x1.ok, true, single1x1.error);
+
+    // Moving a Build Wall off its flooring onto bare grass must be rejected
+    const badMove = room.handleBlueprintMoveEntity(chief.id, 'wall', single1x1.wall!.id, clearX + 96, clearY - 64, 'h');
+    assert.equal(badMove.ok, false, 'Moving Build Wall off flooring must be rejected');
+
+    // Moving to the South edge of that same floor tile succeeds, then rotating it downward onto bare grass must be rejected
+    assert.equal(room.handleBlueprintMoveEntity(chief.id, 'wall', single1x1.wall!.id, clearX - 32, clearY, 'h').ok, true);
+    const badRot = room.handleBlueprintRotateEntity(chief.id, 'wall', single1x1.wall!.id);
+    assert.equal(badRot.ok, false, 'Rotating Build Wall off flooring onto bare grass must be rejected');
+
+    // Removing the sole floor tile underneath that Build Wall must be blocked until the wall is removed first
+    const soleTile = ctx.placedFloorTiles.get(`${clearX - 32},${clearY - 32}`)!;
+    assert.ok(soleTile);
+    const rmBlocked = room.handleBlueprintRemoveEntity(chief.id, 'floor_tile', soleTile.id);
+    assert.equal(rmBlocked.ok, false, 'Sole supporting floor tile under a Build Wall must not be removable');
+    assert.match(rmBlocked.error || '', /Remove attached Build Walls or Wall Doors/i);
+    assert.equal(room.handleBlueprintRemoveEntity(chief.id, 'wall', single1x1.wall!.id).ok, true);
+    assert.equal(room.handleBlueprintRemoveEntity(chief.id, 'floor_tile', soleTile.id).ok, true);
+
+    // 3. Lay a 2x2 floor first -> place 3 walls (no roof yet) -> 4th wall closes enclosure -> auto-roof appears immediately!
+    const tiles2x2: Array<[number, number]> = [
+      [clearX - 32, clearY - 32],
+      [clearX + 32, clearY - 32],
+      [clearX - 32, clearY + 32],
+      [clearX + 32, clearY + 32]
+    ];
+    for (const [tx, ty] of tiles2x2) {
+      chief.x = tx;
+      chief.y = ty;
+      assert.equal(room.handleBlueprintPlaceBuild(chief.id, 'wooden_tile', tx, ty).ok, true);
+    }
+    chief.x = clearX;
+    chief.y = clearY;
+    assert.equal(room.handleBlueprintPlaceBuild(chief.id, 'build_wall_2x2', clearX, clearY - 64, 'h').ok, true);
+    assert.equal(room.handleBlueprintPlaceBuild(chief.id, 'build_wall_2x2', clearX - 64, clearY, 'v').ok, true);
+    assert.equal(room.handleBlueprintPlaceBuild(chief.id, 'build_wall_2x2', clearX + 64, clearY, 'v').ok, true);
+    assert.equal(room.structuralRoofEngine.buildingsById.size, 0, 'Open 3-wall perimeter must not generate a roof');
+    assert.equal(room.handleBlueprintPlaceBuild(chief.id, 'build_wall_2x2', clearX, clearY + 64, 'h').ok, true);
     const bld = room.structuralRoofEngine.getBuildingAtPoint(clearX - 32, clearY - 32);
-    assert.ok(bld, '100% floored 2x2 enclosure must generate unified roof');
+    assert.ok(bld, 'Enclosing a floored 2x2 space must auto-generate a unified roof');
     assert.equal(bld.enclosedTileKeys.length, 4);
     assert.equal(bld.maxHp, 500);
     assert.equal(bld.hp, 500);
 
-    // 4. Removing 1 floor tile drops the roof immediately; re-placing restores it!
-    const firstTile = Array.from(ctx.placedFloorTiles.values())[0];
-    chief.x = firstTile.gx;
-    chief.y = firstTile.gy;
-    assert.equal(room.handleBlueprintRemoveEntity(chief.id, 'floor_tile', firstTile.id).ok, true);
-    assert.equal(room.structuralRoofEngine.buildingsById.size, 0, 'Removing 1 floor tile must collapse roof');
-    assert.equal(room.handleBlueprintPlaceBuild(chief.id, 'wooden_tile', firstTile.gx, firstTile.gy).ok, true);
-    assert.equal(room.structuralRoofEngine.buildingsById.size, 1, 'Restoring missing floor tile must regenerate roof');
+    // 4. Hollow 3x3 floored ring (8 perimeter tiles, missing center tile): walls sit on flooring -> NO roof until center floor is laid!
+    const rx = clearX;
+    const ry = clearY + 256;
+    const clearNow = Date.now();
+    for (const t of ctx.world.trees) if (Math.abs(t.x - rx) < 280 && Math.abs(t.y - ry) < 280) t.destroyedAt = clearNow;
+    for (const r of ctx.world.rocks) if (Math.abs(r.x - rx) < 280 && Math.abs(r.y - ry) < 280) r.destroyedAt = clearNow;
+    for (let r = -1; r <= 1; r++) {
+      for (let c = -1; c <= 1; c++) {
+        if (r === 0 && c === 0) continue; // leave center unfloored
+        const tx = rx + c * 64 + 32;
+        const ty = ry + r * 64 + 32;
+        chief.x = tx;
+        chief.y = ty;
+        assert.equal(room.handleBlueprintPlaceBuild(chief.id, 'stone_tile', tx, ty).ok, true);
+      }
+    }
+    chief.x = rx + 32;
+    chief.y = ry + 32;
+    // North, South, West, East 3-tile walls (2x2 + 1x1 each) around cells c in [-1..1], r in [-1..1] -> edges at rx-64..rx+128, ry-64..ry+128
+    for (const [id, wx, wy, ori] of [
+      ['build_wall_2x2', rx, ry - 64, 'h'],
+      ['build_wall_1x1', rx + 96, ry - 64, 'h'],
+      ['build_wall_2x2', rx, ry + 128, 'h'],
+      ['build_wall_1x1', rx + 96, ry + 128, 'h'],
+      ['build_wall_2x2', rx - 64, ry, 'v'],
+      ['build_wall_1x1', rx - 64, ry + 96, 'v'],
+      ['build_wall_2x2', rx + 128, ry, 'v'],
+      ['build_wall_1x1', rx + 128, ry + 96, 'v']
+    ] as const) {
+      const wr = room.handleBlueprintPlaceBuild(chief.id, id, wx, wy, ori);
+      assert.equal(wr.ok, true, `${id} at (${wx},${wy},${ori}) failed: ${wr.error}`);
+    }
+    assert.equal(room.structuralRoofEngine.isPointRoofed(rx + 32, ry + 32), false, 'Incomplete 8/9 flooring must NOT auto-roof');
 
-    // 5. Enclosing a 2x2 area with Wooden Wall Fences + 100% flooring NEVER generates a roof!
+    // Lay the 9th center tile -> 3x3 roof (1,000 HP) generates immediately! Removing that center tile is allowed and drops the roof!
+    assert.equal(room.handleBlueprintPlaceBuild(chief.id, 'stone_tile', rx + 32, ry + 32).ok, true);
+    const b3x3 = room.structuralRoofEngine.getBuildingAtPoint(rx + 32, ry + 32);
+    assert.ok(b3x3, 'Completing 9/9 flooring in 3x3 room must generate unified roof');
+    assert.equal(b3x3.maxHp, 1000);
+    const centerTile = ctx.placedFloorTiles.get(`${rx + 32},${ry + 32}`)!;
+    assert.equal(room.handleBlueprintRemoveEntity(chief.id, 'floor_tile', centerTile.id).ok, true, 'Interior center floor tile not supporting a wall must be removable');
+    assert.equal(room.structuralRoofEngine.isPointRoofed(rx + 32, ry + 32), false, 'Removing center floor tile must collapse roof');
+    assert.equal(room.handleBlueprintPlaceBuild(chief.id, 'stone_tile', rx + 32, ry + 32).ok, true);
+    assert.equal(room.structuralRoofEngine.isPointRoofed(rx + 32, ry + 32), true, 'Restoring center floor tile must regenerate roof');
+
+    // 5. Outdoor Wall Fences STILL build directly on bare grass (no flooring required) and NEVER auto-roof even when floored!
     const fx = clearX + 256;
     const fy = clearY;
     chief.x = fx;
@@ -332,18 +409,18 @@ describe('Building System Overhaul: Structural Pieces, Auto-Roofs, Shared HP & T
     b1.hp = 250;
     b1.lastDamagedAt = 0;
 
-    // Expand East by adding a connected 2x2 room (4x2 = 8 tiles -> higher maxHp) while keeping shared partition wall
+    // Expand East by laying the 4 new floor tiles first, then adding 3 connected Build Walls (4x2 = 8 tiles -> higher maxHp)
     const ex = clearX + 128;
-    chief.x = ex;
-    chief.y = clearY;
-    assert.equal(room.handleBlueprintPlaceBuild(chief.id, 'build_wall_2x2', ex, clearY - 64, 'h').ok, true);
-    assert.equal(room.handleBlueprintPlaceBuild(chief.id, 'build_wall_2x2', ex, clearY + 64, 'h').ok, true);
-    assert.equal(room.handleBlueprintPlaceBuild(chief.id, 'build_wall_2x2', ex + 64, clearY, 'v').ok, true);
     for (const [dx, dy] of [[-32, -32], [32, -32], [-32, 32], [32, 32]]) {
       chief.x = ex + dx;
       chief.y = clearY + dy;
       assert.equal(room.handleBlueprintPlaceBuild(chief.id, 'wooden_tile', ex + dx, clearY + dy).ok, true);
     }
+    chief.x = ex;
+    chief.y = clearY;
+    assert.equal(room.handleBlueprintPlaceBuild(chief.id, 'build_wall_2x2', ex, clearY - 64, 'h').ok, true);
+    assert.equal(room.handleBlueprintPlaceBuild(chief.id, 'build_wall_2x2', ex, clearY + 64, 'h').ok, true);
+    assert.equal(room.handleBlueprintPlaceBuild(chief.id, 'build_wall_2x2', ex + 64, clearY, 'v').ok, true);
 
     const expanded = room.structuralRoofEngine.getBuildingAtPoint(clearX - 32, clearY - 32)!;
     assert.equal(expanded.id, origId, 'Expanding a continuous structure must preserve its Structure ID');

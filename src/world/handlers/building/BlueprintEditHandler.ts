@@ -21,7 +21,7 @@ import {
 } from './BoxHutInteriorHelper.js';
 import { findFloorTileByIdCore, getEffectiveStructureTiles } from './BenchAndFloorHandler.js';
 import { checkTownhallPillarTribeLimit, unregisterStructureCollidersCore } from './buildingLimitHelper.js';
-import { isStructuralWallTier } from '../../structuralRoofEngine.js';
+import { findDependentStructuralWallForFloorTile, isStructuralWallTier } from '../../structuralRoofEngine.js';
 import { getWallDisplayName, getWallItemId, syncWallAndNeighborCollidersCore } from './StructuralWallHelper.js';
 import { recomputeAndSyncStructuralBuildingsCore } from './StructuralBuildingDamageHandler.js';
 import { moveWallEntityCore } from './WallPlacementAndMoveHelper.js';
@@ -285,6 +285,12 @@ export function handleBlueprintRemoveEntityCore(
       return { ok: false, error: 'Only Tribe builders can remove this floor tile.' };
     }
     if (Math.hypot(ft.gx - player.x, ft.gy - player.y) > maxRmDist) return { ok: false, error: 'Walk closer to remove this floor tile.' };
+    if (findDependentStructuralWallForFloorTile(ctx.placedWalls, ctx.placedFloorTiles, ft)) {
+      return {
+        ok: false,
+        error: 'Remove attached Build Walls or Wall Doors before removing this floor tile.'
+      };
+    }
     ctx.placedFloorTiles.delete(ft.key);
     ctx.emitRosterEvent({ type: 'FLOOR_TILE_REMOVED', key: ft.key, id: ft.id });
     recomputeAndSyncStructuralBuildingsCore(ctx);

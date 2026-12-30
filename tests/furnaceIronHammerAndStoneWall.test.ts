@@ -161,6 +161,15 @@ test('Stone Furnace: 2x2 rotatable placement outdoors & indoors, scaling fuel, s
   giveItem(room, smith.id, 'rope', 16);
   const bx = snapGridLine(clearX - 320);
   const by = snapGridLine(clearY);
+  for (let row = 0; row < 4; row++) {
+    for (let col = 0; col < 4; col++) {
+      const fx = bx - 96 + col * 64;
+      const fy = by - 96 + row * 64;
+      smith.x = fx;
+      smith.y = fy;
+      assert.equal(room.handleBlueprintPlaceBuild(smith.id, 'wooden_tile', fx, fy).ok, true);
+    }
+  }
   smith.x = bx;
   smith.y = by;
   assert.equal(room.handleBlueprintPlaceBuild(smith.id, 'build_wall_2x2', bx - 64, by - 128, 'h').ok, true);
@@ -171,15 +180,6 @@ test('Stone Furnace: 2x2 rotatable placement outdoors & indoors, scaling fuel, s
   assert.equal(room.handleBlueprintPlaceBuild(smith.id, 'build_wall_2x2', bx - 128, by + 64, 'v').ok, true);
   assert.equal(room.handleBlueprintPlaceBuild(smith.id, 'build_wall_2x2', bx + 128, by - 64, 'v').ok, true);
   assert.equal(room.handleBlueprintPlaceBuild(smith.id, 'build_wall_2x2', bx + 128, by + 64, 'v').ok, true);
-  for (let row = 0; row < 4; row++) {
-    for (let col = 0; col < 4; col++) {
-      const fx = bx - 96 + col * 64;
-      const fy = by - 96 + row * 64;
-      smith.x = fx;
-      smith.y = fy;
-      assert.equal(room.handleBlueprintPlaceBuild(smith.id, 'wooden_tile', fx, fy).ok, true);
-    }
-  }
   smith.x = bx;
   smith.y = by;
   assert.equal(room.structuralRoofEngine.isPointRoofed(bx - 32, by - 32), true);

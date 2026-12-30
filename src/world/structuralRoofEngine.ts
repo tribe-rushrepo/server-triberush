@@ -7,8 +7,10 @@ import type {
 } from '../models/types.js';
 import {
   computeStructureMaxHp,
+  findDependentStructuralWallForFloorTile,
   getWallOuterEndpoints,
   getWallUnitEdges,
+  hasFloorFoundationForStructuralWall,
   isStructuralWallTier,
   isWallDoorTier,
   validateStructuralWallPlacement,
@@ -17,8 +19,10 @@ import {
 
 export {
   computeStructureMaxHp,
+  findDependentStructuralWallForFloorTile,
   getWallOuterEndpoints,
   getWallUnitEdges,
+  hasFloorFoundationForStructuralWall,
   isStructuralWallTier,
   isWallDoorTier,
   validateStructuralWallPlacement,
