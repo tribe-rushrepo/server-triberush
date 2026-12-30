@@ -149,6 +149,12 @@ describe('Account-Synced Mobile Touch Controls & Entry Lobby Clan Tag Persistenc
     assert.ok(cleanLayout?.hotbar);
     assert.deepEqual(cleanLayout.hotbar, { x: 0.1, y: 0.88, scale: 1.25, opacity: 0.96 });
 
+    assert.equal(sanitizeGameSettings({ shaderQuality: 'high' })?.graphicsConfig?.fireShadows, true);
+    assert.equal(sanitizeGameSettings({ shaderQuality: 'vanilla' })?.graphicsConfig?.fireShadows, false);
+    assert.equal(sanitizeGameSettings({
+      shaderQuality: 'custom', graphicsConfig: { fireShadows: false }
+    })?.graphicsConfig?.fireShadows, false);
+
     const cleanSettings = sanitizeGameSettings({
       mainVolume: 145,
       ambienceVolume: -10,

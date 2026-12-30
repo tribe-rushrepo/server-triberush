@@ -68,7 +68,7 @@ export const GRAPHICS_PRESET_CONFIGS: Readonly<
     shadows: true, shadowDarkness: 68, shadowLength: 112, contactAo: true, cloudShadows: true,
     sunWarmth: 92, moonGlow: 90, nightDarkness: 85, airHaze: 50, acesGrading: true,
     waterCaustics: true, waterRefl: 85, leafSss: true,
-    fireGi: 150, fireShadows: false, embers: true, webglPbr: false, resScale: 75
+    fireGi: 150, fireShadows: true, embers: true, webglPbr: false, resScale: 75
   },
   ultra: {
     shadows: true, shadowDarkness: 78, shadowLength: 122, contactAo: true, cloudShadows: true,
