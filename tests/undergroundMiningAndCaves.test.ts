@@ -19,6 +19,47 @@ import {
   getSurfaceMineshaftPortals
 } from '../src/world/underground/mineshaftGenerator.js';
 import { UndergroundService } from '../src/world/underground/UndergroundService.js';
+import { springTrail, shelfAngle } from '../src/world/underground/caveSpring.js';
+
+describe('Mossy spring terrain and mining', () => {
+  const seed = 20261122;
+  const size = 520000;
+  const rockAt = (x: number, y: number) =>
+    generateCaveChunkRocks(seed, Math.floor(x / CAVE_CHUNK_SIZE), Math.floor(y / CAVE_CHUNK_SIZE), size)
+      .find(r => r.x === x && r.y === y);
+
+  it('keeps the mining keys of distant normal and island rocks independent across reloads', () => {
+    const stone = rockAt(265895, 206013)!;
+    const iron = rockAt(18696, 17807)!;
+    assert.equal(stone.dropItemId, 'stone');
+    assert.equal(iron.dropItemId, 'iron_ore');
+    assert.notEqual(stone.id, iron.id);
+    assert.equal(rockAt(iron.x, iron.y)?.id, iron.id);
+    assert.equal(rockAt(stone.x, stone.y)?.id, stone.id);
+  });
+
+  it('keeps a dry rim, shallow crossing and dry ore apron where two basins join', () => {
+    const e = getSurfaceCaveEntrances(seed, size)[0];
+    const path = springTrail(e);
+    for (let i = 1; i < path.length; i++) {
+      const [x, y] = path[i - 1];
+      const [u, v] = path[i];
+      for (let j = 0; j <= 16; j++) {
+        const sample = sampleCaveFieldAt(x + (u - x) * j / 16, y + (v - y) * j / 16, seed, size);
+        assert.ok(sample.walkable && sample.waterDepth === 0);
+      }
+    }
+    const angle = shelfAngle(e.id, e.linkedExitAngle);
+    for (let d = -400; d <= 400; d += 10) {
+      const speed = getCaveMovementSpeedMultiplier(
+        e.waterCaveX - 18 + Math.cos(angle) * d, e.waterCaveY + 12 + Math.sin(angle) * d, seed, size
+      );
+      assert.equal(speed, Math.abs(d) <= 190 ? 1 : 0.65);
+    }
+    assert.equal(getCaveMovementSpeedMultiplier(259937, 260098, seed, size), 1);
+    assert.equal(getCaveMovementSpeedMultiplier(259940, 259850, seed, size), 0.5);
+  });
+});
 
 const makeAcct = (id: string, username: string): PlayerProfileData => ({
   id,

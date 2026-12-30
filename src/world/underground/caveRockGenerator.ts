@@ -1,3 +1,4 @@
+import { ISLET_ROCK_BASE, distanceToTrail } from './caveSpring.js';
 import type { RockSizeTier, WorldRockNode } from '../../models/types.js';
 import {
   CAVE_BASE_DROP_BY_TIER,
@@ -47,7 +48,7 @@ export function generateCaveChunkRocks(
     const dropCount =
       dMin + Math.floor(hashCave2D(Math.round(ix), Math.round(iy), worldSeed ^ 0x4129b7e1) * (dMax - dMin + 1));
     rocks.push({
-      id: 18_000_000 + (idSeed & 0x00ffffff),
+      id: ISLET_ROCK_BASE + (idSeed & 0x00ffffff),
       kind: (idSeed & 3) as 0 | 1 | 2 | 3,
       sizeTier,
       x: Math.round(ix),
@@ -93,9 +94,13 @@ export function generateCaveChunkRocks(
       const field = sampleCaveFieldAt(rx, ry, worldSeed, worldSize);
       if (field.openness < 0.18 || field.waterDepth > 0.04) continue;
 
+      // Reserve the dry trail and a mining apron, including across chunk seams.
+      if (entrances.some(e => Math.abs(rx - e.waterCaveX) < 2100 && Math.abs(ry - e.waterCaveY) < 2100 &&
+        (distanceToTrail(e, rx, ry) < 202 || Math.hypot(rx - e.waterCaveX + 18, ry - e.waterCaveY - 12) < 310))) continue;
+
       let overlapsIslet = false;
       for (let i = 0; i < rocks.length; i++) {
-        if (rocks[i].id >= 18_000_000 && Math.hypot(rx - rocks[i].x, ry - rocks[i].y) < rocks[i].radius + 115) {
+        if (rocks[i].id >= ISLET_ROCK_BASE && Math.hypot(rx - rocks[i].x, ry - rocks[i].y) < rocks[i].radius + 115) {
           overlapsIslet = true;
           break;
         }

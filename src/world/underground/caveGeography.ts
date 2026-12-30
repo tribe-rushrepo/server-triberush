@@ -1,3 +1,5 @@
+import { ENTRANCE_GRID_CELL, getEntranceSpatialBuckets } from './caveEntranceBuckets.js';
+import { DEEP_EDGE, SHALLOW_EDGE, distanceToTrail, shelfAngle, springDepthLimit } from './caveSpring.js';
 import type { RockSizeTier } from '../../models/types.js';
 import {
   ARCHIPELAGO_ISLANDS,
@@ -478,7 +480,6 @@ export function sampleCaveFieldAt(
     return { openness: -1, walkable: false, waterDepth: 0, isSnowCave: false };
   }
 
-  // Smooth multi-octave continuous cavern labyrinth carving branching halls & natural rock pillars
   const sx = wx * 0.00145 + (worldSeed % 997) * 0.013;
   const sy = wy * 0.00145 + ((worldSeed >>> 8) % 991) * 0.017;
   const warpX = sx + Math.sin(sy * 1.18) * 0.72;
@@ -488,11 +489,10 @@ export function sampleCaveFieldAt(
     Math.sin((warpX + warpY) * 1.85) * 0.24 +
     Math.cos((warpX - warpY) * 2.15) * 0.16;
 
-  // Keep caves comfortably navigable everywhere across the full map scale (broad branching halls!)
   let openness = baseNoise + 0.34;
   let waterDepth = 0;
+  let depthLimit = 1;
 
-  // Periodic Macro Massive Water Caves throughout the continuous 520k subterranean expanse (every 4096 px cell)
   const macroCell = 4096;
   const mcx = Math.floor(wx / macroCell);
   const mcy = Math.floor(wy / macroCell);
@@ -501,98 +501,91 @@ export function sampleCaveFieldAt(
       const cx = mcx + dx;
       const cy = mcy + dy;
       const roll = hashCave2D(cx, cy, worldSeed ^ 0x3c6ef372);
-      if (roll > 0.38) continue; // ~38% of 4096px macro regions host a Massive Subterranean Water Cave!
+      if (roll > 0.38) continue;
       const lx = (cx + 0.28 + hashCave2D(cx, cy, worldSeed ^ 0x510e527f) * 0.44) * macroCell;
       const ly = (cy + 0.28 + hashCave2D(cx, cy, worldSeed ^ 0x9b05688c) * 0.44) * macroCell;
       const lRad = 520 + hashCave2D(cx, cy, worldSeed ^ 0x1f83d9ab) * 290;
+      if (Math.abs(wx - lx) > 1300 || Math.abs(wy - ly) > 1300) continue;
       const ang = Math.atan2(wy - ly, wx - lx);
       const organicR = lRad * (1 + Math.sin(ang * 3 + cx) * 0.14 + Math.cos(ang * 5 - cy) * 0.08);
       const dist = Math.hypot(wx - lx, wy - ly);
       if (dist < organicR + 280) {
-        // Carve huge vaulted cavern ceiling around every Massive Water Cave!
         const hallBoost = Math.max(0, 1 - dist / (organicR + 280)) * 1.15;
         openness = Math.max(openness, -0.05 + hallBoost);
-        // Central rocky iron-ore islet inside large water caves
-        const isletDist = Math.hypot(wx - (lx - 24), wy - (ly + 14));
-        if (dist < organicR && isletDist > 128) {
-          const depth = Math.max(0, Math.min(1, 1 - dist / organicR));
-          if (depth > waterDepth) waterDepth = depth;
+        if (dist < organicR) {
+          const id = 500_000 + (((cx & 0x3ff) << 10) | (cy & 0x3ff));
+          depthLimit = Math.min(depthLimit, springDepthLimit(wx - lx + 24, wy - ly - 14, shelfAngle(id)));
+          waterDepth = Math.max(waterDepth, 1 - dist / organicR);
         }
       }
     }
   }
 
-  // Guarantee carved Entry Halls, Shining Daylight Exit Tunnels, Water Cave Basins & Connecting Passages
-  const entrances = getSurfaceCaveEntrances(worldSeed, worldSize);
-  for (let i = 0; i < entrances.length; i++) {
-    const e = entrances[i];
-    const quickDx = Math.abs(wx - e.waterCaveX);
-    const quickDy = Math.abs(wy - e.waterCaveY);
-    if ((quickDx > 3600 || quickDy > 3600) && (Math.abs(wx - e.x) > 1600 || Math.abs(wy - e.y) > 1600)) {
-      continue;
-    }
-
-    // 1. Entry cavern hall around (e.x, e.y)
-    const dEntry = Math.hypot(wx - e.x, wy - e.y);
-    if (dEntry < 520) {
-      openness = Math.max(openness, 0.85 * (1 - dEntry / 520));
-    }
-
-    // 2. Broad corridor linking entry hall -> Massive Water Cave -> Linked Alternate Exit!
-    const dBridgeA = pointToSegmentDist(wx, wy, e.x, e.y, e.waterCaveX, e.waterCaveY);
-    if (dBridgeA < 230) {
-      openness = Math.max(openness, 0.78 * (1 - dBridgeA / 230));
-    }
-    const dBridgeB = pointToSegmentDist(wx, wy, e.waterCaveX, e.waterCaveY, e.linkedExitEntryX, e.linkedExitEntryY);
-    if (dBridgeB < 230) {
-      openness = Math.max(openness, 0.78 * (1 - dBridgeB / 230));
-    }
-
-    // 3. Guaranteed Massive Water Cave Basin with central Iron-Ore rocky islet
-    const dWater = Math.hypot(wx - e.waterCaveX, wy - e.waterCaveY);
-    const angW = Math.atan2(wy - e.waterCaveY, wx - e.waterCaveX);
-    const orgWR = e.waterCaveRadius * (1 + Math.sin(angW * 3 + e.id) * 0.13 + Math.cos(angW * 5 - e.id) * 0.07);
-    if (dWater < orgWR + 290) {
-      openness = Math.max(openness, 0.92 * (1 - dWater / (orgWR + 290)));
-      const dIslet = Math.hypot(wx - (e.waterCaveX - 18), wy - (e.waterCaveY + 12));
-      if (dWater < orgWR && dIslet > 132) {
-        const wD = Math.max(0, Math.min(1, 1 - dWater / orgWR));
-        if (wD > waterDepth) waterDepth = wD;
+  const entranceBuckets = getEntranceSpatialBuckets(worldSeed, worldSize);
+  const entrances = entranceBuckets.get(
+    Math.floor(wy / ENTRANCE_GRID_CELL) * 1024 + Math.floor(wx / ENTRANCE_GRID_CELL)
+  );
+  if (entrances) {
+    for (let i = 0; i < entrances.length; i++) {
+      const e = entrances[i];
+      const quickDx = Math.abs(wx - e.waterCaveX);
+      const quickDy = Math.abs(wy - e.waterCaveY);
+      if ((quickDx > 3600 || quickDy > 3600) && (Math.abs(wx - e.x) > 1600 || Math.abs(wy - e.y) > 1600)) {
+        continue;
       }
+
+      const dEntry = Math.hypot(wx - e.x, wy - e.y);
+      if (dEntry < 520) openness = Math.max(openness, 0.85 * (1 - dEntry / 520));
+
+      const dBridgeA = pointToSegmentDist(wx, wy, e.x, e.y, e.waterCaveX, e.waterCaveY);
+      if (dBridgeA < 230) openness = Math.max(openness, 0.78 * (1 - dBridgeA / 230));
+
+      const dBridgeB = pointToSegmentDist(wx, wy, e.waterCaveX, e.waterCaveY, e.linkedExitEntryX, e.linkedExitEntryY);
+      if (dBridgeB < 230) openness = Math.max(openness, 0.78 * (1 - dBridgeB / 230));
+
+      const trail = distanceToTrail(e, wx, wy);
+      if (trail < 180) {
+        openness = Math.max(openness, 0.74 * (1 - trail / 180));
+        depthLimit = Math.min(depthLimit, Math.max(0, (trail - 90) / 82));
+      }
+      const dWater = Math.hypot(wx - e.waterCaveX, wy - e.waterCaveY);
+      const angW = Math.atan2(wy - e.waterCaveY, wx - e.waterCaveX);
+      const orgWR = e.waterCaveRadius * (1 + Math.sin(angW * 3 + e.id) * 0.13 + Math.cos(angW * 5 - e.id) * 0.07);
+      if (dWater < orgWR + 290) {
+        openness = Math.max(openness, 0.92 * (1 - dWater / (orgWR + 290)));
+        if (dWater < orgWR) {
+          depthLimit = Math.min(depthLimit, springDepthLimit(
+            wx - e.waterCaveX + 18, wy - e.waterCaveY - 12, shelfAngle(e.id, e.linkedExitAngle)
+          ));
+          waterDepth = Math.max(waterDepth, 1 - dWater / orgWR);
+        }
+      }
+
+      const dLinkedHall = Math.hypot(wx - e.linkedExitEntryX, wy - e.linkedExitEntryY);
+      if (dLinkedHall < 360) openness = Math.max(openness, 0.85 * (1 - dLinkedHall / 360));
+
+      // Seal solid pitch-dark rock in a rounded horseshoe pocket behind & flanking both exit mouths
+      if (dEntry < 260 || dLinkedHall < 210) depthLimit = 0;
+      const directRes = applySealedTunnelPocket(wx, wy, e.x, e.y, e.exitAngle, e.id, openness, waterDepth);
+      openness = directRes.openness;
+      waterDepth = directRes.waterDepth;
+
+      const linkedRes = applySealedTunnelPocket(
+        wx,
+        wy,
+        e.linkedExitEntryX,
+        e.linkedExitEntryY,
+        e.linkedExitAngle,
+        e.id * 31 + 7,
+        openness,
+        waterDepth
+      );
+      openness = linkedRes.openness;
+      waterDepth = linkedRes.waterDepth;
     }
-
-    // 4. Linked Alternate Daylight Exit Hall
-    const dLinkedHall = Math.hypot(wx - e.linkedExitEntryX, wy - e.linkedExitEntryY);
-    if (dLinkedHall < 360) {
-      openness = Math.max(openness, 0.85 * (1 - dLinkedHall / 360));
-    }
-
-    // 5. Sealed Horseshoe Rock Pockets behind & flanking both Return Entrance and Linked Far-Exit
-    const directRes = applySealedTunnelPocket(wx, wy, e.x, e.y, e.exitAngle, e.id, openness, waterDepth);
-    openness = directRes.openness;
-    waterDepth = directRes.waterDepth;
-
-    const linkedRes = applySealedTunnelPocket(
-      wx,
-      wy,
-      e.linkedExitEntryX,
-      e.linkedExitEntryY,
-      e.linkedExitAngle,
-      e.id * 31 + 7,
-      openness,
-      waterDepth
-    );
-    openness = linkedRes.openness;
-    waterDepth = linkedRes.waterDepth;
   }
 
-  // Caves belong strictly to Oak landmasses and never connect to Snow biomes
-  return {
-    openness,
-    walkable: openness >= 0,
-    waterDepth,
-    isSnowCave: false
-  };
+  return { openness, walkable: openness >= 0, waterDepth: Math.min(depthLimit, waterDepth), isSnowCave: false };
 }
 
 export function getCaveMovementSpeedMultiplier(
@@ -602,8 +595,8 @@ export function getCaveMovementSpeedMultiplier(
   worldSize: number
 ): number {
   const sample = sampleCaveFieldAt(wx, wy, worldSeed, worldSize);
-  if (sample.waterDepth > 0.42) return CAVE_WATER_DEEP_MULT;
-  if (sample.waterDepth > 0.05) return CAVE_WATER_SHALLOW_MULT;
+  if (sample.waterDepth > DEEP_EDGE) return CAVE_WATER_DEEP_MULT;
+  if (sample.waterDepth > SHALLOW_EDGE) return CAVE_WATER_SHALLOW_MULT;
   return 1.0;
 }
 
@@ -613,7 +606,7 @@ export function isPointInCaveWater(
   worldSeed: number,
   worldSize: number
 ): boolean {
-  return sampleCaveFieldAt(wx, wy, worldSeed, worldSize).waterDepth > 0.05;
+  return sampleCaveFieldAt(wx, wy, worldSeed, worldSize).waterDepth > SHALLOW_EDGE;
 }
 
 /**
