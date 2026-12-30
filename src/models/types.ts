@@ -269,6 +269,7 @@ export type WallOrientation = 'h' | 'v';
 export type StructureKind =
   | 'townhall_pillar'
   | 'bench_chair'
+  | 'survival_tent'
   | 'windmill'
   | 'composter'
   | 'wall_gate'

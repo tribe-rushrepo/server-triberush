@@ -660,3 +660,24 @@ export const STRUCTURAL_BUILDABLE_ITEMS: readonly Omit<ItemDefinition, 'netId'>[
     recipe: { costs: [{ itemId: 'wood', count: 40 }, { itemId: 'stone', count: 40 }, { itemId: 'rope', count: 10 }], outputCount: 1, station: 'hand' }
   }
 ];
+
+/** Tropical bushcraft survival shelter appended at the tail of RAW_ALL_ITEMS to preserve existing netIds. */
+export const TROPICAL_BUILDABLE_ITEMS: readonly Omit<ItemDefinition, 'netId'>[] = [
+  {
+    id: 'survival_tent', name: 'Survival Tent', category: 'Build', maxStack: 1,
+    iconKey: 'survival_tent', handStyle: 'held_item',
+    placeable: { kind: 'survival_tent', maxDistance: 210, tilesW: 2, tilesH: 2, rotatable: true, maxHp: 380, requiresTotem: false },
+    recipe: {
+      costs: [
+        { itemId: 'coconut_leaf', count: 20 },
+        { itemId: 'rope', count: 9 },
+        { itemId: 'wool', count: 3 },
+        { itemId: 'haybale', count: 3 },
+        { itemId: 'stick', count: 10 },
+        { itemId: 'wood', count: 3 }
+      ],
+      outputCount: 1,
+      station: 'hand'
+    }
+  }
+];

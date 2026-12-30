@@ -21,6 +21,7 @@ import {
 } from './BoxHutInteriorHelper.js';
 import { findFloorTileByIdCore, getEffectiveStructureTiles } from './BenchAndFloorHandler.js';
 import { checkTownhallPillarTribeLimit, unregisterStructureCollidersCore } from './buildingLimitHelper.js';
+import { syncRespawnTentToPlayerCore } from './SurvivalTentHandler.js';
 import { findDependentStructuralWallForFloorTile, isStructuralWallTier } from '../../structuralRoofEngine.js';
 import { getWallDisplayName, getWallItemId, syncWallAndNeighborCollidersCore } from './StructuralWallHelper.js';
 import { recomputeAndSyncStructuralBuildingsCore } from './StructuralBuildingDamageHandler.js';
@@ -245,6 +246,7 @@ export function handleBlueprintRemoveEntityCore(
       s.kind === 'dock_hut' ? 'Coastal Dock & Hut'
         : s.kind === 'townhall_pillar' ? 'Townhall Pillar'
         : s.kind === 'bench_chair' ? 'Bench Chair'
+        : s.kind === 'survival_tent' ? 'Survival Tent'
         : s.kind === 'windmill' ? 'Grain Windmill'
         : s.kind === 'composter' ? 'Oak Composter'
         : s.kind === 'wall_gate' ? 'Wooden Fence Gate'
@@ -431,11 +433,13 @@ export function handleBlueprintMoveEntityCore(
   }
 
   const tribeClaims = ctx.totemService.findClaimsForTribe(player.tribeId, ctx.placedTotems.values());
-  if (tribeClaims.length === 0) {
+  const isWildSurvivalTent =
+    targetKind === 'structure' && ctx.placedStructures.get(targetId)?.kind === 'survival_tent';
+  if (!isWildSurvivalTent && tribeClaims.length === 0) {
     return { ok: false, error: 'Must stay inside your Tribe Totem or Pole Banner territory.' };
   }
-  const syncAfterMove = (claim: WorldPlacedTotem) => {
-    if (claim.kind !== 'banner') ctx.syncStandingBaseAutosave(claim.tribeId || claim.ownerId);
+  const syncAfterMove = (claim: WorldPlacedTotem | null) => {
+    if (claim && claim.kind !== 'banner') ctx.syncStandingBaseAutosave(claim.tribeId || claim.ownerId);
     else ctx.markWorldStateDirty();
   };
 
@@ -455,7 +459,7 @@ export function handleBlueprintMoveEntityCore(
     if (Math.hypot(s.x - player.x, s.y - player.y) > 360) return { ok: false, error: 'Walk closer to the structure before moving it.' };
     if (s.lastDamagedAt > 0 && nowMv - s.lastDamagedAt < CONFIG.BLUEPRINT_RAID_LOCK_MS) return { ok: false, error: 'Raid Lock active: structure took damage within the last 60s.' };
     const nextRot: RotationQuarter =
-      (s.kind === 'watchtower' || s.kind === 'dock_hut' || s.kind === 'bench_chair' || s.kind === 'windmill' || s.kind === 'wall_gate' || s.kind === 'water_wheel' || s.kind === 'well_water' || s.kind === 'haybale') && typeof rotationQuarter === 'number'
+      (s.kind === 'watchtower' || s.kind === 'dock_hut' || s.kind === 'bench_chair' || s.kind === 'survival_tent' || s.kind === 'windmill' || s.kind === 'wall_gate' || s.kind === 'water_wheel' || s.kind === 'well_water' || s.kind === 'haybale') && typeof rotationQuarter === 'number'
         ? ((Math.floor(rotationQuarter) & 3) as RotationQuarter)
         : s.rotationQuarter;
     const baseTilesW = s.kind === 'bench_chair' ? 2 : s.tilesW;
@@ -488,7 +492,7 @@ export function handleBlueprintMoveEntityCore(
       halfH - 2,
       tribeClaims
     );
-    if (!moveStructClaim) {
+    if (s.kind !== 'survival_tent' && !moveStructClaim) {
       return { ok: false, error: 'Structure must stay inside Tribe Totem or Pole Banner territory.' };
     }
     const isGateV = s.kind === 'wall_gate' && (nextRot & 1) === 1;
@@ -527,6 +531,11 @@ export function handleBlueprintMoveEntityCore(
     s.rotationQuarter = nextRot;
     ctx.registerStructureColliders(s);
     ctx.emitRosterEvent({ type: 'STRUCTURE_PLACED', structure: s });
+    if (s.kind === 'survival_tent') {
+      for (const onlineP of ctx.playersById.values()) {
+        if (onlineP.homeHutId === s.id) syncRespawnTentToPlayerCore(ctx, onlineP);
+      }
+    }
     if (s.kind === 'townhall_pillar') {
       recomputeAndSyncStructuralBuildingsCore(ctx, { forceBroadcast: true });
     }

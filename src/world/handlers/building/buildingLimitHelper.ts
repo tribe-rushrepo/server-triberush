@@ -2,6 +2,7 @@ import { CONFIG } from '../../../config/index.js';
 import type { StructureKind, WorldPlacedStructure } from '../../../models/types.js';
 import type { WorldRoomContext } from '../roomContext.js';
 import { releaseSeatedPlayersOnBench } from './BenchAndFloorHandler.js';
+import { unregisterSurvivalTentCollidersCore } from './SurvivalTentHandler.js';
 
 interface StructureLimitSpec {
   perPlayer: number;
@@ -12,6 +13,7 @@ interface StructureLimitSpec {
 const STRUCTURE_LIMITS: Partial<Record<StructureKind, StructureLimitSpec>> = {
   townhall_pillar: { perPlayer: CONFIG.MAX_TOWNHALL_PILLARS_PER_TRIBE, world: CONFIG.MAX_WORLD_TOWNHALL_PILLARS, label: 'Townhall Pillars' },
   bench_chair: { perPlayer: CONFIG.MAX_BENCHES_PER_PLAYER, world: CONFIG.MAX_WORLD_BENCHES, label: 'Bench Chairs' },
+  survival_tent: { perPlayer: CONFIG.MAX_SURVIVAL_TENTS_PER_PLAYER, world: CONFIG.MAX_WORLD_SURVIVAL_TENTS, label: 'Survival Tents' },
   windmill: { perPlayer: CONFIG.MAX_WINDMILLS_PER_PLAYER, world: CONFIG.MAX_WORLD_WINDMILLS, label: 'Windmills' },
   composter: { perPlayer: CONFIG.MAX_COMPOSTERS_PER_PLAYER, world: CONFIG.MAX_WORLD_COMPOSTERS, label: 'Composters' },
   water_wheel: { perPlayer: CONFIG.MAX_WATER_WHEELS_PER_PLAYER, world: CONFIG.MAX_WORLD_WATER_WHEELS, label: 'Water Wheels' },
@@ -175,6 +177,8 @@ export function unregisterStructureCollidersCore(
     if (opts?.releaseBench !== false) {
       releaseSeatedPlayersOnBench(ctx, s.id);
     }
+  } else if (s.kind === 'survival_tent') {
+    unregisterSurvivalTentCollidersCore(ctx, s);
   } else if (s.kind === 'windmill' || s.kind === 'water_wheel') {
     ctx.world.removeSolidCollider('structure', s.id, s.x, s.y, 74);
   } else if (s.kind === 'well_water' || s.kind === 'furnace') {

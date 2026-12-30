@@ -309,3 +309,14 @@ export const SMELTED_RESOURCE_ITEMS: readonly Omit<ItemDefinition, 'netId'>[] = 
     handStyle: 'held_item'
   }
 ];
+
+export const TROPICAL_RESOURCE_ITEMS: readonly Omit<ItemDefinition, 'netId'>[] = [
+  {
+    id: 'coconut_leaf',
+    name: 'Coconut Leaf',
+    category: 'Resources',
+    maxStack: 32,
+    iconKey: 'coconut_leaf',
+    handStyle: 'held_item'
+  }
+];

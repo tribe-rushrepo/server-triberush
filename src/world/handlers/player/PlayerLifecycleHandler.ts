@@ -1,6 +1,7 @@
 import { MARBLE_PALETTE_ORDER } from '../../../models/types.js';
 import { CONFIG } from '../../../config/index.js';
 import { getItemDef, isBlueprintOnlyPlaceable } from '../../../data/items/index.js';
+import { restoreRespawnTentOnJoinCore } from '../building/SurvivalTentHandler.js';
 import type {
   ActiveWorldPlayer,
   DayPhaseName,
@@ -462,6 +463,7 @@ export function joinPlayerCore(
   if (tribeRestored) {
     ctx.broadcastTribeSync();
   }
+  restoreRespawnTentOnJoinCore(ctx, player, stateSource?.homeHutId);
   return { ok: true, player };
 }
 

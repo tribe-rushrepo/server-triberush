@@ -9,6 +9,12 @@ import {
   purgeFloorTilesForTribeCore,
   releaseSeatedPlayersOnBench
 } from './BenchAndFloorHandler.js';
+import {
+  clearRespawnTentBindingsCore,
+  isPointInsideSurvivalTent,
+  registerSurvivalTentCollidersCore,
+  unregisterSurvivalTentCollidersCore
+} from './SurvivalTentHandler.js';
 import { packAndVanishTribeBaseCore } from './TotemLifecycleHandler.js';
 import { recomputeAndSyncStructuralBuildingsCore } from './StructuralBuildingDamageHandler.js';
 import { isPlayerOnSurfaceLayer } from '../player/playerStateGuards.js';
@@ -36,6 +42,8 @@ export function checkPlayerShelterCore(
       nearCampfire = true;
     } else if (s.kind === 'dock_hut' && dSq <= 150 * 150) {
       insideHut = true;
+    } else if (s.kind === 'survival_tent' && dSq <= 82 * 82 && isPointInsideSurvivalTent(s, x, y)) {
+      insideHut = true;
     }
     if (nearCampfire && insideHut) break;
   }
@@ -53,6 +61,8 @@ export function registerStructureCollidersCore(
     ctx.world.removeBoxCollider('structure', s.id, s.x, s.y, 68, 68);
     const isV = (s.rotationQuarter & 1) === 1;
     ctx.world.addBoxCollider({ kind: 'structure', id: s.id, x: s.x, y: s.y, halfW: isV ? 18 : 52, halfH: isV ? 52 : 18 });
+  } else if (s.kind === 'survival_tent') {
+    registerSurvivalTentCollidersCore(ctx, s);
   } else if (s.kind === 'windmill' || s.kind === 'water_wheel') {
     ctx.world.addSolidCollider({ kind: 'structure', id: s.id, x: s.x, y: s.y, radius: 74 });
   } else if (s.kind === 'well_water' || s.kind === 'furnace') {
@@ -95,6 +105,9 @@ export function removeStructureEntityCore(
   } else if (s.kind === 'bench_chair') {
     ctx.world.removeBoxCollider('structure', s.id, s.x, s.y, 68, 68);
     releaseSeatedPlayersOnBench(ctx, s.id);
+  } else if (s.kind === 'survival_tent') {
+    unregisterSurvivalTentCollidersCore(ctx, s);
+    clearRespawnTentBindingsCore(ctx, s.id);
   } else if (s.kind === 'windmill' || s.kind === 'water_wheel') {
     ctx.world.removeSolidCollider('structure', s.id, s.x, s.y, 74);
   } else if (s.kind === 'well_water' || s.kind === 'furnace') {

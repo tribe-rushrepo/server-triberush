@@ -366,12 +366,15 @@ export function placeBuildableEntityCore(
   }
 
   // Strict Tribe Totem OR Pole Banner Territory Gate + Chief/High Chief/Chieftain Permission Check
+  const requiresTotemClaim = placeCfg.requiresTotem !== false;
   const tribeClaims = ctx.totemService.findClaimsForTribe(player.tribeId, ctx.placedTotems.values());
-  if (tribeClaims.length === 0) {
-    return { ok: false, error: 'Must build inside your Tribe Totem or Pole Banner territory.' };
-  }
-  if (!ctx.tribeManager.hasBuildPermission(player)) {
-    return { ok: false, error: 'Only the Chief, High Chief, or Chieftains can build.' };
+  if (requiresTotemClaim) {
+    if (tribeClaims.length === 0) {
+      return { ok: false, error: 'Must build inside your Tribe Totem or Pole Banner territory.' };
+    }
+    if (!ctx.tribeManager.hasBuildPermission(player)) {
+      return { ok: false, error: 'Only the Chief, High Chief, or Chieftains can build.' };
+    }
   }
   const syncAfterPlace = (claim: WorldPlacedTotem) => {
     if (claim.kind !== 'banner') {
@@ -550,7 +553,7 @@ export function placeBuildableEntityCore(
     const structClaim = ctx.totemService.findCoveringTribeClaim(
       player.tribeId, placeX, placeY, halfW - 2, halfH - 2, tribeClaims
     );
-    if (!structClaim) {
+    if (requiresTotemClaim && !structClaim) {
       return { ok: false, error: 'Must build inside your Tribe Totem or Pole Banner territory.' };
     }
     const isGateV = sKind === 'wall_gate' && (resolvedRot & 1) === 1;
@@ -638,7 +641,12 @@ export function placeBuildableEntityCore(
     if (sKind === 'townhall_pillar') {
       recomputeAndSyncStructuralBuildingsCore(ctx, { forceBroadcast: true });
     }
-    syncAfterPlace(structClaim);
+    if (structClaim) {
+      syncAfterPlace(structClaim);
+    } else {
+      ctx.syncPlayerInventory(player);
+      ctx.markWorldStateDirty();
+    }
     return { ok: true, action: 'structure_placed', structure };
   }
 

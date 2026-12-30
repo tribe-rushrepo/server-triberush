@@ -469,6 +469,10 @@ export async function dispatchClientMessage(
       sendNoticeIfError(ctx, worldRoom.handleSitBench(playerId, msg.structureId));
       return;
     }
+    case 'SET_RESPAWN_TENT': {
+      sendNoticeIfError(ctx, worldRoom.handleSetRespawnTent(playerId, msg.structureId));
+      return;
+    }
     case 'BLUEPRINT_REMOVE_ENTITY': sendNoticeIfError(ctx, worldRoom.handleBlueprintRemoveEntity(playerId, msg.targetKind, msg.targetId)); return;
     case 'BLUEPRINT_RETRIEVE_BOAT': sendNoticeIfError(ctx, worldRoom.handleBlueprintRetrieveBoat(playerId)); return;
     case 'BLUEPRINT_ROTATE_ENTITY': sendNoticeIfError(ctx, worldRoom.handleBlueprintRotateEntity(playerId, msg.targetKind, msg.targetId)); return;

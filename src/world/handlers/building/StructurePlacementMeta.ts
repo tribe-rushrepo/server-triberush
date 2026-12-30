@@ -17,6 +17,7 @@ export interface StructurePlacementSpec {
 export const MULTI_TILE_STRUCTURE_KINDS: ReadonlySet<string> = new Set<StructureKind>([
   'townhall_pillar',
   'bench_chair',
+  'survival_tent',
   'windmill',
   'composter',
   'wall_gate',
@@ -65,6 +66,16 @@ export function getStructurePlacementSpec(kind: StructureKind): StructurePlaceme
         worldCap: CONFIG.MAX_WORLD_BENCHES,
         maxHp: CONFIG.BENCH_CHAIR_MAX_HP,
         score: 20
+      };
+    case 'survival_tent':
+      return {
+        tilesW: 2,
+        tilesH: 2,
+        rotatable: true,
+        perPlayerCap: CONFIG.MAX_SURVIVAL_TENTS_PER_PLAYER,
+        worldCap: CONFIG.MAX_WORLD_SURVIVAL_TENTS,
+        maxHp: CONFIG.SURVIVAL_TENT_MAX_HP,
+        score: 35
       };
     case 'windmill':
       return {

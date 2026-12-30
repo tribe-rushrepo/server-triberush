@@ -45,7 +45,7 @@ const ALLOWED_STORED_BUILD_IDS = new Set<string>([
   'wooden_wall', 'wooden_wall_1x1', 'stone_wall', 'stone_wall_1x1', 'wall_gate',
   'build_wall_2x2', 'build_wall_1x1', 'wall_door_2x2', 'wall_door', 'townhall_pillar',
   'campfire', 'cooking_pot', 'furnace', 'wooden_chest', 'storage_barrel', 'torch',
-  'bench_chair', 'wooden_tile', 'stone_tile',
+  'bench_chair', 'survival_tent', 'wooden_tile', 'stone_tile',
   'windmill', 'composter', 'water_wheel', 'well_water', 'watchtower', 'dock_hut', 'pirate_boat'
 ]);
 

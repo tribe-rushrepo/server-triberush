@@ -10,6 +10,7 @@ import { BUSH_FRUIT_ITEMS, type WorldRoomContext } from '../roomContext.js';
 import { handleLimitlessBasicCore } from '../admin/AdminLimitlessHandler.js';
 import { handleAdminPolearmSwingCore } from '../admin/AdminPolearmHandler.js';
 import { clearSeatedBenchForPlayer } from '../building/BenchAndFloorHandler.js';
+import { resolveSurvivalTentRespawnCore } from '../building/SurvivalTentHandler.js';
 import { clearBowStateForPlayer } from './BowAndQuiverHandler.js';
 import { isPlayerGrabbedOrParalyzed } from '../player/playerStateGuards.js';
 import {
@@ -147,6 +148,11 @@ export function handleSwingCore(
           for (let c = 0; c < cocoCount; c++) {
             ctx.spawnGroundDrop('coconut', 1, bestTree.x, bestTree.y);
           }
+        }
+        if ((bestTree.kind === 5 || bestTree.kind === 6) && Math.random() < CONFIG.COCONUT_LEAF_DROP_CHANCE) {
+          const leafSpan = Math.max(1, CONFIG.COCONUT_LEAF_DROP_MAX - CONFIG.COCONUT_LEAF_DROP_MIN + 1);
+          const leafCount = CONFIG.COCONUT_LEAF_DROP_MIN + Math.floor(Math.random() * leafSpan);
+          for (let l = 0; l < leafCount; l++) ctx.spawnGroundDrop('coconut_leaf', 1, bestTree.x, bestTree.y);
         }
         if (Math.random() < CONFIG.TREE_FIBER_DROP_CHANCE) {
           const fiberCount = 1 + Math.floor(Math.random() * 4);
@@ -661,11 +667,9 @@ export function handleRespawnCore(
     return { ok: false, error: 'Respawning shortly...' };
   }
 
-  player.homeHutId = null;
-  const spawnPos = ctx.world.getRandomSafeSpawnPosition(
-    Array.from(ctx.playersById.values()),
-    player.tribeId
-  );
+  const spawnPos =
+    resolveSurvivalTentRespawnCore(ctx, player) ??
+    ctx.world.getRandomSafeSpawnPosition(Array.from(ctx.playersById.values()), player.tribeId);
 
   const wasUnderground = player.worldLayer === 'cave' || player.worldLayer === 'mineshaft';
   player.worldLayer = 'surface';

@@ -46,6 +46,7 @@ import {
   handleFeedStructureCore
 } from './handlers/building/StructureFuelCookHandler.js';
 import { handleSitBenchCore } from './handlers/building/BenchAndFloorHandler.js';
+import { handleSetRespawnTentCore } from './handlers/building/SurvivalTentHandler.js';
 import {
   handleChatMessageCore, handleCreateTribeCore, handleDisbandTribeCore, handleJoinTribeCore,
   handleKickTribeMemberCore, handleLeaveTribeCore, handleRenameTribeCore, handleRespondTribeLeaveCore,
@@ -542,6 +543,7 @@ export class WorldRoom {
     return handleUndergroundPortalCore(this.ctx, playerId, action, portalId);
   }
   public handleRespawn(playerId: string) { return handleRespawnCore(this.ctx, playerId); }
+  public handleSetRespawnTent(playerId: string, structureId: number) { return handleSetRespawnTentCore(this.ctx, playerId, structureId); }
   public handleCreateTribe(playerId: string, name: string, tag: string, visibility: 'public' | 'private' = 'public') {
     return this.dirtyIfOk(handleCreateTribeCore(this.ctx, playerId, name, tag, visibility));
   }

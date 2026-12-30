@@ -233,7 +233,7 @@ export function buildSavedPlayerWorldState(
     stamina: Math.max(0, Math.min(p.maxStamina, p.stamina)),
     hunger: Math.max(0, Math.min(p.maxHunger, p.hunger)),
     activeSlot: p.activeSlot,
-    homeHutId: null,
+    homeHutId: p.homeHutId ?? null,
     tribeId: p.tribeId,
     hadBuildPermission: p.tribeId ? ctx.tribeManager.hasBuildPermission(p) : false,
     worldSeed: ctx.world.seed,

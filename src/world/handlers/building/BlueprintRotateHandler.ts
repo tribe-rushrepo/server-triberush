@@ -102,6 +102,7 @@ export function handleBlueprintRotateEntityCore(
       s.kind !== 'dock_hut' &&
       s.kind !== 'wall_gate' &&
       s.kind !== 'bench_chair' &&
+      s.kind !== 'survival_tent' &&
       s.kind !== 'windmill' &&
       s.kind !== 'water_wheel' &&
       s.kind !== 'well_water' &&

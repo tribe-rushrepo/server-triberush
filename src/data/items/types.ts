@@ -44,6 +44,7 @@ export interface ItemPlaceableConfig {
     | 'pole_banner'
     | 'townhall_pillar'
     | 'bench_chair'
+    | 'survival_tent'
     | 'floor_tile'
     | 'windmill'
     | 'composter'

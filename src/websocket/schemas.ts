@@ -134,6 +134,7 @@ export const BlueprintPlaceBuildSchema = z.object({
     'storage_barrel',
     'torch',
     'bench_chair',
+    'survival_tent',
     'wooden_tile',
     'stone_tile',
     'windmill',
@@ -270,6 +271,11 @@ export const SetChestSignSchema = z.object({
 
 export const RespawnSchema = z.object({
   type: z.literal('RESPAWN')
+});
+
+export const SetRespawnTentSchema = z.object({
+  type: z.literal('SET_RESPAWN_TENT'),
+  structureId: z.number().int().positive()
 });
 
 export const CreateTribeSchema = z.object({
@@ -523,6 +529,7 @@ export const ClientMessageSchema = z.discriminatedUnion('type', [
   OpenChestSchema,
   SetChestSignSchema,
   RespawnSchema,
+  SetRespawnTentSchema,
   CreateTribeSchema,
   RenameTribeSchema,
   SetTribeVisibilitySchema,
