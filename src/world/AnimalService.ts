@@ -24,6 +24,7 @@ import { stepPredatorOrBirdEntity } from './animals/predatorAndBirdAi.js';
 import { handleAnimalKillDrops } from './animals/animalDeathDrops.js';
 import { isBiomeWildlifeSpecies, isDeerProtectedFromAttacker } from './animals/biomeWildlifeCatalog.js';
 import { stepBiomeWildlifeEntity } from './animals/biomeWildlifeAi.js';
+import { tryStepPredatorVsNpcCombat } from './animals/predatorNpcCombatHelper.js';
 import { applyLimitlessInfinityToAnimalStep } from './handlers/admin/AdminLimitlessInfinityHelper.js';
 import { spawnInitialWildlifeEntities } from './animals/animalSpawner.js';
 import { resetWildlifeEntitiesInPlace } from './animals/animalResetHelper.js';
@@ -451,23 +452,25 @@ export class AnimalService {
 
       if (isPredatorOrBirdSpecies) {
         predatorArg.animal = a;
-        const moved = stepPredatorOrBirdEntity(predatorArg);
+        const npcFought = !a.aggroTargetId && (a.kind === 'wolf' || a.kind === 'lion') && tryStepPredatorVsNpcCombat(this.world, a, dt, now, stepCtx?.callbacks);
+        const moved = npcFought ? true : stepPredatorOrBirdEntity(predatorArg);
         if (moved) {
           applyLimitlessInfinityToAnimalStep(a, prevAx, prevAy, activePlayers);
           this.syncAnimalCell(a);
         }
-        if (a.isMoving || a.carriedItemId || now < a.fleeUntil) this.persistentActiveAnimals.add(a);
+        if (a.isMoving || a.carriedItemId || a.aggroNpcId || now < a.fleeUntil) this.persistentActiveAnimals.add(a);
         continue;
       }
 
       if (isBiomeWildlifeSpecies(a.kind)) {
         biomeArg.animal = a;
-        const moved = stepBiomeWildlifeEntity(biomeArg);
+        const npcFought = !a.aggroTargetId && !a.grabTargetPlayerId && tryStepPredatorVsNpcCombat(this.world, a, dt, now, stepCtx?.callbacks);
+        const moved = npcFought ? true : stepBiomeWildlifeEntity(biomeArg);
         if (moved || a.isDead) {
           if (!a.isDead) applyLimitlessInfinityToAnimalStep(a, prevAx, prevAy, activePlayers);
           this.syncAnimalCell(a);
         }
-        if (!a.isDead && (a.isMoving || a.carriedItemId || a.grabTargetPlayerId || a.grabTargetAnimalId || now < a.fleeUntil)) {
+        if (!a.isDead && (a.isMoving || a.carriedItemId || a.aggroNpcId || a.grabTargetPlayerId || a.grabTargetAnimalId || now < a.fleeUntil)) {
           this.persistentActiveAnimals.add(a);
         }
         continue;

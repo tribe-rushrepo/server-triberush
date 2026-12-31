@@ -682,7 +682,7 @@ export function stepPlayersAndWorldCore(
   ctx.animalService.step(dt, now, activePlayersScratch, helpers.animalStepCtx);
 
   ctx.projectileService.step(ctx, dt, now);
-  ctx.npcTribeService.step(ctx, dt, now);
+  ctx.npcTribeService.step(ctx, dt, now, helpers.animalStepCtx.dayPhase);
   ctx.adminTankService.step(ctx, dt, now); ctx.adminViperService.step(ctx, dt, now); ctx.adminObsidianSpireService.step(ctx, dt, now);
   stepAdminLimitlessWorldCore(ctx, dt, now);
 

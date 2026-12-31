@@ -26,6 +26,11 @@ export const RETALIATORY_ANIMAL_KINDS: ReadonlySet<AnimalKind> = new Set([
   'walrus', 'crocodile', 'cobra', 'tiger', 'panther', 'bear', 'ant_swarm'
 ]);
 
+export const PREDATOR_NPC_COMBAT_KINDS: ReadonlySet<AnimalKind> = new Set([
+  'wolf', 'lion', 'polar_bear', 'snow_leopard', 'wolverine',
+  'crocodile', 'cobra', 'tiger', 'panther', 'bear'
+]);
+
 export function applyAnimalHitReaction(
   animal: WorldAnimalEntity,
   attackerId: string,
@@ -37,6 +42,41 @@ export function applyAnimalHitReaction(
   if (RETALIATORY_ANIMAL_KINDS.has(animal.kind)) {
     animal.fleeUntil = 0;
     animal.aggroTargetId = attackerId;
+    animal.aggroNpcId = null;
+    if (animal.kind === 'lion' || animal.kind === 'tiger' || animal.kind === 'panther') {
+      animal.lionSneakReady = false;
+      animal.lionSpotted = true;
+    }
+    if (animal.kind === 'wolverine' && animal.isTreeClimbing) {
+      animal.isTreeClimbing = false;
+      animal.isAirborne = false;
+    }
+    if (animal.kind === 'crocodile') {
+      animal.grabTargetAnimalId = null;
+    }
+    animal.howlUntil = 0;
+    animal.angle = Math.atan2(-dirY, -dirX);
+    animal.isMoving = true;
+  } else if (animal.kind !== 'ant_mound') {
+    animal.fleeUntil = now + fleeDurationMs;
+    animal.fleeDirX = dirX;
+    animal.fleeDirY = dirY;
+    animal.angle = Math.atan2(dirY, dirX);
+    animal.isMoving = true;
+  }
+}
+
+export function applyAnimalHitByNpcReaction(
+  animal: WorldAnimalEntity,
+  attackerNpcId: number,
+  dirX: number,
+  dirY: number,
+  now: number,
+  fleeDurationMs: number = ANIMAL_FLEE_DURATION_MS
+): void {
+  if (RETALIATORY_ANIMAL_KINDS.has(animal.kind)) {
+    animal.fleeUntil = 0;
+    if (!animal.aggroTargetId) animal.aggroNpcId = attackerNpcId;
     if (animal.kind === 'lion' || animal.kind === 'tiger' || animal.kind === 'panther') {
       animal.lionSneakReady = false;
       animal.lionSpotted = true;
@@ -301,6 +341,16 @@ export interface AnimalStepCallbacks {
   onRemoveGroundDrop?: (dropId: number) => void;
   onAnimalSpeak?: (animal: WorldAnimalEntity, text: string, durationMs: number) => void;
   onAnimalHowl?: (animal: WorldAnimalEntity, variant: 0 | 1) => void;
+  getNpcById?: (npcId: number) => { id: number; x: number; y: number; radius: number; isDead: boolean; spawnProtectedUntil: number } | undefined;
+  queryNearbyNpcs?: (x: number, y: number, radius: number) => ReadonlyArray<{ id: number; x: number; y: number; radius: number; isDead: boolean; spawnProtectedUntil: number }>;
+  onPredatorAttackNpc?: (
+    predator: WorldAnimalEntity,
+    npcId: number,
+    damage: number,
+    dirX: number,
+    dirY: number,
+    knockback: number
+  ) => void;
 }
 
 export function encodeBinaryAnimalSnapshotBuffer(
@@ -333,7 +383,7 @@ export function encodeBinaryAnimalSnapshotBuffer(
     const isFleeing = now < a.fleeUntil ? 1 : 0;
     const isMovingBit = a.isMoving ? 1 : 0;
     const isAirborneBit = a.isAirborne ? 1 : 0;
-    const isAggroBit = a.aggroTargetId ? 1 : 0;
+    const isAggroBit = a.aggroTargetId || a.aggroNpcId ? 1 : 0;
     const isBigCat = a.kind === 'lion' || a.kind === 'tiger' || a.kind === 'panther';
     const isSneakingBit =
       (a.lionSneakReady && !a.lionSpotted && (!isBigCat || Boolean(a.aggroTargetId))) ||
@@ -391,7 +441,7 @@ export function createMonomorphicAnimalEntity(
     wanderWaitUntil: Date.now() + Math.floor(rng() * 2500),
     fleeUntil: 0, fleeDirX: Math.cos(angle), fleeDirY: Math.sin(angle),
     kbVx: 0, kbVy: 0, isMoving: false, respawnAt: null, lastDamagedAt: 0,
-    isAirborne: false, birdPhaseUntil: 0, aggroTargetId: null,
+    isAirborne: false, birdPhaseUntil: 0, aggroTargetId: null, aggroNpcId: null,
     lionSneakReady: false, lionSpotted: false, nextAttackAt: 0, attackAnimUntil: 0,
     targetDropId: null, targetFarmKey: null, cropPeckUntil: 0,
     carriedItemId: null, carriedItemCount: 0, dropOffX: 0, dropOffY: 0, stealCooldownUntil: 0,

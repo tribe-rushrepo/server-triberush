@@ -123,6 +123,7 @@ export interface WorldAnimalEntity {
   isAirborne?: boolean;
   birdPhaseUntil?: number;
   aggroTargetId?: string | null;
+  aggroNpcId?: number | null;
   lionSneakReady?: boolean;
   lionSpotted?: boolean;
   nextAttackAt?: number;

@@ -10,12 +10,21 @@ import { isPointInsideEnclosedStructure } from '../handlers/building/BoxHutInter
 import { startBrokenTotemCollapseCore } from '../handlers/building/TotemLifecycleHandler.js';
 import type { WorldRoomContext } from '../handlers/roomContext.js';
 import {
+  applyAllySeparationForce,
+  computeFlankChaseVector,
+  damageAnimalByNpcCore,
+  findNearestHostilePredatorForNpc
+} from './npcChaseSpreadHelper.js';
+import {
   BINARY_PACKET_NPC_SNAPSHOT,
   NPC_SNAPSHOT_HEADER_BYTES,
   NPC_SNAPSHOT_STRIDE,
   type NpcTribeCamp,
   type WorldNpcEntity
 } from './npcTribeTypes.js';
+
+const npcSpreadScratch = { mx: 0, my: 0 };
+const npcSepScratch = { mx: 0, my: 0 };
 
 function turnAngleSmoothly(cur: number, target: number, maxStep: number): number {
   let diff = target - cur;
@@ -54,7 +63,8 @@ export function stepSingleNpcAi(
   npc: WorldNpcEntity,
   dt: number,
   now: number,
-  kbDecay: number
+  kbDecay: number,
+  allNpcs?: ReadonlyMap<number, WorldNpcEntity>
 ): void {
   npc.kbVx *= kbDecay;
   npc.kbVy *= kbDecay;
@@ -88,6 +98,26 @@ export function stepSingleNpcAi(
     if (targetPlayer) npc.aggroPlayerId = targetPlayer.id;
   }
 
+  // If no player target (and not raiding a player base), check nearby hostile predators!
+  let targetAnimal = null;
+  if (!targetPlayer && !npc.isRaider) {
+    if (typeof npc.aggroAnimalId === 'number') {
+      const exA = ctx.animalService.animalsById.get(npc.aggroAnimalId);
+      if (exA && !exA.isDead && !exA.isHiddenByCycle && Math.hypot(exA.x - npc.homeX, exA.y - npc.homeY) <= CONFIG.NPC_TRIBE_LEASH_RADIUS) {
+        targetAnimal = exA;
+      } else {
+        npc.aggroAnimalId = null;
+      }
+    }
+    if (!targetAnimal && now >= npc.spawnProtectedUntil && ((Math.floor(now / 250) + npc.id) % 2 === 0)) {
+      const pred = findNearestHostilePredatorForNpc(ctx, npc.x, npc.y, 320);
+      if (pred) {
+        targetAnimal = pred;
+        npc.aggroAnimalId = pred.id;
+      }
+    }
+  }
+
   let moveX = 0;
   let moveY = 0;
   let speed = npc.role === 'bow' ? 148 : 168;
@@ -103,9 +133,12 @@ export function stepSingleNpcAi(
     const dist = Math.hypot(dx, dy);
     npc.angle = Math.atan2(dy, dx);
 
+    const desiredRange = npc.role === 'bow' ? 295 : npc.role === 'spear' ? 118 : 76;
+    const fvec = computeFlankChaseVector(npc, targetPlayer.x, targetPlayer.y, desiredRange, targetPlayer.vx, targetPlayer.vy, npcSpreadScratch);
+    moveX = fvec.mx;
+    moveY = fvec.my;
+
     if (npc.role === 'bow') {
-      if (dist < 210) { moveX = -dx / Math.max(1, dist); moveY = -dy / Math.max(1, dist); }
-      else if (dist > 390) { moveX = dx / Math.max(1, dist); moveY = dy / Math.max(1, dist); }
       if (dist <= 520 && now >= npc.bowReloadUntil) {
         if (npc.bowChargeStartedAt <= 0) npc.bowChargeStartedAt = now;
         const charge = Math.min(1, (now - npc.bowChargeStartedAt) / 900);
@@ -133,14 +166,59 @@ export function stepSingleNpcAi(
       } else {
         npc.bowChargeStartedAt = 0;
       }
-    } else {
-      const desiredRange = npc.role === 'spear' ? 118 : 76;
-      if (dist > desiredRange - 10) { moveX = dx / Math.max(1, dist); moveY = dy / Math.max(1, dist); }
-      if (dist <= desiredRange + 14 && now - npc.lastAttackAt >= (npc.role === 'spear' ? 780 : 680)) {
-        npc.lastAttackAt = now;
-        npc.swingUntil = now + 300;
-        applyNpcMeleeHitPlayer(ctx, npc, targetPlayer, now);
+    } else if (dist <= desiredRange + 14 && now - npc.lastAttackAt >= (npc.role === 'spear' ? 780 : 680)) {
+      npc.lastAttackAt = now;
+      npc.swingUntil = now + 300;
+      applyNpcMeleeHitPlayer(ctx, npc, targetPlayer, now);
+    }
+  } else if (targetAnimal) {
+    if (now < npc.spawnProtectedUntil) npc.spawnProtectedUntil = 0;
+    const dx = targetAnimal.x - npc.x;
+    const dy = targetAnimal.y - npc.y;
+    const dist = Math.hypot(dx, dy);
+    npc.angle = Math.atan2(dy, dx);
+    const desiredRange = npc.role === 'bow' ? 290 : (npc.role === 'spear' ? 116 : 74) + targetAnimal.radius;
+    const fvec = computeFlankChaseVector(npc, targetAnimal.x, targetAnimal.y, desiredRange, 0, 0, npcSpreadScratch);
+    moveX = fvec.mx;
+    moveY = fvec.my;
+
+    if (npc.role === 'bow') {
+      if (dist <= 520 && now >= npc.bowReloadUntil) {
+        if (npc.bowChargeStartedAt <= 0) npc.bowChargeStartedAt = now;
+        const charge = Math.min(1, (now - npc.bowChargeStartedAt) / 900);
+        speed *= Math.max(0.54, 0.86 - 0.32 * charge);
+        if (charge >= 1) {
+          npc.bowChargeStartedAt = 0;
+          npc.bowReloadUntil = now + 900;
+          ctx.projectileService.spawnArrow(
+            ctx,
+            {
+              ownerId: `npc_${npc.id}`,
+              ownerShortId: 0,
+              ownerTribeId: npc.campId !== null ? `npc_tribe_${npc.campId}` : `npc_raid_${npc.raidId}`,
+              ownerName: `[${npc.clanTag}] Archer`,
+              isNpc: true,
+              npcClanId: npc.clanId,
+              x: npc.x + Math.cos(npc.angle) * 32,
+              y: npc.y + Math.sin(npc.angle) * 32,
+              angle: npc.angle,
+              charge: 0.72
+            },
+            now
+          );
+        }
+      } else {
+        npc.bowChargeStartedAt = 0;
       }
+    } else if (dist <= desiredRange + 16 && now - npc.lastAttackAt >= (npc.role === 'spear' ? 780 : 680)) {
+      npc.lastAttackAt = now;
+      npc.swingUntil = now + 300;
+      const nx = dist > 0.01 ? dx / dist : Math.cos(npc.angle);
+      const ny = dist > 0.01 ? dy / dist : Math.sin(npc.angle);
+      damageAnimalByNpcCore(
+        ctx, targetAnimal, npc.id, npc.role === 'sword' ? 14 : 11, nx, ny, 210,
+        npc.role === 'sword' ? 'stone_sword' : 'stone_spear', now
+      );
     }
   } else if (npc.isRaider && npc.targetTotemId !== null) {
     const totem = ctx.placedTotems.get(npc.targetTotemId);
@@ -199,6 +277,12 @@ export function stepSingleNpcAi(
     }
   }
 
+  if (allNpcs && (targetPlayer || targetAnimal || npc.isRaider || Math.hypot(moveX, moveY) > 0.05)) {
+    const sep = applyAllySeparationForce(npc, allNpcs, moveX, moveY, npcSepScratch, 60);
+    moveX = sep.mx;
+    moveY = sep.my;
+  }
+
   const totalVx = moveX * speed + npc.kbVx;
   const totalVy = moveY * speed + npc.kbVy;
   npc.isMoving = Math.hypot(moveX, moveY) > 0.08;
@@ -212,7 +296,7 @@ export function stepSingleNpcAi(
       npc.x = res.x;
       npc.y = res.y;
     }
-    if (!targetPlayer && npc.isMoving) {
+    if (!targetPlayer && !targetAnimal && npc.isMoving) {
       const movedDist = Math.hypot(npc.x - prevX, npc.y - prevY);
       if (movedDist < speed * dt * 0.25) npc.roamStuckSec = (npc.roamStuckSec ?? 0) + dt;
       else npc.roamStuckSec = 0;
@@ -220,7 +304,7 @@ export function stepSingleNpcAi(
   }
 }
 
-function applyNpcMeleeHitPlayer(
+export function applyNpcMeleeHitPlayer(
   ctx: WorldRoomContext,
   npc: WorldNpcEntity,
   victim: ActiveWorldPlayer,
@@ -238,7 +322,7 @@ function applyNpcMeleeHitPlayer(
     });
     return;
   }
-  const dmg = npc.role === 'sword' ? 14 : 11;
+  const dmg = npc.isLeader ? 16 : npc.role === 'sword' ? 14 : 11;
   const dx = victim.x - npc.x;
   const dy = victim.y - npc.y;
   const d = Math.max(1, Math.hypot(dx, dy));
@@ -263,7 +347,7 @@ function applyNpcMeleeHitPlayer(
   });
 
   if (victim.hp <= 0) {
-    const label = `[${npc.clanTag}] ${npc.role === 'sword' ? 'Swordsman' : 'Spearman'}`;
+    const label = `[${npc.clanTag}] ${npc.isLeader ? 'Chief' : npc.role === 'sword' ? 'Swordsman' : 'Spearman'}`;
     ctx.combatService.handlePlayerDeath(victim, null, `Defeated by ${label}`, {
       onSpawnDrop: (itemId, count, ox, oy, dur) => ctx.spawnGroundDrop(itemId, count, ox, oy, undefined, undefined, false, dur),
       onBroadcastProximityEvent: (x, y, payload) => ctx.broadcastProximityEvent(x, y, payload),
@@ -375,11 +459,13 @@ export function encodeNpcBinaryFrame(
     const flags =
       (now < n.swingUntil ? 1 : 0) |
       (n.isMoving ? 2 : 0) |
-      (n.aggroPlayerId ? 4 : 0) |
+      (n.aggroPlayerId || n.aggroAnimalId ? 4 : 0) |
       (now < n.spawnProtectedUntil ? 8 : 0) |
       (bowCharge > 0.02 ? 16 : 0) |
       (now < n.bowReloadUntil ? 32 : 0) |
-      (n.wearsTribalMask ? 64 : 0);
+      (n.wearsTribalMask ? 64 : 0) |
+      (n.isRoamingWarband ? 128 : 0);
+    const extraMeta = (n.isLeader ? 1 : 0) | (((n.aiActivityCode ?? 0) & 7) << 1);
 
     buf.writeUInt16LE(n.id, off);
     buf.writeUInt8(packedMeta, off + 2);
@@ -388,7 +474,7 @@ export function encodeNpcBinaryFrame(
     buf.writeInt16LE(angleQuant, off + 11);
     buf.writeUInt8(hpPct, off + 13);
     buf.writeUInt8(flags, off + 14);
-    buf.writeUInt8(0, off + 15);
+    buf.writeUInt8(extraMeta, off + 15);
     buf.writeUInt16LE(0, off + 16);
   }
   return buf;

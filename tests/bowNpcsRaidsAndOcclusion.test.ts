@@ -430,15 +430,16 @@ test('NPC Tribe totem spawn destroys all trees and stones inside camp perimeter 
   );
 });
 
-test('Continental NPC tribe spawn rate (40%, up to 5/continent, >6/day), natural roaming, stone weapons, campfire fuel selection & beach wildlife density', () => {
+test('Continental NPC tribe spawn rate (75%, up to 5/Oak continent, 3/Snow continent), natural roaming, stone weapons, campfire fuel selection & beach wildlife density', () => {
   const { room, ctx, clearX, clearY } = createCleanRoom(20262510);
-  assert.equal(CONFIG.NPC_TRIBE_SPAWN_CHANCE, 0.4);
+  assert.equal(CONFIG.NPC_TRIBE_SPAWN_CHANCE, 0.75);
   assert.equal(CONFIG.NPC_TRIBE_MAX_MAINLAND_BASES, 5);
   assert.equal(CONFIG.NPC_TRIBE_MAX_CONTINENT_BASES, 5);
+  assert.equal(CONFIG.NPC_TRIBE_MAX_SNOW_CONTINENT_BASES, 3);
 
   const now = Date.now();
   const spawned = room.npcTribeService.rollDailyNpcTribeSpawns(ctx, 1, now, CONFIG.NPC_TRIBE_SPAWN_CHANCE);
-  assert.ok(spawned.length >= 7, `Expected >6 tribes across continents on daily roll, got ${spawned.length}`);
+  assert.ok(spawned.length >= 15, `Expected >=15 tribes across continents on 75% daily roll, got ${spawned.length}`);
   const perIsland = new Map<number, number>();
   for (const camp of spawned) {
     perIsland.set(camp.islandIndex, (perIsland.get(camp.islandIndex) || 0) + 1);

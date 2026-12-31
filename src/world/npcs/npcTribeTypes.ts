@@ -1,6 +1,24 @@
 export type NpcClanId = 'fang' | 'ward' | 'sun' | 'iron';
 export type NpcWeaponRole = 'spear' | 'sword' | 'bow' | 'blowgun';
 export type BlowgunScoutState = 'roam' | 'hide_run' | 'bush_ambush' | 'evade';
+export type RoamingWarbandState =
+  | 'march'
+  | 'probe_bush'
+  | 'scout'
+  | 'stalk_surround'
+  | 'ambush_collapse'
+  | 'night_watch'
+  | 'morale_break';
+
+export const ROAMING_WARBAND_STATE_CODE: Record<RoamingWarbandState, number> = {
+  march: 0,
+  probe_bush: 1,
+  scout: 2,
+  stalk_surround: 3,
+  ambush_collapse: 4,
+  night_watch: 5,
+  morale_break: 6
+};
 
 export const BINARY_PACKET_NPC_SNAPSHOT = 4;
 export const NPC_SNAPSHOT_HEADER_BYTES = 4;
@@ -88,12 +106,18 @@ export interface WorldNpcEntity {
   id: number;
   campId: number | null;
   raidId: number | null;
+  warbandId?: number | null;
   islandIndex?: number;
   clanId: NpcClanId;
   clanCode: 0 | 1 | 2 | 3;
   clanTag: string;
   role: NpcWeaponRole;
   roleCode: 0 | 1 | 2 | 3;
+  isLeader?: boolean;
+  isRoamingWarband?: boolean;
+  aiActivityCode?: number;
+  flankSlotIndex?: number;
+  flankSlotCount?: number;
   x: number;
   y: number;
   vx: number;
@@ -121,6 +145,7 @@ export interface WorldNpcEntity {
   wearsTribalMask: boolean;
   spawnProtectedUntil: number;
   aggroPlayerId: string | null;
+  aggroAnimalId?: number | null;
   targetTotemId: number | null;
   bowChargeStartedAt: number;
   bowReloadUntil: number;
@@ -133,6 +158,35 @@ export interface WorldNpcEntity {
   coverBushY?: number;
   avoidBushId?: number | null;
   evadeUntil?: number;
+}
+
+export interface RoamingNpcWarband {
+  id: number;
+  clanId: NpcClanId;
+  clanCode: 0 | 1 | 2 | 3;
+  clanTag: string;
+  islandIndex: number;
+  leaderNpcId: number;
+  memberIds: number[];
+  anchorX: number;
+  anchorY: number;
+  destX: number;
+  destY: number;
+  heading: number;
+  state: RoamingWarbandState;
+  stateUntil: number;
+  targetPlayerId: string | null;
+  targetAnimalId: number | null;
+  probeBushId: number | null;
+  probeBushX: number;
+  probeBushY: number;
+  nextProbeAt: number;
+  lastScanAt: number;
+  lastOffscreenStepAt: number;
+  spawnedAt: number;
+  spawnedDay: number;
+  moraleBrokenUntil: number;
+  isAwake: boolean;
 }
 
 export interface NpcTribeCamp {

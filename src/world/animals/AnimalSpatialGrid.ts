@@ -207,6 +207,7 @@ export class AnimalSpatialGrid {
       if (!seenIds.has(a.id)) {
         const keepAwake =
           now < a.fleeUntil ||
+          Boolean(a.aggroNpcId) ||
           Boolean(a.carriedItemId) ||
           Boolean(a.grabTargetPlayerId) ||
           Boolean(a.grabTargetAnimalId) ||

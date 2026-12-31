@@ -277,6 +277,12 @@ export function buildWildlifeStatusCallbacks(
         y: Math.round(animal.y),
         variant
       });
+    },
+    getNpcById: (npcId: number) => ctx.npcTribeService?.npcsById.get(npcId),
+    queryNearbyNpcs: (x: number, y: number, radius: number) =>
+      ctx.npcTribeService ? ctx.npcTribeService.queryNearbyNpcs(x, y, radius) : [],
+    onPredatorAttackNpc: (predator: WorldAnimalEntity, npcId: number, damage: number, dirX: number, dirY: number, knockback: number) => {
+      ctx.npcTribeService?.damageNpcByPredator(ctx, npcId, predator.id, damage, dirX, dirY, knockback, getNow());
     }
   };
 }

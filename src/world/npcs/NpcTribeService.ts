@@ -1,5 +1,5 @@
 import { CONFIG } from '../../config/index.js';
-import type { ActiveWorldPlayer } from '../../models/types.js';
+import type { ActiveWorldPlayer, DayPhaseName } from '../../models/types.js';
 import { isPointInsideEnclosedStructure } from '../handlers/building/BoxHutInteriorHelper.js';
 import type { WorldRoomContext } from '../handlers/roomContext.js';
 import {
@@ -12,21 +12,31 @@ import { rollRoamingBlowgunScoutsForContinents, stepBlowgunScoutAi } from './blo
 import { encodeNpcBinaryFrame, isInsidePlayerSafeSpawn, stepSingleNpcAi } from './npcCombatAi.js';
 import { NpcRaidController } from './npcRaidController.js';
 import {
+  alertWarbandOnDamage,
+  onWarbandLeaderKilled,
+  rollRoamingWarbandsForContinents,
+  spawnRoamingWarbandAt,
+  stepAllRoamingWarbands
+} from './roamingWarbandAi.js';
+import {
   NPC_CLAN_ORDER,
   NPC_CLAN_SPECS,
   NPC_WEAPON_CODE,
   type ActivePlayerBaseRaid,
   type NpcClanId,
   type NpcTribeCamp,
+  type RoamingNpcWarband,
   type WorldNpcEntity
 } from './npcTribeTypes.js';
 
 export class NpcTribeService {
   public readonly campsById = new Map<number, NpcTribeCamp>();
+  public readonly warbandsById = new Map<number, RoamingNpcWarband>();
   public readonly npcsById = new Map<number, WorldNpcEntity>();
   public readonly raidController = new NpcRaidController();
   public hasRolledInitialSpawns = false;
   private nextCampId = 1;
+  private nextWarbandId = 1;
   private nextNpcId = 1;
   private lastRotationCheckAt = 0;
   private readonly snapshotNpcsScratch: WorldNpcEntity[] = [];
@@ -36,10 +46,12 @@ export class NpcTribeService {
       for (const camp of this.campsById.values()) dematerializeNpcBase(ctx, camp, false);
     }
     this.campsById.clear();
+    this.warbandsById.clear();
     this.npcsById.clear();
     this.raidController.clear();
     this.hasRolledInitialSpawns = false;
     this.nextCampId = 1;
+    this.nextWarbandId = 1;
     this.nextNpcId = 1;
   }
 
@@ -112,7 +124,7 @@ export class NpcTribeService {
       return chosen;
     };
 
-    // 1. Mainland (Colossal Hearthland) — 40%/day rolls up to 5 NPC Tribes per continent
+    // 1. Mainland (Colossal Hearthland) — 75%/day rolls up to 5 NPC Tribes per continent
     const maxMainland = CONFIG.NPC_TRIBE_MAX_MAINLAND_BASES;
     for (let slot = 0; slot < maxMainland + 3; slot++) {
       if (this.campsById.size >= CONFIG.NPC_TRIBE_MAX_WORLD_BASES) break;
@@ -126,7 +138,7 @@ export class NpcTribeService {
       if (pt) spawned.push(this.spawnCampAt(ctx, pickClan(), pt.x, pt.y, 0, dayNumber, now));
     }
 
-    // 2. Outer Oak Continents — 40%/day rolls up to 5 NPC Tribes per continent
+    // 2. Outer Oak Continents — 75%/day rolls up to 5 NPC Tribes per continent
     const maxPerContinent = CONFIG.NPC_TRIBE_MAX_CONTINENT_BASES;
     const oakContinentIndices: number[] = [];
     for (let i = 1; i < ARCHIPELAGO_ISLANDS.length; i++) {
@@ -146,17 +158,33 @@ export class NpcTribeService {
       }
     }
 
-    // 3. Outer Oak Archipelago Islands & Snow Tundras (Oak islands prioritized first)
-    const remainingIndices: number[] = [];
+    // 2b. Snow Continents — 75%/day rolls up to 3 NPC Tribes per snow continent
+    const maxPerSnowContinent = CONFIG.NPC_TRIBE_MAX_SNOW_CONTINENT_BASES;
+    const snowContinentIndices: number[] = [];
     for (let i = 1; i < ARCHIPELAGO_ISLANDS.length; i++) {
       const isl = ARCHIPELAGO_ISLANDS[i];
-      if (!isl.isContinent && isl.biome === 'oak') remainingIndices.push(i);
+      if (!isl.isContinent || isl.biome !== 'snow') continue;
+      snowContinentIndices.push(i);
+      for (let slot = 0; slot < maxPerSnowContinent + 2; slot++) {
+        if (this.campsById.size >= CONFIG.NPC_TRIBE_MAX_WORLD_BASES) break;
+        if (countOnIsland(i) >= maxPerSnowContinent) break;
+        if (Math.random() >= chance) continue;
+        const pt = this.findRandomValidCampSpot(ctx, i);
+        if (pt) spawned.push(this.spawnCampAt(ctx, pickClan(), pt.x, pt.y, i, dayNumber, now));
+      }
+      if (chance >= 0.5 && countOnIsland(i) === 0 && this.campsById.size < CONFIG.NPC_TRIBE_MAX_WORLD_BASES) {
+        const pt = this.findRandomValidCampSpot(ctx, i);
+        if (pt) spawned.push(this.spawnCampAt(ctx, pickClan(), pt.x, pt.y, i, dayNumber, now));
+      }
     }
+
+    // 3. Smaller Outer Oak & Snow Islands (1 base cap each at 75%)
+    const smallIslandIndices: number[] = [];
     for (let i = 1; i < ARCHIPELAGO_ISLANDS.length; i++) {
-      if (ARCHIPELAGO_ISLANDS[i].biome === 'snow') remainingIndices.push(i);
+      if (!ARCHIPELAGO_ISLANDS[i].isContinent) smallIslandIndices.push(i);
     }
-    for (let r = 0; r < remainingIndices.length; r++) {
-      const i = remainingIndices[r];
+    for (let r = 0; r < smallIslandIndices.length; r++) {
+      const i = smallIslandIndices[r];
       if (this.campsById.size >= CONFIG.NPC_TRIBE_MAX_WORLD_BASES) break;
       if (countOnIsland(i) >= 1) continue;
       if (Math.random() >= chance) continue;
@@ -164,12 +192,14 @@ export class NpcTribeService {
       if (pt) spawned.push(this.spawnCampAt(ctx, pickClan(), pt.x, pt.y, i, dayNumber, now));
     }
 
-    // 4. Guarantee healthy daily continent population (> 6 tribes across continents on normal 40% daily rolls)
-    if (chance >= 0.35 && this.campsById.size < 7) {
-      const continentPool = [0, ...oakContinentIndices];
-      for (let pass = 0; pass < 14 && this.campsById.size < 7 && this.campsById.size < CONFIG.NPC_TRIBE_MAX_WORLD_BASES; pass++) {
+    // 4. Guarantee healthy daily continent population (>= 15 tribes on 75% rolls, >= 7 on 35%+)
+    const minPopulation = chance >= 0.65 ? 15 : chance >= 0.35 ? 7 : 0;
+    if (minPopulation > 0 && this.campsById.size < minPopulation) {
+      const continentPool = [0, ...oakContinentIndices, ...snowContinentIndices];
+      for (let pass = 0; pass < 24 && this.campsById.size < minPopulation && this.campsById.size < CONFIG.NPC_TRIBE_MAX_WORLD_BASES; pass++) {
         const targetIsl = continentPool[pass % continentPool.length];
-        const cap = targetIsl === 0 ? maxMainland : maxPerContinent;
+        const isl = ARCHIPELAGO_ISLANDS[targetIsl];
+        const cap = targetIsl === 0 ? maxMainland : isl?.biome === 'snow' ? maxPerSnowContinent : maxPerContinent;
         if (countOnIsland(targetIsl) >= cap) continue;
         const pt = this.findRandomValidCampSpot(ctx, targetIsl);
         if (pt) spawned.push(this.spawnCampAt(ctx, pickClan(), pt.x, pt.y, targetIsl, dayNumber, now));
@@ -187,7 +217,46 @@ export class NpcTribeService {
       now,
       typeof chanceOverride === 'number' ? chanceOverride : undefined
     );
+    rollRoamingWarbandsForContinents(
+      ctx,
+      this.warbandsById,
+      this.npcsById,
+      () => this.nextWarbandId++,
+      () => this.allocNpcId(),
+      dayNumber,
+      now,
+      typeof chanceOverride === 'number' ? chanceOverride : undefined
+    );
     return spawned;
+  }
+
+  public rollRoamingWarbands(
+    ctx: WorldRoomContext,
+    dayNumber = 1,
+    now: number = Date.now(),
+    chanceOverride?: number
+  ): RoamingNpcWarband[] {
+    return rollRoamingWarbandsForContinents(
+      ctx, this.warbandsById, this.npcsById,
+      () => this.nextWarbandId++, () => this.allocNpcId(),
+      dayNumber, now, chanceOverride
+    );
+  }
+
+  public spawnRoamingWarband(
+    ctx: WorldRoomContext,
+    clanId: NpcClanId,
+    x: number,
+    y: number,
+    islandIndex = 0,
+    dayNumber = 1,
+    now: number = Date.now()
+  ): RoamingNpcWarband {
+    return spawnRoamingWarbandAt(
+      ctx, this.warbandsById, this.npcsById,
+      () => this.nextWarbandId++, () => this.allocNpcId(),
+      clanId, x, y, islandIndex, dayNumber, now
+    );
   }
 
   public rollRoamingBlowgunScouts(
@@ -284,6 +353,8 @@ export class NpcTribeService {
         clanTag: spec.tag,
         role,
         roleCode: NPC_WEAPON_CODE[role],
+        flankSlotIndex: i,
+        flankSlotCount: spec.garrisonRoles.length,
         x: resolved.x,
         y: resolved.y,
         vx: 0,
@@ -388,6 +459,9 @@ export class NpcTribeService {
     npc.kbVy = dirY * knockback;
     if (attacker && !attacker.isDead) {
       npc.aggroPlayerId = attacker.id;
+      if (typeof npc.warbandId === 'number') {
+        alertWarbandOnDamage(this.warbandsById, this.npcsById, npc, attacker.id, null, now);
+      }
       if (npc.campId !== null) {
         const camp = this.campsById.get(npc.campId);
         if (camp) {
@@ -418,8 +492,14 @@ export class NpcTribeService {
     if (killed) {
       npc.isDead = true;
       this.npcsById.delete(npc.id);
-      if (attacker) attacker.score += 45;
-      if (npc.role === 'blowgun') {
+      if (npc.isLeader) onWarbandLeaderKilled(this.warbandsById, this.npcsById, npc, now);
+      if (attacker) attacker.score += npc.isLeader ? 110 : 45;
+      if (npc.isLeader) {
+        ctx.spawnGroundDrop('stone_sword', 1, npc.x, npc.y);
+        ctx.spawnGroundDrop('arrow', 5 + Math.floor(Math.random() * 4), npc.x, npc.y);
+        ctx.spawnGroundDrop('cooked_pork', 2, npc.x, npc.y);
+        if (Math.random() < 0.25) ctx.spawnGroundDrop('mask_bone_war', 1, npc.x, npc.y);
+      } else if (npc.role === 'blowgun') {
         ctx.spawnGroundDrop('feather', 3, npc.x, npc.y);
         ctx.spawnGroundDrop('stick', 3, npc.x, npc.y);
       } else if (npc.role === 'bow') {
@@ -432,13 +512,64 @@ export class NpcTribeService {
       if (npc.wearsTribalMask && Math.random() < 0.15) {
         ctx.spawnGroundDrop('mask_tribal_wood', 1, npc.x, npc.y);
       }
-      if (Math.random() < 0.45) ctx.spawnGroundDrop('cooked_pork', 1, npc.x, npc.y);
+      if (!npc.isLeader && Math.random() < 0.45) ctx.spawnGroundDrop('cooked_pork', 1, npc.x, npc.y);
     }
 
     return { hit: true, killed };
   }
 
-  public step(ctx: WorldRoomContext, dt: number, now: number): void {
+  public damageNpcByPredator(
+    ctx: WorldRoomContext,
+    npcId: number,
+    predatorId: number,
+    damage: number,
+    dirX: number,
+    dirY: number,
+    knockback: number,
+    now: number
+  ): { hit: boolean; killed: boolean } {
+    const npc = this.npcsById.get(npcId);
+    if (!npc || npc.isDead || now < npc.spawnProtectedUntil) return { hit: false, killed: false };
+    npc.hp = Math.max(0, npc.hp - damage);
+    npc.lastDamagedAt = now;
+    npc.kbVx = dirX * knockback;
+    npc.kbVy = dirY * knockback;
+    if (!npc.aggroPlayerId) npc.aggroAnimalId = predatorId;
+    if (typeof npc.warbandId === 'number') {
+      alertWarbandOnDamage(this.warbandsById, this.npcsById, npc, null, predatorId, now);
+    } else if (npc.campId !== null) {
+      const camp = this.campsById.get(npc.campId);
+      if (camp) {
+        camp.lastCombatAt = now;
+        for (let i = 0; i < camp.npcIds.length; i++) {
+          const ally = this.npcsById.get(camp.npcIds[i]);
+          if (ally && !ally.isDead && !ally.aggroPlayerId && !ally.aggroAnimalId) {
+            ally.aggroAnimalId = predatorId;
+          }
+        }
+      }
+    }
+
+    const killed = npc.hp <= 0;
+    ctx.broadcastProximityEvent(npc.x, npc.y, {
+      type: 'NPC_HIT',
+      id: npc.id,
+      damage,
+      hp: npc.hp,
+      maxHp: npc.maxHp,
+      killed,
+      dirX: Number(dirX.toFixed(3)),
+      dirY: Number(dirY.toFixed(3))
+    });
+    if (killed) {
+      npc.isDead = true;
+      this.npcsById.delete(npc.id);
+      if (npc.isLeader) onWarbandLeaderKilled(this.warbandsById, this.npcsById, npc, now);
+    }
+    return { hit: true, killed };
+  }
+
+  public step(ctx: WorldRoomContext, dt: number, now: number, dayPhase: DayPhaseName = 'DAYTIME'): void {
     if (now - this.lastRotationCheckAt >= 15_000) {
       this.lastRotationCheckAt = now;
       for (const [campId, camp] of Array.from(this.campsById.entries())) {
@@ -462,8 +593,11 @@ export class NpcTribeService {
     }
 
     const kbDecay = Math.exp(-CONFIG.KNOCKBACK_DAMPING * dt);
+    if (this.warbandsById.size > 0) {
+      stepAllRoamingWarbands(ctx, this.warbandsById, this.npcsById, dt, now, kbDecay, dayPhase);
+    }
     for (const npc of this.npcsById.values()) {
-      if (npc.isDead) continue;
+      if (npc.isDead || npc.isRoamingWarband) continue;
       if (npc.role === 'blowgun') {
         let nearAnyPlayer = false;
         for (const p of ctx.playersById.values()) {
@@ -480,7 +614,7 @@ export class NpcTribeService {
         const camp = this.campsById.get(npc.campId);
         if (!camp || !camp.isAwake) continue;
       }
-      stepSingleNpcAi(ctx, this.campsById, npc, dt, now, kbDecay);
+      stepSingleNpcAi(ctx, this.campsById, npc, dt, now, kbDecay, this.npcsById);
     }
 
     if (this.raidController.activeRaids.size > 0) {
