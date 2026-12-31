@@ -573,7 +573,7 @@ export interface PlayerProfileData {
   isAdmin: boolean;
   hasFrostPolearm?: boolean;
   canUseAdminCmds?: boolean;
-  hasLimitless?: boolean;
+  hasLimitless?: boolean; hasSkyWalk?: boolean;
   hasAdminKitsuneMask?: boolean;
   hasAdminBarrettM82?: boolean;
   hasDeerFriendGrant?: boolean;
@@ -600,13 +600,14 @@ export interface ActiveWorldPlayer {
   isAdmin: boolean;
   hasFrostPolearm?: boolean;
   canUseAdminCmds?: boolean;
-  hasLimitless?: boolean;
+  hasLimitless?: boolean; hasSkyWalk?: boolean;
   hasAdminKitsuneMask?: boolean;
   hasAdminBarrettM82?: boolean;
   hasDeerFriendGrant?: boolean;
   hasAdminTank?: boolean; hasAdminViper?: boolean;
   hasAdminMagmaSpire?: boolean; hasAdminElectricSpire?: boolean;
   equippedMaskId?: string | null;
+  skyWalk?: import('../world/handlers/admin/AdminSkyWalkHandler.js').SkyWalkState;
   limitlessActive?: boolean;
   infinityActive?: boolean;
   limitlessCastLockUntil?: number;

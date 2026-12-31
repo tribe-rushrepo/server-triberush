@@ -31,7 +31,7 @@ export function stepAdminLimitlessWorldCore(ctx: WorldRoomContext, dt: number, n
   for (let i = st.blueOrbs.length - 1; i >= 0; i--) {
     const b = st.blueOrbs[i];
     const owner = ctx.playersById.get(b.ownerId);
-    if (!owner || owner.isDead || now >= b.endAt) {
+    if (!owner || owner.isDead || owner.skyWalk || now >= b.endAt) {
       ctx.broadcastProximityEvent(b.x, b.y, {
         type: 'LIMITLESS_FX',
         kind: 'blue_end',
@@ -65,7 +65,7 @@ export function stepAdminLimitlessWorldCore(ctx: WorldRoomContext, dt: number, n
 
     const nearP = ctx.spatialGrid.queryNearby(b.x, b.y, 340);
     for (const p of nearP) {
-      if (p.id === owner.id || p.isDead || !isSameWorldLayer(owner, p) || ctx.tribeManager.areAllies(owner, p)) continue;
+      if (p.id === owner.id || p.isDead || p.skyWalk || !isSameWorldLayer(owner, p) || ctx.tribeManager.areAllies(owner, p)) continue;
       if (isPlayerProtectedByInfinity(p)) continue;
       const dx = b.x - p.x;
       const dy = b.y - p.y;
@@ -137,7 +137,7 @@ export function stepAdminLimitlessWorldCore(ctx: WorldRoomContext, dt: number, n
   for (let i = st.redBlasts.length - 1; i >= 0; i--) {
     const rd = st.redBlasts[i];
     const owner = ctx.playersById.get(rd.ownerId);
-    if (!owner || owner.isDead) {
+    if (!owner || owner.isDead || owner.skyWalk) {
       st.redBlasts.splice(i, 1);
       continue;
     }
@@ -220,7 +220,7 @@ export function stepAdminLimitlessWorldCore(ctx: WorldRoomContext, dt: number, n
       for (const p of nearP) {
         if (
           p.id !== owner.id &&
-          !p.isDead &&
+          !(p.isDead || p.skyWalk) &&
           !ctx.tribeManager.areAllies(owner, p) &&
           segDistToPt(prevX, prevY, rd.x, rd.y, p.x, p.y) < 48
         ) {
@@ -302,7 +302,7 @@ export function stepAdminLimitlessWorldCore(ctx: WorldRoomContext, dt: number, n
   for (let i = st.unlimitedNukes.length - 1; i >= 0; i--) {
     const n = st.unlimitedNukes[i];
     const owner = ctx.playersById.get(n.ownerId);
-    if (!owner || owner.isDead) {
+    if (!owner || owner.isDead || owner.skyWalk) {
       st.unlimitedNukes.splice(i, 1);
       continue;
     }
@@ -310,7 +310,7 @@ export function stepAdminLimitlessWorldCore(ctx: WorldRoomContext, dt: number, n
       for (const p of ctx.spatialGrid.queryNearby(n.x, n.y, 400)) {
         if (
           p.id === owner.id ||
-          p.isDead ||
+          (p.isDead || p.skyWalk) ||
           ctx.tribeManager.areAllies(owner, p) ||
           isPlayerProtectedByInfinity(p)
         ) {
@@ -372,7 +372,7 @@ export function stepAdminLimitlessWorldCore(ctx: WorldRoomContext, dt: number, n
   for (let i = st.purpleCasts.length - 1; i >= 0; i--) {
     const p = st.purpleCasts[i];
     const owner = ctx.playersById.get(p.ownerId);
-    if (!owner || owner.isDead) {
+    if (!owner || owner.isDead || owner.skyWalk) {
       st.purpleCasts.splice(i, 1);
       continue;
     }
@@ -396,7 +396,7 @@ export function stepAdminLimitlessWorldCore(ctx: WorldRoomContext, dt: number, n
     }
     if (p.detonateAt) {
       for (const t of ctx.spatialGrid.queryNearby(p.orbX, p.orbY, 390)) {
-        if (t.id === owner.id || t.isDead || ctx.tribeManager.areAllies(owner, t) || isPlayerProtectedByInfinity(t)) {
+        if (t.id === owner.id || t.isDead || t.skyWalk || ctx.tribeManager.areAllies(owner, t) || isPlayerProtectedByInfinity(t)) {
           continue;
         }
         const d = Math.hypot(p.orbX - t.x, p.orbY - t.y) || 1;
@@ -492,7 +492,7 @@ export function stepAdminLimitlessWorldCore(ctx: WorldRoomContext, dt: number, n
   for (let i = st.domains.length - 1; i >= 0; i--) {
     const dom = st.domains[i];
     const owner = ctx.playersById.get(dom.ownerId);
-    if (!owner || owner.isDead || now >= dom.endAt) {
+    if (!owner || owner.isDead || owner.skyWalk || now >= dom.endAt) {
       ctx.broadcastProximityEvent(dom.originX, dom.originY, {
         type: 'LIMITLESS_FX',
         kind: 'domain_end',
@@ -506,7 +506,7 @@ export function stepAdminLimitlessWorldCore(ctx: WorldRoomContext, dt: number, n
 
     const nearP = ctx.spatialGrid.queryNearby(dom.originX, dom.originY, DOMAIN_RADIUS);
     for (const p of nearP) {
-      if (p.id === owner.id || p.isDead || !isSameWorldLayer(owner, p) || ctx.tribeManager.areAllies(owner, p)) continue;
+      if (p.id === owner.id || p.isDead || p.skyWalk || !isSameWorldLayer(owner, p) || ctx.tribeManager.areAllies(owner, p)) continue;
       if (Math.hypot(p.x - dom.originX, p.y - dom.originY) <= DOMAIN_RADIUS) {
         p.domainParalyzedUntil = now + 260;
         p.domainDamageAmpUntil = now + 260;
@@ -559,7 +559,7 @@ export function stepAdminLimitlessWorldCore(ctx: WorldRoomContext, dt: number, n
   for (let i = st.redFlashes.length - 1; i >= 0; i--) {
     const rf = st.redFlashes[i];
     const owner = ctx.playersById.get(rf.ownerId);
-    if (!owner || owner.isDead) {
+    if (!owner || owner.isDead || owner.skyWalk) {
       st.redFlashes.splice(i, 1);
       continue;
     }
@@ -573,7 +573,7 @@ export function stepAdminLimitlessWorldCore(ctx: WorldRoomContext, dt: number, n
       targetPlayer &&
       (targetPlayer.isDead ||
         !isSameWorldLayer(owner, targetPlayer) ||
-        targetPlayer.isAirborneInViper ||
+        (targetPlayer.isAirborneInViper || targetPlayer.skyWalk) ||
         isPlayerProtectedByInfinity(targetPlayer) ||
         now < targetPlayer.spawnProtectedUntil)
     ) {

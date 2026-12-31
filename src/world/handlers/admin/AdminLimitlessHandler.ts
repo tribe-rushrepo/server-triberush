@@ -101,12 +101,12 @@ export async function handleToggleLimitlessAsync(params: {
 }): Promise<{ ok: boolean; active?: boolean }> {
   const { ctx, playerId, authService, explicitActive } = params;
   const player = ctx.playersById.get(playerId);
-  if (!player || player.isDead) return { ok: false };
+  if (!player || player.isDead || player.skyWalk) return { ok: false };
   if (!player.isAdmin) return { ok: false };
 
   if (!canPlayerUseLimitlessFast(player)) {
     const liveCheck = await authService.verifyAdminGrantAsync(playerId, LIMITLESS_GRANT_KEY, { forceFresh: true });
-    if (ctx.playersById.get(playerId) !== player || player.isDead) return { ok: false };
+    if (ctx.playersById.get(playerId) !== player || player.isDead || player.skyWalk) return { ok: false };
     if (!liveCheck.allowed) {
       console.warn(
         `[TRIBERUSH-SECURITY-ALERT] Unauthorized LIMITLESS_TOGGLE player=${player.id}(${player.username}) reason=${liveCheck.reason || 'denied'}`
@@ -124,7 +124,7 @@ export async function handleToggleLimitlessAsync(params: {
     player.hasLimitless = true;
   } else {
     const liveCheck = await authService.verifyAdminGrantAsync(playerId, LIMITLESS_GRANT_KEY, { forceFresh: true });
-    if (ctx.playersById.get(playerId) !== player || player.isDead) return { ok: false };
+    if (ctx.playersById.get(playerId) !== player || player.isDead || player.skyWalk) return { ok: false };
     if (!liveCheck.allowed) {
       stripLimitlessRevoked(ctx, player, 'grant_revoked_live');
       return { ok: false };
@@ -168,7 +168,7 @@ export function handleLimitlessBasicCore(
   angle?: number
 ): { ok: boolean; swingHand?: 0 | 1; durationMs?: number } | null {
   const player = ctx.playersById.get(playerId);
-  if (!player || player.isDead || !canPlayerUseLimitlessFast(player) || !player.limitlessActive) {
+  if (!player || player.isDead || player.skyWalk || !canPlayerUseLimitlessFast(player) || !player.limitlessActive) {
     return null;
   }
   const now = Date.now();
@@ -201,7 +201,7 @@ export function handleLimitlessBasicCore(
   const nearbyPlayers = ctx.spatialGrid.queryNearby(player.x, player.y, hitRange + CONFIG.PLAYER_RADIUS * 2);
   for (let i = 0; i < nearbyPlayers.length; i++) {
     const t = nearbyPlayers[i];
-    if (t.id === player.id || t.isDead || !isSameWorldLayer(player, t)) continue;
+    if (t.id === player.id || t.isDead || t.skyWalk || !isSameWorldLayer(player, t)) continue;
     const rx = t.x - player.x;
     const ry = t.y - player.y;
     const d = Math.hypot(rx, ry) || 1;
@@ -291,7 +291,7 @@ export async function handleLimitlessCastAsync(params: {
 }): Promise<{ ok: boolean; error?: string }> {
   const { ctx, playerId, authService, ability } = params;
   const player = ctx.playersById.get(playerId);
-  if (!player || player.isDead || !player.limitlessActive || !canPlayerUseLimitlessFast(player)) {
+  if (!player || player.isDead || player.skyWalk || !player.limitlessActive || !canPlayerUseLimitlessFast(player)) {
     return { ok: false };
   }
   if (player.aboardTankId || player.aboardViperId || isPlayerGrabbedOrParalyzed(player)) {
@@ -299,7 +299,7 @@ export async function handleLimitlessCastAsync(params: {
   }
 
   const live = await authService.verifyAdminGrantAsync(playerId, LIMITLESS_GRANT_KEY);
-  if (ctx.playersById.get(playerId) !== player || player.isDead || !player.limitlessActive) return { ok: false };
+  if (ctx.playersById.get(playerId) !== player || player.isDead || player.skyWalk || !player.limitlessActive) return { ok: false };
   if (player.aboardTankId || player.aboardViperId || isPlayerGrabbedOrParalyzed(player)) return { ok: false };
   if (!live.allowed) {
     stripLimitlessRevoked(ctx, player, `revoked_on_${ability}`);
@@ -489,7 +489,7 @@ export function handleLimitlessBlueSteerCore(
   targetY: number
 ): void {
   const player = ctx.playersById.get(playerId);
-  if (!player || player.isDead || !player.limitlessActive || !canPlayerUseLimitlessFast(player)) return;
+  if (!player || player.isDead || player.skyWalk || !player.limitlessActive || !canPlayerUseLimitlessFast(player)) return;
   if (!Number.isFinite(targetX) || !Number.isFinite(targetY)) return;
   const st = getLimitlessState(ctx);
   if (st.redBlasts.some((r) => r.ownerId === playerId)) return;
@@ -521,14 +521,14 @@ export async function handleLimitlessRedFlashAsync(params: {
 }): Promise<{ ok: boolean; error?: string }> {
   const { ctx, playerId, authService, targetKind, targetId } = params;
   const player = ctx.playersById.get(playerId);
-  if (!player || player.isDead || !player.limitlessActive || !canPlayerUseLimitlessFast(player)) {
+  if (!player || player.isDead || player.skyWalk || !player.limitlessActive || !canPlayerUseLimitlessFast(player)) {
     return { ok: false };
   }
   if (player.aboardTankId || player.aboardViperId || isPlayerGrabbedOrParalyzed(player)) {
     return { ok: false };
   }
   const live = await authService.verifyAdminGrantAsync(playerId, LIMITLESS_GRANT_KEY);
-  if (ctx.playersById.get(playerId) !== player || player.isDead || !player.limitlessActive) return { ok: false };
+  if (ctx.playersById.get(playerId) !== player || player.isDead || player.skyWalk || !player.limitlessActive) return { ok: false };
   if (player.aboardTankId || player.aboardViperId || isPlayerGrabbedOrParalyzed(player)) return { ok: false };
   if (!live.allowed) {
     stripLimitlessRevoked(ctx, player, 'revoked_on_redflash');
@@ -551,7 +551,7 @@ export async function handleLimitlessRedFlashAsync(params: {
     const target = ctx.playersByShortId.get(targetId);
     if (!target || target.isDead || target.id === player.id) return { ok: false, error: 'Target player unavailable.' };
     if (!isSameWorldLayer(player, target)) return { ok: false, error: 'Target is on a different layer.' };
-    if (target.isAirborneInViper || now < target.spawnProtectedUntil || isPlayerProtectedByInfinity(target)) {
+    if ((target.isAirborneInViper || target.skyWalk) || now < target.spawnProtectedUntil || isPlayerProtectedByInfinity(target)) {
       return { ok: false, error: 'Target is protected.' };
     }
     if (ctx.tribeManager.areAllies(player, target)) return { ok: false, error: 'Cannot Red/Flash a Tribe ally.' };

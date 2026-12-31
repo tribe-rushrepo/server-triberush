@@ -1,3 +1,4 @@
+import { endSkyWalk, stepSkyWalk } from '../admin/AdminSkyWalkHandler.js';
 import { MARBLE_PALETTE_ORDER } from '../../../models/types.js';
 import { CONFIG } from '../../../config/index.js';
 import { getItemDef, isBlueprintOnlyPlaceable } from '../../../data/items/index.js';
@@ -46,7 +47,6 @@ import {
 } from '../building/TotemLifecycleHandler.js';
 import type { WorldRoomContext } from '../roomContext.js';
 import type { SessionResumeCache } from '../sessionResumeCache.js';
-
 export interface LifecycleHooks {
   allocateShortId: () => number;
   getEmptySince: () => number | null;
@@ -62,9 +62,7 @@ export interface LifecycleHooks {
   hasGraceProtectedSoloBuilds: (now: number) => boolean;
   sessionResumeCache: SessionResumeCache;
 }
-
 const activePlayersScratch: ActiveWorldPlayer[] = [];
-
 interface CachedTickHelpers {
   now: number;
   shelterFn: (px: number, py: number) => ShelterCheck;
@@ -165,7 +163,7 @@ function getOrCreateTickHelpers(ctx: WorldRoomContext): CachedTickHelpers {
           ctx.spawnGroundDrop(itemId, count, x, y, x, y, false);
         },
         onSeagullStealFromPlayer: (_gull, victim) => {
-          if (victim.limitlessActive && victim.infinityActive && !victim.isDead) return null;
+          if (victim.skyWalk || (victim.limitlessActive && victim.infinityActive && !victim.isDead)) return null;
           const eligibleSlots: number[] = [];
           for (let s = 0; s < victim.unlockedSlots; s++) {
             const sl = victim.inventory[s];
@@ -215,6 +213,8 @@ export function joinPlayerCore(
 ): { ok: boolean; player?: ActiveWorldPlayer; error?: string } {
   const existing = ctx.playersById.get(profile.id);
   if (existing) {
+    endSkyWalk(ctx, existing);
+    existing.hasSkyWalk = Boolean(profile.isAdmin && profile.hasSkyWalk);
     existing.isAdmin = Boolean(profile.isAdmin);
     existing.canUseAdminCmds = Boolean(profile.canUseAdminCmds);
     existing.hasFrostPolearm = Boolean(profile.hasFrostPolearm);
@@ -312,6 +312,7 @@ export function joinPlayerCore(
     isAdmin: profile.isAdmin,
     hasFrostPolearm: Boolean(profile.hasFrostPolearm),
     canUseAdminCmds: Boolean(profile.canUseAdminCmds),
+    hasSkyWalk: Boolean(profile.isAdmin && profile.hasSkyWalk),
     hasLimitless: Boolean(profile.hasLimitless),
     hasAdminKitsuneMask: Boolean(profile.isAdmin && profile.hasAdminKitsuneMask),
     hasAdminBarrettM82: Boolean(profile.isAdmin && profile.hasAdminBarrettM82),
@@ -475,7 +476,7 @@ export function removePlayerCore(
 ): void {
   const existing = ctx.playersById.get(playerId);
   if (!existing) return;
-
+  endSkyWalk(ctx, existing);
   const now = Date.now();
   const explicitLeave = Boolean(options?.explicitLeave);
   existing.inventoryDirty = false;
@@ -599,6 +600,11 @@ export function stepPlayersAndWorldCore(
 
   for (const p of ctx.playersById.values()) {
     const isSurface = !p.worldLayer || p.worldLayer === 'surface';
+    if (p.skyWalk && stepSkyWalk(ctx, p, now)) {
+      stepActivePlayerMovementCore(ctx, p, dt, now, shelterFn);
+      ctx.spatialGrid.insert(p);
+      continue;
+    }
     if (isSurface && !p.isAirborneInViper) activePlayersScratch.push(p);
 
     if (p.isDead) {

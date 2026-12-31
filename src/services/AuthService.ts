@@ -394,7 +394,7 @@ export class TribeRushAuthService {
   public async getPlayerByIdAsync(
     playerId: string,
     fallbackUsername?: string,
-    forceFreshDb: boolean = false
+    forceFreshDb: boolean = false, strict = false
   ): Promise<PlayerProfileData | null> {
     if (!forceFreshDb) {
       const cached = this.memoryProfiles.get(playerId);
@@ -419,6 +419,7 @@ export class TribeRushAuthService {
       }
     }
 
+    if (strict) return null;
     const cachedFallback = this.memoryProfiles.get(playerId);
     if (cachedFallback) return cachedFallback;
 
@@ -457,7 +458,8 @@ export class TribeRushAuthService {
    * fetch profile + grant in parallel via `Promise.all`.
    */
   private syncGrantFlag(profile: PlayerProfileData, grantKey: string, val: boolean): void {
-    if (grantKey === 'limitless_gojo') profile.hasLimitless = val;
+    if (grantKey === 'sky_walk') profile.hasSkyWalk = val;
+    else if (grantKey === 'limitless_gojo') profile.hasLimitless = val;
     else if (grantKey === 'cosmetic_kitsune_mask') profile.hasAdminKitsuneMask = val;
     else if (grantKey === 'weapon_barrett_m82a1') profile.hasAdminBarrettM82 = val;
     else if (grantKey === 'deer_friend_hart') profile.hasDeerFriendGrant = val;
@@ -471,7 +473,7 @@ export class TribeRushAuthService {
     playerId: string,
     grantKey: string,
     options?: { forceFresh?: boolean }
-  ): Promise<{ allowed: boolean; profile: PlayerProfileData | null; reason?: string }> {
+  ): Promise<{ allowed: boolean; profile: PlayerProfileData | null; expiresAt?: number; reason?: string }> {
     const isLocalDev = CONFIG.NODE_ENV === 'development' && playerId.startsWith('dev-');
     if (isLocalDev) {
       const profile = await this.getPlayerByIdAsync(playerId, undefined, false);
@@ -481,7 +483,6 @@ export class TribeRushAuthService {
       this.syncGrantFlag(profile, grantKey, true);
       return { allowed: true, profile };
     }
-
     const cacheKey = `${playerId}:${grantKey}`;
     const now = Date.now();
     if (this.supabase && !options?.forceFresh) {
@@ -504,14 +505,14 @@ export class TribeRushAuthService {
           });
         }
         this.syncGrantFlag(cachedProfile, grantKey, true);
-        return { allowed: true, profile: cachedProfile };
+        return { allowed: true, profile: cachedProfile, expiresAt: cachedGrant.expiresAt };
       }
     }
 
     if (this.supabase) {
       try {
         const [profile, grantRes] = await Promise.all([
-          this.getPlayerByIdAsync(playerId, undefined, true),
+          this.getPlayerByIdAsync(playerId, undefined, true, grantKey === 'sky_walk'),
           this.supabase
             .from('triberush_admin_grants')
             .select('grant_key, expires_at')
@@ -558,7 +559,7 @@ export class TribeRushAuthService {
           checkedAt: Date.now(),
           refreshing: false
         });
-        return { allowed: true, profile };
+        return { allowed: true, profile, expiresAt: grantExpMs };
       } catch (err: any) {
         console.warn(`[TRIBERUSH-AUTH] triberush_admin_grants exception: ${err?.message || err}`);
         this.verifiedGrantCache.delete(cacheKey);

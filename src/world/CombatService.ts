@@ -30,7 +30,7 @@ export class CombatService {
     causeText: string,
     callbacks: CombatCallbacks
   ): void {
-    if (victim.isDead) return;
+    if (victim.isDead || victim.skyWalk) return;
     victim.hp = Math.max(0, victim.hp - damage);
     victim.lastDamagedAt = Date.now();
 
@@ -61,7 +61,7 @@ export class CombatService {
     callbacks: CombatCallbacks
   ): void {
     const now = Date.now();
-    if (victim.isDead || victim.isAirborneInViper || now < victim.spawnProtectedUntil) return;
+    if (victim.isDead || victim.isAirborneInViper || victim.skyWalk || now < victim.spawnProtectedUntil) return;
     if (victim.isAdmin && victim.hasLimitless && victim.limitlessActive && victim.infinityActive) {
       callbacks.onBroadcastProximityEvent(victim.x, victim.y, {
         type: 'LIMITLESS_FX',
@@ -117,7 +117,7 @@ export class CombatService {
     placedWalls?: Iterable<WorldPlacedWall>,
     placedStructures?: Iterable<WorldPlacedStructure>
   ): number {
-    if (attacker.isDead || stats.combatDmg <= 0) return 0;
+    if (attacker.isDead || attacker.skyWalk || stats.combatDmg <= 0) return 0;
 
     const now = Date.now();
     const dirX = Math.cos(attacker.angle);
@@ -126,7 +126,7 @@ export class CombatService {
 
     for (let i = 0; i < nearbyPlayers.length; i++) {
       const target = nearbyPlayers[i];
-      if (target.id === attacker.id || target.isDead || target.isAirborneInViper) continue;
+      if (target.id === attacker.id || target.isDead || target.isAirborneInViper || target.skyWalk) continue;
 
       // Zero Friendly Fire between same-Tribe allies!
       if (tribeManager.areAllies(attacker, target)) continue;

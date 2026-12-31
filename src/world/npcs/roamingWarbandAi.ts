@@ -277,7 +277,7 @@ export function stepAllRoamingWarbands(
     if (wb.targetPlayerId) {
       const p = ctx.playersById.get(wb.targetPlayerId);
       if (
-        p && !p.isDead && !p.isAirborneInViper &&
+        p && !p.isDead && !(p.isAirborneInViper || p.skyWalk) &&
         now >= p.spawnProtectedUntil &&
         !isInsidePlayerSafeSpawn(p.x, p.y, 150) &&
         Math.hypot(p.x - wb.anchorX, p.y - wb.anchorY) <= WARBAND_LEASH_RADIUS
@@ -307,7 +307,7 @@ export function stepAllRoamingWarbands(
       if (!targetPlayer) {
         let bestD = WARBAND_VIEWPORT_SPOT_RADIUS;
         for (const p of ctx.playersById.values()) {
-          if (p.isDead || p.isAirborneInViper || now < p.spawnProtectedUntil) continue;
+          if (p.isDead || p.isAirborneInViper || p.skyWalk || now < p.spawnProtectedUntil) continue;
           if (isInsidePlayerSafeSpawn(p.x, p.y, 160)) continue;
           const d = Math.hypot(p.x - wb.anchorX, p.y - wb.anchorY);
           if (d <= bestD) { bestD = d; targetPlayer = p; }
@@ -532,7 +532,7 @@ export function stepAllRoamingWarbands(
             m.swingUntil = now + 320; // Spear poke anim + frontend bush rustle trigger!
             // Check if any player is hiding inside this bush -> FLUSH INTO AMBUSH!
             for (const p of ctx.playersById.values()) {
-              if (p.isDead || p.isAirborneInViper || now < p.spawnProtectedUntil) continue;
+              if (p.isDead || p.isAirborneInViper || p.skyWalk || now < p.spawnProtectedUntil) continue;
               if (Math.hypot(p.x - wb.probeBushX, p.y - wb.probeBushY) <= 74) {
                 wb.targetPlayerId = p.id;
                 wb.state = 'ambush_collapse';

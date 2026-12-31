@@ -249,11 +249,11 @@ export async function handleBarrettReloadAsync(params: {
   const { ctx, playerId, authService } = params;
   const now = params.now ?? Date.now();
   const player = ctx.playersById.get(playerId);
-  if (!player || player.isDead || player.aboardTankId || player.aboardViperId) return { ok: false };
+  if (!player || player.isDead || player.skyWalk || player.aboardTankId || player.aboardViperId) return { ok: false };
   if (player.inventory[player.activeSlot]?.itemId !== BARRETT_ITEM_ID) return { ok: false };
 
   const live = await authService.verifyAdminGrantAsync(playerId, BARRETT_M82_GRANT_KEY);
-  if (ctx.playersById.get(playerId) !== player || player.isDead || player.inventory[player.activeSlot]?.itemId !== BARRETT_ITEM_ID) return { ok: false };
+  if (ctx.playersById.get(playerId) !== player || player.isDead || player.skyWalk || player.inventory[player.activeSlot]?.itemId !== BARRETT_ITEM_ID) return { ok: false };
   if (!live.allowed) {
     stripBarrettRevoked(ctx, player, live.reason || 'revoked_on_reload');
     return { ok: false, error: 'Barrett M82A1 grant revoked.' };
@@ -290,12 +290,12 @@ export async function handleBarrettFireAsync(params: {
   const now = params.now ?? Date.now();
   const isAds = Boolean(params.isAds);
   const player = ctx.playersById.get(playerId);
-  if (!player || player.isDead || player.aboardTankId || player.aboardViperId) return { ok: false };
+  if (!player || player.isDead || player.skyWalk || player.aboardTankId || player.aboardViperId) return { ok: false };
   if (isPlayerGrabbedOrParalyzed(player, now)) return { ok: false };
   if (player.inventory[player.activeSlot]?.itemId !== BARRETT_ITEM_ID) return { ok: false };
 
   const live = await authService.verifyAdminGrantAsync(playerId, BARRETT_M82_GRANT_KEY);
-  if (ctx.playersById.get(playerId) !== player || player.isDead || player.aboardTankId || player.aboardViperId || isPlayerGrabbedOrParalyzed(player, now)) return { ok: false };
+  if (ctx.playersById.get(playerId) !== player || player.isDead || player.skyWalk || player.aboardTankId || player.aboardViperId || isPlayerGrabbedOrParalyzed(player, now)) return { ok: false };
   if (player.inventory[player.activeSlot]?.itemId !== BARRETT_ITEM_ID) return { ok: false };
   if (!live.allowed) {
     stripBarrettRevoked(ctx, player, live.reason || 'revoked_on_fire');
@@ -409,7 +409,7 @@ export async function handleBarrettFireAsync(params: {
   }
 
   for (const p of ctx.playersById.values()) {
-    if (p.isDead || p.id === player.id || p.isAirborneInViper || !isSameWorldLayer(player, p)) continue;
+    if (p.isDead || p.id === player.id || p.isAirborneInViper || p.skyWalk || !isSameWorldLayer(player, p)) continue;
     if (ctx.tribeManager.areAllies(player, p)) continue;
     const t = segmentToCircleT(ax, ay, bx, by, p.x, p.y, CONFIG.PLAYER_RADIUS + 4);
     if (t !== null && t < bestT) {

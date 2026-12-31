@@ -266,13 +266,14 @@ export async function handleAdminSlashCommandCore(params: {
   const now = params.now ?? Date.now();
   const cmd = parsed.command;
 
+  if (actor.skyWalk && !['ban', 'kick', 'unban', 'mute', 'unmute'].includes(cmd)) return { handled: true, ok: false };
   if (cmd === 'polearm') {
     if (!canPlayerUseFrostPolearm(actor)) return { handled: true, ok: false };
     const lastPolearmAt = adminCmdCooldownByPlayer.get(actor.id) || 0;
     if (now - lastPolearmAt < 500) return { handled: true, ok: false, command: cmd, error: 'Rate limited.' };
     adminCmdCooldownByPlayer.set(actor.id, now);
     const livePolearm = await authService.getPlayerByIdAsync(actor.id, undefined, true);
-    if (!livePolearm || livePolearm.isBanned || !livePolearm.isAdmin || !livePolearm.hasFrostPolearm) {
+    if (actor.skyWalk || !livePolearm || livePolearm.isBanned || !livePolearm.isAdmin || !livePolearm.hasFrostPolearm) {
       actor.hasFrostPolearm = false;
       actor.polearmStanceActive = false;
       return { handled: true, ok: false, command: cmd, error: 'Unauthorized.' };
@@ -437,7 +438,7 @@ export async function handleAdminSlashCommandCore(params: {
       countToken = restParts[1] || '1';
     }
 
-    if (target.isDead) {
+    if (target.isDead || target.skyWalk) {
       notifyActor(`Cannot /give items while ${target.username} is dead.`);
       return { handled: true, ok: false, command: cmd, error: 'Target is dead.' };
     }
@@ -477,7 +478,7 @@ export async function handleAdminSlashCommandCore(params: {
   }
 
   if (cmd === 'tp') {
-    if (actor.isDead) {
+    if (actor.isDead || actor.skyWalk) {
       notifyActor('Cannot /tp while dead.');
       return { handled: true, ok: false, command: cmd, error: 'Actor is dead.' };
     }
@@ -490,7 +491,7 @@ export async function handleAdminSlashCommandCore(params: {
       notifyActor('You are already at your own position.');
       return { handled: true, ok: false, command: cmd, error: 'Self teleport.' };
     }
-    if (resolved.target.isDead) {
+    if (resolved.target.isDead || resolved.target.skyWalk) {
       notifyActor(`Cannot /tp to dead player ${resolved.target.username}.`);
       return { handled: true, ok: false, command: cmd, error: 'Target is dead.' };
     }
@@ -513,7 +514,7 @@ export async function handleAdminSlashCommandCore(params: {
   }
 
   if (cmd === 'tphere') {
-    if (actor.isDead) {
+    if (actor.isDead || actor.skyWalk) {
       notifyActor('Cannot /tphere while dead.');
       return { handled: true, ok: false, command: cmd, error: 'Actor is dead.' };
     }
@@ -530,7 +531,7 @@ export async function handleAdminSlashCommandCore(params: {
       notifyActor('Cannot forcibly move another Admin.');
       return { handled: true, ok: false, command: cmd, error: 'Admin immunity.' };
     }
-    if (resolved.target.isDead) {
+    if (resolved.target.isDead || resolved.target.skyWalk) {
       notifyActor(`Cannot /tphere dead player ${resolved.target.username}.`);
       return { handled: true, ok: false, command: cmd, error: 'Target is dead.' };
     }

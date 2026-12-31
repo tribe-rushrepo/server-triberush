@@ -135,7 +135,7 @@ export function stepViperProjectilesCore(
 
     // Check target players (exclude own Viper crew and allies; airborne enemies can be struck by Viper missiles!)
     for (const target of ctx.playersById.values()) {
-      if (target.isDead || target.id === p.shooterId || target.aboardViperId === p.viperId) continue;
+      if ((target.isDead || target.skyWalk) || target.id === p.shooterId || target.aboardViperId === p.viperId) continue;
       if (target.worldLayer && target.worldLayer !== 'surface') continue;
       if (p.shooterTribeId && target.tribeId === p.shooterTribeId) continue;
       const t = segmentToCircleT(prevX, prevY, nextX, nextY, target.x, target.y, CONFIG.PLAYER_RADIUS + rPad);
@@ -372,7 +372,7 @@ function applyM197RoundImpact(
   // 20mm HEI ground-detonation mini-splash (48px) when round impacts terrain at aimed crosshair
   const heiSplashR = 48;
   for (const victim of ctx.playersById.values()) {
-    if (victim.isDead || victim.id === p.shooterId || victim.aboardViperId === p.viperId) continue;
+    if ((victim.isDead || victim.skyWalk) || victim.id === p.shooterId || victim.aboardViperId === p.viperId) continue;
     if (victim.worldLayer && victim.worldLayer !== 'surface') continue;
     if (p.shooterTribeId && victim.tribeId === p.shooterTribeId) continue;
     if (Math.hypot(victim.x - hx, victim.y - hy) > heiSplashR + CONFIG.PLAYER_RADIUS) continue;
@@ -432,7 +432,7 @@ export function detonateViperMissile(
 
   // 1. Players (hostile / non-allied only; never hurts Viper's own crew or allies)
   for (const victim of ctx.playersById.values()) {
-    if (victim.isDead || victim.aboardViperId === p.viperId || victim.id === p.shooterId) continue;
+    if ((victim.isDead || victim.skyWalk) || victim.aboardViperId === p.viperId || victim.id === p.shooterId) continue;
     if (victim.worldLayer && victim.worldLayer !== 'surface') continue;
     if (p.shooterTribeId && victim.tribeId === p.shooterTribeId) continue;
     const dx = victim.x - bx;

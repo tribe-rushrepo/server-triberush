@@ -66,7 +66,7 @@ export function resolveLiveTargetPos(
 ): { x: number; y: number; alive: boolean } {
   if (entityKind === 'player') {
     const p = ctx.playersById.get(String(entityId));
-    if (!p || p.isDead || (p.worldLayer && p.worldLayer !== 'surface')) {
+    if (!p || p.isDead || p.skyWalk || (p.worldLayer && p.worldLayer !== 'surface')) {
       return { x: 0, y: 0, alive: false };
     }
     return {
@@ -118,7 +118,7 @@ export function collectHostilesInRadius(
 
   // 1. Enemy Players (highest priority = 0; ignores owner, Tribe members, underground, spawn-protected)
   for (const p of ctx.playersById.values()) {
-    if (p.isDead || p.id === spire.ownerId || p.isAirborneInViper) continue;
+    if (p.isDead || p.id === spire.ownerId || p.isAirborneInViper || p.skyWalk) continue;
     if (p.worldLayer && p.worldLayer !== 'surface') continue;
     if (activeTribeId && p.tribeId === activeTribeId) continue;
     if (now < p.spawnProtectedUntil) continue;
@@ -172,7 +172,7 @@ export function detonateMagmaShellCore(
 
   // 1. Hostile Players (Owner & Tribe immune!)
   for (const victim of ctx.playersById.values()) {
-    if (victim.isDead || victim.id === spire.ownerId || victim.isAirborneInViper) continue;
+    if (victim.isDead || victim.id === spire.ownerId || victim.isAirborneInViper || victim.skyWalk) continue;
     if (victim.worldLayer && victim.worldLayer !== 'surface') continue;
     if (activeTribeId && victim.tribeId === activeTribeId) continue;
     if (now < victim.spawnProtectedUntil) continue;
@@ -297,7 +297,7 @@ export function strikeElectricBoltCore(
 
   // 1. Hostile Players inside 160px massive strike hitbox -> instant shock + silent 2-minute persistent Electrified!
   for (const victim of ctx.playersById.values()) {
-    if (victim.isDead || victim.id === spire.ownerId || victim.isAirborneInViper) continue;
+    if (victim.isDead || victim.id === spire.ownerId || victim.isAirborneInViper || victim.skyWalk) continue;
     if (victim.worldLayer && victim.worldLayer !== 'surface') continue;
     if (activeTribeId && victim.tribeId === activeTribeId) continue;
     if (now < victim.spawnProtectedUntil) continue;
@@ -364,7 +364,7 @@ export function stepElectrifiedPlayersCore(ctx: WorldRoomContext, now: number): 
       ctx.emitRosterEvent({ type: 'PLAYER_ELECTRIFIED_SYNC', shortId: p.shortId, active: false });
       continue;
     }
-    if (p.isDead) continue;
+    if (p.isDead || p.skyWalk) continue;
     if (!p.electrifiedNextTickAt) p.electrifiedNextTickAt = now + ELECTRIFIED_TICK_MS;
     if (now >= p.electrifiedNextTickAt) {
       p.electrifiedNextTickAt = now + ELECTRIFIED_TICK_MS;

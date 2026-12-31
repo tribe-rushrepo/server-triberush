@@ -43,6 +43,7 @@ export function handleSwingCore(
   animalHits?: number;
 } {
   const player = ctx.playersById.get(playerId);
+  if (player?.skyWalk) return { ok: false, blockedReason: 'Land first' };
   if (!player || player.isDead) return { ok: false, blockedReason: 'Cannot swing while dead' };
   const nowCheck = Date.now();
   if (player.aboardTankId || player.aboardViperId || isPlayerGrabbedOrParalyzed(player, nowCheck)) return { ok: false };

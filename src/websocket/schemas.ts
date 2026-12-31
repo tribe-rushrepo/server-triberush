@@ -365,6 +365,11 @@ export const AdminTogglePolearmSchema = z.object({
   active: z.boolean().optional()
 });
 
+export const SkyWalkToggleSchema = z.object({
+  type: z.literal('SKY_WALK_TOGGLE'),
+  active: z.boolean()
+}).strict();
+
 export const LimitlessToggleSchema = z.object({
   type: z.literal('LIMITLESS_TOGGLE'),
   active: z.boolean().optional()
@@ -546,6 +551,7 @@ export const ClientMessageSchema = z.discriminatedUnion('type', [
   PingSchema,
   UseJsonSnapshotsSchema,
   AdminTogglePolearmSchema,
+  SkyWalkToggleSchema,
   LimitlessToggleSchema,
   LimitlessCastSchema,
   LimitlessBlueSteerSchema,

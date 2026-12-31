@@ -76,7 +76,7 @@ export function applyLimitlessDamageToPlayer(params: {
   oneHitKill?: boolean;
 }): boolean {
   const { ctx, actor, target, kbVx, kbVy, weaponId, weaponLabel, now, ignoreIframes, oneHitKill } = params;
-  if (target.id === actor.id || target.isDead) return false;
+  if (actor.skyWalk || target.skyWalk || target.id === actor.id || target.isDead) return false;
   if (!isSameWorldLayer(actor, target)) return false;
   if (target.isAirborneInViper && weaponId !== 'ah1z_viper') return false;
   if (ctx.tribeManager.areAllies(actor, target)) return false;

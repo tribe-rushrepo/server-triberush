@@ -55,6 +55,7 @@ export async function handleAdminSummonTankAsync(params: {
   if (!actor.isAdmin) return { ok: false, error: 'Unauthorized.' };
 
   const grant = await authService.verifyAdminGrantAsync(actor.id, TANK_GRANT_KEY, { forceFresh: true });
+  if (actor.skyWalk) return { ok: false };
   if (!grant.allowed) {
     revokeAdminTankState(ctx, actor, grant.reason || 'no_grant_row');
     ctx.emitPlayerEvent(actor.id, {
@@ -133,6 +134,7 @@ export async function handlePlaceAdminTankAsync(params: {
   }
 
   const grant = await authService.verifyAdminGrantAsync(player.id, TANK_GRANT_KEY, { forceFresh: true });
+  if (player.skyWalk) return { ok: false };
   if (ctx.playersById.get(playerId) !== player || player.isDead || !isPlayerOnSurfaceLayer(player)) {
     return { ok: false, error: 'Player not available.' };
   }
@@ -242,6 +244,7 @@ export async function handleTankInteractAsync(params: {
   if (action === 'toggle_lights') {
     if (tank.driverPlayerId !== player.id) return { ok: false, error: 'Only the Tank driver can toggle headlights.' };
     const grant = await authService.verifyAdminGrantAsync(player.id, TANK_GRANT_KEY);
+    if (player.skyWalk) return { ok: false };
     if (!grant.allowed) {
       revokeAdminTankState(ctx, player, grant.reason || 'revoked_on_lights');
       return { ok: false, error: 'Admin tank grant revoked.' };
@@ -268,6 +271,7 @@ export async function handleTankInteractAsync(params: {
   if (action === 'recall') {
     if (!player.isAdmin || tank.ownerId !== player.id) return { ok: false, error: 'Unauthorized.' };
     const grant = await authService.verifyAdminGrantAsync(player.id, TANK_GRANT_KEY, { forceFresh: true });
+    if (player.skyWalk) return { ok: false };
     if (!grant.allowed) {
       revokeAdminTankState(ctx, player, grant.reason || 'revoked_on_recall');
       return { ok: false, error: 'Admin tank grant revoked.' };
@@ -301,6 +305,7 @@ export async function handleTankInteractAsync(params: {
       return { ok: false, error: 'Only authorized Admins can drive the M1A2 Abrams.' };
     }
     const grant = await authService.verifyAdminGrantAsync(player.id, TANK_GRANT_KEY, { forceFresh: true });
+    if (player.skyWalk) return { ok: false };
     if (
       ctx.playersById.get(playerId) !== player ||
       player.isDead ||
@@ -416,6 +421,7 @@ export async function handleTankFireAsync(params: {
       return { ok: false, error: 'Unauthorized.' };
     }
     const grant = await authService.verifyAdminGrantAsync(player.id, TANK_GRANT_KEY);
+    if (player.skyWalk) return { ok: false };
     if (!grant.allowed) {
       revokeAdminTankState(ctx, player, grant.reason || 'revoked_on_fire');
       return { ok: false, error: 'Admin tank grant revoked.' };

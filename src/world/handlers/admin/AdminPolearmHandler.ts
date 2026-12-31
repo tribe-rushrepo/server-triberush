@@ -47,7 +47,7 @@ export function handleToggleAdminPolearmCore(
   if (!canPlayerUseFrostPolearm(player)) {
     return { ok: false, error: 'Unauthorized: Cryo Polearm requires an Admin grant.' };
   }
-  if (player.isDead) {
+  if (player.isDead || player.skyWalk) {
     return { ok: false, error: 'Cannot toggle Cryo Polearm while dead.' };
   }
 
@@ -110,7 +110,7 @@ export function handleAdminPolearmSwingCore(
   animalHits?: number;
 } | null {
   const player = ctx.playersById.get(playerId);
-  if (!player || player.isDead) return null;
+  if (!player || player.isDead || player.skyWalk) return null;
   if (!canPlayerUseFrostPolearm(player) || !player.polearmStanceActive) {
     return null;
   }
@@ -183,7 +183,7 @@ export function handleAdminPolearmSwingCore(
 
   for (let i = 0; i < nearbyPlayers.length; i++) {
     const target = nearbyPlayers[i];
-    if (target.id === player.id || target.isDead || target.isAirborneInViper) continue;
+    if (target.id === player.id || target.isDead || target.isAirborneInViper || target.skyWalk) continue;
     if (!isSameWorldLayer(player, target)) continue;
     if (ctx.tribeManager.areAllies(player, target)) continue;
     if (now - target.lastDamagedAt < CONFIG.HIT_IFRAME_MS) continue;

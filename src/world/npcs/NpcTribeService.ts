@@ -584,7 +584,7 @@ export class NpcTribeService {
     for (const camp of this.campsById.values()) {
       let awake = false;
       for (const p of ctx.playersById.values()) {
-        if (p.isDead) continue;
+        if (p.isDead || p.skyWalk) continue;
         const dx = p.x - camp.centerX;
         const dy = p.y - camp.centerY;
         if (dx * dx + dy * dy <= sleepSq) { awake = true; break; }
@@ -601,7 +601,7 @@ export class NpcTribeService {
       if (npc.role === 'blowgun') {
         let nearAnyPlayer = false;
         for (const p of ctx.playersById.values()) {
-          if (p.isDead) continue;
+          if (p.isDead || p.skyWalk) continue;
           const dx = p.x - npc.x;
           const dy = p.y - npc.y;
           if (dx * dx + dy * dy <= sleepSq) { nearAnyPlayer = true; break; }

@@ -346,7 +346,7 @@ export function handleToggleWallGateCore(
     const planned: Array<{ p: (typeof player); nx: number; ny: number }> = [];
 
     for (const p of ctx.playersById.values()) {
-      if (p.isDead || p.aboardBoatId) continue;
+      if (p.isDead || p.skyWalk || p.aboardBoatId) continue;
       if (!isCircleOverlappingClosedGate(p.x, p.y, CONFIG.PLAYER_RADIUS, s.x, s.y, halfW, halfH)) {
         continue;
       }

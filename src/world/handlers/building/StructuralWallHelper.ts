@@ -329,7 +329,7 @@ export function handleToggleWallDoorCore(
   if (!wall.doorOpen) {
     const pushRange = wall.length / 2 + CONFIG.PLAYER_RADIUS + 20;
     for (const p of ctx.playersById.values()) {
-      if (p.isDead || !isPlayerOnSurfaceLayer(p)) continue;
+      if (p.isDead || p.skyWalk || !isPlayerOnSurfaceLayer(p)) continue;
       if (Math.abs(p.x - wall.x) > pushRange || Math.abs(p.y - wall.y) > pushRange) continue;
       const resolved = ctx.world.resolvePlayerPosition(p.x, p.y, CONFIG.PLAYER_RADIUS);
       p.x = resolved.x;

@@ -113,6 +113,15 @@ function applySingleMovementSlice(
   now: number,
   effectiveBaseSpeed: number
 ): void {
+  if (p.skyWalk) {
+    const speed = p.skyWalk.mode === 'flying' ? (p.isSprinting ? 860 : 430) : 0;
+    const margin = CONFIG.PLAYER_RADIUS + 14;
+    p.vx = speed * p.moveX;
+    p.vy = speed * p.moveY;
+    p.x = Math.max(margin, Math.min(CONFIG.WORLD_SIZE - margin, p.x + p.vx * sliceDt));
+    p.y = Math.max(margin, Math.min(CONFIG.WORLD_SIZE - margin, p.y + p.vy * sliceDt));
+    return;
+  }
   const isUnderground = p.worldLayer === 'cave' || p.worldLayer === 'mineshaft';
   const onIce = !isUnderground && ctx.world.isPointOnFrozenIce(p.x, p.y);
   const terrainMult = isUnderground

@@ -137,7 +137,7 @@ export function handleLoadBlueprintBuildCore(
 
   const safeR = CONFIG.BLUEPRINT_ENEMY_SAFE_RADIUS;
   for (const other of ctx.playersById.values()) {
-    if (other.isDead || other.id === player.id) continue;
+    if (other.isDead || other.skyWalk || other.id === player.id) continue;
     if ((other.worldLayer || 'surface') !== 'surface') continue;
     if (player.tribeId && other.tribeId === player.tribeId) continue;
     const nx = Math.max(cx - halfPx, Math.min(other.x, cx + halfPx));

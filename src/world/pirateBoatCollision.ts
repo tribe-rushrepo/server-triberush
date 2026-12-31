@@ -246,7 +246,7 @@ export function displacePlayersOverlappingBoat(
   allBoats: Iterable<WorldPirateBoat>
 ): void {
   for (const p of players) {
-    if (p.isDead || p.aboardBoatId === boat.id || p.aboardTankId || p.aboardViperId) continue;
+    if (p.isDead || p.skyWalk || p.aboardBoatId === boat.id || p.aboardTankId || p.aboardViperId) continue;
     if (p.worldLayer && p.worldLayer !== 'surface') continue;
     const res = resolveCircleOutOfSingleBoat(boat, p.x, p.y, CONFIG.PLAYER_RADIUS, world);
     if (res.collided) {

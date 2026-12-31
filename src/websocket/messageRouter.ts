@@ -1,4 +1,5 @@
 import type { WebSocket } from 'ws';
+import { toggleSkyWalk, skyWalkRoster, SKY_WALK_GRANT } from '../world/handlers/admin/AdminSkyWalkHandler.js';
 import { CONFIG } from '../config/index.js';
 import { getClientCatalogPayload } from '../data/items/index.js';
 import { tribeRushAuthService } from '../services/AuthService.js';
@@ -82,7 +83,13 @@ export async function dispatchClientMessage(
     return;
   }
 
+  if (ctx.hasJoinedWorld() && worldRoom.getPlayer(playerId)?.skyWalk &&
+      !['INPUT_STATE', 'PING', 'LEAVE_WORLD', 'CHAT_MESSAGE', 'SKY_WALK_TOGGLE', 'USE_JSON_SNAPSHOTS'].includes(msg.type)) return;
   switch (msg.type) {
+    case 'SKY_WALK_TOGGLE': {
+      sendNoticeIfError(ctx, await toggleSkyWalk(worldRoom.getRoomContext(), playerId, msg.active, ctx.isConnectionActive));
+      return;
+    }
     case 'PING': {
       const p = worldRoom.getPlayer(playerId);
       ctx.sendJsonToPlayer(playerId, {
@@ -121,7 +128,8 @@ export async function dispatchClientMessage(
           return;
         }
         if (profile.isAdmin) {
-          const [limitlessGrant, kitsuneGrant, barrettGrant, deerFriendGrant, tankGrant, viperGrant, magmaSpireGrant, electricSpireGrant] = await Promise.all([
+          const [skyGrant, limitlessGrant, kitsuneGrant, barrettGrant, deerFriendGrant, tankGrant, viperGrant, magmaSpireGrant, electricSpireGrant] = await Promise.all([
+            tribeRushAuthService.verifyAdminGrantAsync(playerId, SKY_WALK_GRANT, { forceFresh: true }),
             tribeRushAuthService.verifyAdminGrantAsync(playerId, LIMITLESS_GRANT_KEY, { forceFresh: true }),
             tribeRushAuthService.verifyAdminGrantAsync(playerId, KITSUNE_MASK_GRANT_KEY, { forceFresh: true }),
             tribeRushAuthService.verifyAdminGrantAsync(playerId, BARRETT_M82_GRANT_KEY, { forceFresh: true }),
@@ -131,11 +139,13 @@ export async function dispatchClientMessage(
             tribeRushAuthService.verifyAdminGrantAsync(playerId, MAGMA_SPIRE_GRANT_KEY, { forceFresh: true }),
             tribeRushAuthService.verifyAdminGrantAsync(playerId, ELECTRIC_SPIRE_GRANT_KEY, { forceFresh: true })
           ]);
+          profile.hasSkyWalk = skyGrant.allowed;
           profile.hasLimitless = limitlessGrant.allowed; profile.hasAdminKitsuneMask = kitsuneGrant.allowed;
           profile.hasAdminBarrettM82 = barrettGrant.allowed; profile.hasDeerFriendGrant = deerFriendGrant.allowed;
           profile.hasAdminTank = tankGrant.allowed; profile.hasAdminViper = viperGrant.allowed;
           profile.hasAdminMagmaSpire = magmaSpireGrant.allowed; profile.hasAdminElectricSpire = electricSpireGrant.allowed;
         } else {
+          profile.hasSkyWalk = false;
           profile.hasLimitless = false; profile.hasAdminKitsuneMask = false;
           profile.hasAdminBarrettM82 = false; profile.hasDeerFriendGrant = false;
           profile.hasAdminTank = false; profile.hasAdminViper = false;
@@ -197,6 +207,7 @@ export async function dispatchClientMessage(
           colorIndex: res.player.colorIndex,
           color: res.player.color,
           activeSlot: res.player.activeSlot,
+          skyWalkers: skyWalkRoster(worldRoom.getRoomContext()),
           self: {
             id: res.player.id,
             shortId: res.player.shortId,
@@ -205,6 +216,7 @@ export async function dispatchClientMessage(
             title: res.player.title,
             isAdmin: res.player.isAdmin,
             hasFrostPolearm: Boolean(res.player.hasFrostPolearm),
+            hasSkyWalk: Boolean(res.player.hasSkyWalk),
             hasLimitless: Boolean(res.player.hasLimitless),
             limitlessActive: Boolean(res.player.limitlessActive),
             infinityActive: Boolean(res.player.infinityActive),

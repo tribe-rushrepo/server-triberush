@@ -90,6 +90,7 @@ export async function handleAdminSummonSpireAsync(params: {
   const itemId = getSpireItemId(variant);
 
   const grant = await authService.verifyAdminGrantAsync(actor.id, grantKey, { forceFresh: true });
+  if (actor.skyWalk) return { ok: false };
   if (!grant.allowed) {
     revokeAdminSpireState(ctx, actor, variant, grant.reason || 'no_grant_row');
     ctx.emitPlayerEvent(actor.id, {
@@ -180,6 +181,7 @@ export async function handlePlaceAdminSpireAsync(params: {
   }
 
   const grant = await authService.verifyAdminGrantAsync(player.id, grantKey, { forceFresh: true });
+  if (player.skyWalk) return { ok: false };
   if (ctx.playersById.get(playerId) !== player || player.isDead || (player.worldLayer && player.worldLayer !== 'surface')) {
     return { ok: false, error: 'Player not available.' };
   }

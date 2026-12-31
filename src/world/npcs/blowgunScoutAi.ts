@@ -267,7 +267,7 @@ export function stepBlowgunScoutAi(
   let threat: ActiveWorldPlayer | null = null;
   let threatDist = 520;
   for (const p of ctx.playersById.values()) {
-    if (p.isDead || p.isAirborneInViper || (p.worldLayer && p.worldLayer !== 'surface')) continue;
+    if (p.isDead || p.isAirborneInViper || p.skyWalk || (p.worldLayer && p.worldLayer !== 'surface')) continue;
     if (now < p.spawnProtectedUntil || isInsidePlayerSafeSpawn(p.x, p.y, 150)) continue;
     const d = Math.hypot(p.x - scout.x, p.y - scout.y);
     if (d < threatDist) {

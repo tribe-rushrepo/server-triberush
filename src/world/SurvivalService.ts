@@ -38,7 +38,7 @@ export class SurvivalService {
     damageEvent: SurvivalDamageEvent | null;
   } {
     const out = this.stepResultScratch;
-    if (p.isDead) {
+    if (p.isDead || p.skyWalk) {
       out.effectiveBaseSpeed = 0;
       out.vitalsChanged = false;
       out.exhaustedChanged = false;

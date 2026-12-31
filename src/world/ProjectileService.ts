@@ -299,7 +299,7 @@ export class ProjectileService {
       const nearPlayers = ctx.spatialGrid.queryNearby(midX, midY, segHalf + 40);
       for (let i = 0; i < nearPlayers.length; i++) {
         const p = nearPlayers[i];
-        if (p.isDead) continue;
+        if (p.isDead || p.skyWalk) continue;
         const pl = getPlayerWorldLayer(p);
         if (pl.layer !== arrow.worldLayer || pl.instanceId !== arrow.worldLayerInstanceId) continue;
         if (!arrow.isNpc && p.id === arrow.ownerId) continue;
@@ -397,7 +397,7 @@ export class ProjectileService {
     const nearPlayers = ctx.spatialGrid.queryNearby(midX, midY, segHalf + 40);
     for (let i = 0; i < nearPlayers.length; i++) {
       const p = nearPlayers[i];
-      if (p.isDead || p.isAirborneInViper) continue;
+      if (p.isDead || p.isAirborneInViper || p.skyWalk) continue;
       if (getPlayerWorldLayer(p).layer !== 'surface') continue;
       if (!arrow.isNpc && p.id === arrow.ownerId) continue;
       if (!arrow.isNpc && arrow.ownerTribeId && p.tribeId === arrow.ownerTribeId) continue;
@@ -506,7 +506,7 @@ export class ProjectileService {
 
     if (hit.kind === 'player') {
       const target = hit.player;
-      if (now < target.spawnProtectedUntil) {
+      if (target.skyWalk || now < target.spawnProtectedUntil) {
         if (!arrow.isNpc) {
           ctx.emitPlayerEvent(arrow.ownerId, {
             type: 'ACTION_NOTICE',

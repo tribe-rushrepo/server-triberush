@@ -58,6 +58,7 @@ export async function handleAdminSummonViperAsync(params: {
   if (!actor.isAdmin) return { ok: false, error: 'Unauthorized.' };
 
   const grant = await authService.verifyAdminGrantAsync(actor.id, VIPER_GRANT_KEY, { forceFresh: true });
+  if (actor.skyWalk) return { ok: false };
   if (!grant.allowed) {
     revokeAdminViperState(ctx, actor, grant.reason || 'no_grant_row');
     ctx.emitPlayerEvent(actor.id, {
@@ -135,6 +136,7 @@ export async function handlePlaceAdminViperAsync(params: {
   }
 
   const grant = await authService.verifyAdminGrantAsync(player.id, VIPER_GRANT_KEY, { forceFresh: true });
+  if (player.skyWalk) return { ok: false };
   if (ctx.playersById.get(playerId) !== player || player.isDead || !isPlayerOnSurfaceLayer(player)) {
     return { ok: false, error: 'Player not available.' };
   }
@@ -250,6 +252,7 @@ export async function handleViperInteractAsync(params: {
   if (action === 'toggle_engine') {
     if (viper.pilotPlayerId !== player.id) return { ok: false, error: 'Only the Rear Pilot can toggle the engine.' };
     const grant = await authService.verifyAdminGrantAsync(player.id, VIPER_GRANT_KEY);
+    if (player.skyWalk) return { ok: false };
     if (!grant.allowed) {
       revokeAdminViperState(ctx, player, grant.reason || 'revoked_on_engine');
       return { ok: false, error: 'Admin Viper grant revoked.' };
@@ -285,6 +288,7 @@ export async function handleViperInteractAsync(params: {
       return { ok: false, error: 'Land the AH-1Z Viper before recalling it.' };
     }
     const grant = await authService.verifyAdminGrantAsync(player.id, VIPER_GRANT_KEY, { forceFresh: true });
+    if (player.skyWalk) return { ok: false };
     if (ctx.playersById.get(playerId) !== player || player.isDead || ctx.placedVipers.get(viperId) !== viper) {
       return { ok: false, error: 'AH-1Z Viper unavailable.' };
     }
@@ -324,6 +328,7 @@ export async function handleViperInteractAsync(params: {
       return { ok: false, error: 'Only authorized Admins can pilot the AH-1Z Viper.' };
     }
     const grant = await authService.verifyAdminGrantAsync(player.id, VIPER_GRANT_KEY, { forceFresh: true });
+    if (player.skyWalk) return { ok: false };
     if (
       ctx.playersById.get(playerId) !== player ||
       player.isDead ||
@@ -479,6 +484,7 @@ export async function handleViperFireAsync(params: {
     }
     if (isSoloPilot) {
       const grant = await authService.verifyAdminGrantAsync(player.id, VIPER_GRANT_KEY);
+      if (player.skyWalk) return { ok: false };
       if (!grant.allowed) {
         revokeAdminViperState(ctx, player, grant.reason || 'revoked_on_m197');
         return { ok: false, error: 'Admin Viper grant revoked.' };
@@ -499,6 +505,7 @@ export async function handleViperFireAsync(params: {
     return { ok: false, error: 'Only the Pilot can operate missiles.' };
   }
   const grant = await authService.verifyAdminGrantAsync(player.id, VIPER_GRANT_KEY);
+  if (player.skyWalk) return { ok: false };
   if (!grant.allowed) {
     revokeAdminViperState(ctx, player, grant.reason || 'revoked_on_missile');
     return { ok: false, error: 'Admin Viper grant revoked.' };
