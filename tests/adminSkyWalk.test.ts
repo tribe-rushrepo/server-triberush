@@ -127,6 +127,61 @@ test('Sky Walk requires a fresh admin grant and explicit boolean intent', async 
     await toggle(false);
     stepSkyWalk(ctx, p, p.skyWalk!.since + 1700);
   });
+  await t.test('crocodiles and other predators cannot grab-bite, chase, or damage a Sky Walking admin even with pre-existing or provoked aggro', async () => {
+    await fly();
+    p.spawnProtectedUntil = 0;
+    const watcher = room.joinPlayer({ id: 'sky-croc-watcher', username: 'Watcher', elo: 1200 }).player!;
+    watcher.spawnProtectedUntil = Date.now() + 120_000;
+    const croc = room.animalService.animals.find(a => a.kind === 'crocodile')!;
+    assert.ok(croc, 'Expected a crocodile in the world');
+    croc.isDead = false;
+    croc.isHiddenByCycle = false;
+    croc.grabTargetPlayerId = null;
+    croc.grabCooldownUntil = 0;
+    croc.aggroTargetId = p.id;
+    croc.lastDamagedAt = Date.now();
+    // Place ground watcher nearby so spatial grid wakes crocodile every tick, and hover Sky Walker over jaws
+    watcher.x = croc.x + 260;
+    watcher.y = croc.y;
+    p.x = croc.x + 12;
+    p.y = croc.y;
+    const hpBefore = p.hp;
+    let simNow = Date.now();
+    for (let i = 0; i < 10; i++) {
+      simNow += 50;
+      room.stepSimulation(0.05, simNow);
+    }
+    assert.equal(p.grabbedByAnimalId ?? null, null, 'Crocodile must never grab-bite a Sky Walking admin');
+    assert.equal(croc.grabTargetPlayerId, null, 'Crocodile must not hold grabTargetPlayerId on a Sky Walker');
+    assert.equal(croc.aggroTargetId, null, 'Crocodile must immediately disengage aggro from a Sky Walker');
+    assert.equal(p.hp, hpBefore, 'Sky Walking admin must take zero crocodile bite damage');
+
+    // Also test Night Panther grab-bite immunity while Sky Walking
+    const panther = room.animalService.animals.find(a => a.kind === 'panther')!;
+    assert.ok(panther, 'Expected a panther in the world');
+    panther.isDead = false;
+    panther.isHiddenByCycle = false;
+    panther.grabTargetPlayerId = null;
+    panther.grabCooldownUntil = 0;
+    panther.aggroTargetId = p.id;
+    panther.lastDamagedAt = simNow;
+    watcher.x = panther.x + 260;
+    watcher.y = panther.y;
+    p.x = panther.x + 10;
+    p.y = panther.y;
+    for (let i = 0; i < 6; i++) {
+      simNow += 50;
+      room.stepSimulation(0.05, simNow);
+    }
+    assert.equal(p.grabbedByAnimalId ?? null, null, 'Panther must never grab-bite a Sky Walking admin');
+    assert.equal(panther.grabTargetPlayerId, null);
+    assert.equal(panther.aggroTargetId, null, 'Panther must immediately disengage aggro from a Sky Walker');
+    assert.equal(p.hp, hpBefore);
+
+    room.removePlayer(watcher.id);
+    await toggle(false);
+    stepSkyWalk(ctx, p, p.skyWalk!.since + 1700);
+  });
   await t.test('expiry, revoked renewal and removal end protection', async () => {
     await fly();
     p.skyWalk!.expiresAt = 1;

@@ -48,7 +48,17 @@ export function findNearestBiomePlayer(
   let bestDist = maxDist;
   for (let i = 0; i < players.length; i++) {
     const p = players[i];
-    if (p.isDead || p.aboardBoatId) continue;
+    if (
+      p.isDead ||
+      p.aboardBoatId ||
+      p.aboardTankId ||
+      p.aboardViperId ||
+      p.isAirborneInViper ||
+      p.skyWalk ||
+      (p.worldLayer && p.worldLayer !== 'surface')
+    ) {
+      continue;
+    }
     const d = Math.hypot(p.x - x, p.y - y);
     if (d < bestDist) {
       bestDist = d;
@@ -111,6 +121,9 @@ export function isValidPredatorTarget(player: ActiveWorldPlayer, now: number): b
     !player.aboardBoatId &&
     !player.aboardTankId &&
     !player.aboardViperId &&
+    !player.isAirborneInViper &&
+    !player.skyWalk &&
+    (!player.worldLayer || player.worldLayer === 'surface') &&
     now >= player.spawnProtectedUntil
   );
 }

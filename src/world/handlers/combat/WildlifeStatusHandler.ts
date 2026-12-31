@@ -36,7 +36,7 @@ export function applyVenomToPlayerCore(
   tickDamage: number = VENOM_TICK_DAMAGE,
   tickIntervalMs: number = VENOM_TICK_INTERVAL_MS
 ): void {
-  if (player.isDead) return;
+  if (player.isDead || player.skyWalk || player.isAirborneInViper) return;
   const safeDmg = Math.max(1, Math.round(tickDamage));
   const safeInterval = Math.max(500, Math.round(tickIntervalMs));
   player.venomUntil = Math.max(player.venomUntil || 0, now + durationMs);
@@ -156,15 +156,19 @@ export function stepPlayerVenomAndGrabCore(
 
   // Keep player locked to grabbing predator's jaws while Grab-Bite is active
   if (typeof player.grabbedByAnimalId === 'number') {
-    const predator: WorldAnimalEntity | undefined = ctx.animalService.animalsById.get(player.grabbedByAnimalId);
-    if (!predator || predator.isDead || predator.grabTargetPlayerId !== player.id) {
+    if (player.skyWalk || player.isAirborneInViper) {
       releasePlayerFromGrabBiteCore(ctx, player, false, now);
     } else {
-      const jawDist = predator.kind === 'crocodile' ? 36 : 42;
-      player.x = predator.x + Math.cos(predator.angle) * jawDist;
-      player.y = predator.y + Math.sin(predator.angle) * jawDist;
-      player.vx = 0;
-      player.vy = 0;
+      const predator: WorldAnimalEntity | undefined = ctx.animalService.animalsById.get(player.grabbedByAnimalId);
+      if (!predator || predator.isDead || predator.grabTargetPlayerId !== player.id) {
+        releasePlayerFromGrabBiteCore(ctx, player, false, now);
+      } else {
+        const jawDist = predator.kind === 'crocodile' ? 36 : 42;
+        player.x = predator.x + Math.cos(predator.angle) * jawDist;
+        player.y = predator.y + Math.sin(predator.angle) * jawDist;
+        player.vx = 0;
+        player.vy = 0;
+      }
     }
   }
 
@@ -222,6 +226,7 @@ export function buildWildlifeStatusCallbacks(
   const getNow = typeof nowOrGetter === 'function' ? nowOrGetter : () => nowOrGetter;
   return {
     onGrabBiteStart: (predator: WorldAnimalEntity, victim: ActiveWorldPlayer, dps: number) => {
+      if (victim.isDead || victim.skyWalk || victim.isAirborneInViper) return;
       const src: 'crocodile' | 'panther' = predator.kind === 'crocodile' ? 'crocodile' : 'panther';
       notifyGrabBiteState(ctx, victim, true, src, 0, dps);
       ctx.broadcastProximityEvent(victim.x, victim.y, {
@@ -238,6 +243,7 @@ export function buildWildlifeStatusCallbacks(
       progress: number,
       dps: number
     ) => {
+      if (victim.isDead || victim.skyWalk || victim.isAirborneInViper) return;
       const src: 'crocodile' | 'panther' = predator.kind === 'crocodile' ? 'crocodile' : 'panther';
       notifyGrabBiteState(ctx, victim, true, src, progress, dps);
       ctx.broadcastProximityEvent(victim.x, victim.y, {

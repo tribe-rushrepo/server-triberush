@@ -121,7 +121,8 @@ export function stepBiomeWildlifeEntity(ctx: BiomeWildlifeAiContext): boolean {
   if (a.kind === 'crocodile') {
     if (a.grabTargetPlayerId && playersById) {
       const victim = playersById.get(a.grabTargetPlayerId);
-      if (!victim || victim.isDead || victim.grabbedByAnimalId !== a.id) {
+      if (!victim || victim.isDead || victim.skyWalk || victim.isAirborneInViper || victim.grabbedByAnimalId !== a.id) {
+        if (victim && victim.grabbedByAnimalId === a.id) victim.grabbedByAnimalId = null;
         a.grabTargetPlayerId = null;
         a.aggroTargetId = null;
       } else {
@@ -239,7 +240,8 @@ export function stepBiomeWildlifeEntity(ctx: BiomeWildlifeAiContext): boolean {
   if (a.kind === 'panther') {
     if (a.grabTargetPlayerId && playersById) {
       const victim = playersById.get(a.grabTargetPlayerId);
-      if (!victim || victim.isDead || victim.grabbedByAnimalId !== a.id) {
+      if (!victim || victim.isDead || victim.skyWalk || victim.isAirborneInViper || victim.grabbedByAnimalId !== a.id) {
+        if (victim && victim.grabbedByAnimalId === a.id) victim.grabbedByAnimalId = null;
         a.grabTargetPlayerId = null;
         a.aggroTargetId = null;
       } else {
@@ -414,7 +416,7 @@ export function stepBiomeWildlifeEntity(ctx: BiomeWildlifeAiContext): boolean {
     let disengaged = false;
     for (let i = 0; i < activePlayers.length; i++) {
       const p = activePlayers[i];
-      if (p.isDead || p.aboardBoatId) {
+      if (p.isDead || p.aboardBoatId || p.skyWalk || p.isAirborneInViper) {
         a.bearInsidePlayerIds.delete(p.id);
         continue;
       }

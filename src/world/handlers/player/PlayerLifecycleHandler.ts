@@ -122,6 +122,7 @@ function getOrCreateTickHelpers(ctx: WorldRoomContext): CachedTickHelpers {
       placedStructures: ctx.placedStructures, placedTotems: ctx.placedTotems,
       callbacks: {
         onPredatorAttackPlayer: (predator, victim, damage, causeText) => {
+          if (victim.isDead || victim.skyWalk || victim.isAirborneInViper) return;
           if (victim.limitlessActive && victim.infinityActive && !victim.isDead) {
             ctx.broadcastProximityEvent(victim.x, victim.y, {
               type: 'LIMITLESS_FX',

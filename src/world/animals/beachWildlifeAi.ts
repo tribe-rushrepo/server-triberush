@@ -214,7 +214,7 @@ export function stepBeachWildlifeEntity(params: {
       let bestDist = SEAGULL_APPROACH_SPEED > 0 ? SEAGULL_STEAL_DETECT_RADIUS : 0;
       for (let i = 0; i < activePlayers.length; i++) {
         const p = activePlayers[i];
-        if (p.isDead || p.aboardBoatId || now < p.spawnProtectedUntil) continue;
+        if (p.isDead || p.aboardBoatId || p.aboardTankId || p.aboardViperId || p.isAirborneInViper || p.skyWalk || now < p.spawnProtectedUntil) continue;
         if (isPointInsideEnclosedStructure(placedStructures, p.x, p.y, 8)) continue;
         const d = Math.hypot(p.x - a.x, p.y - a.y);
         if (d > bestDist) continue;
