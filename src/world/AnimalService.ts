@@ -171,7 +171,7 @@ export class AnimalService {
     featherRollOverride?: number,
     placedWalls?: Iterable<WorldPlacedWall>,
     placedStructures?: Iterable<WorldPlacedStructure>,
-    polearm?: { angle: number; coneDotMin: number }
+    polearm?: { angle: number; coneDotMin: number; area?: { x: number; y: number; targets?: ReadonlySet<string> } }
   ): number {
     if (attacker.isDead || stats.combatDmg <= 0) return 0;
 
@@ -184,11 +184,13 @@ export class AnimalService {
         : isSpear
           ? Math.min(stats.reach, 132)
           : Math.min(stats.reach, 86);
-    const nearby = this.queryNearby(attacker.x, attacker.y, effectiveReach + 56);
+    const origin = polearm?.area ?? attacker;
+    const nearby = this.queryNearby(origin.x, origin.y, effectiveReach + 56);
     let hits = 0;
 
     for (let i = 0; i < nearby.length; i++) {
       const animal = nearby[i];
+      if (polearm?.area?.targets && !polearm.area.targets.has('a' + animal.id)) continue;
       if (animal.isDead || animal.isHiddenByCycle) continue;
       if (isDeerProtectedFromAttacker(attacker, animal.kind)) continue;
       if (
@@ -202,8 +204,8 @@ export class AnimalService {
       }
       if (now - animal.lastDamagedAt < CONFIG.HIT_IFRAME_MS) continue;
 
-      const dx = animal.x - attacker.x;
-      const dy = animal.y - attacker.y;
+      const dx = animal.x - origin.x;
+      const dy = animal.y - origin.y;
       const dist = Math.hypot(dx, dy);
       const maxReach = effectiveReach + animal.radius;
       if (dist > maxReach) continue;
@@ -220,7 +222,7 @@ export class AnimalService {
       if (
         placedWalls &&
         placedStructures &&
-        findOccludingWallOrClosedGate(attacker.x, attacker.y, animal.x, animal.y, placedWalls, placedStructures)
+        findOccludingWallOrClosedGate(origin.x, origin.y, animal.x, animal.y, placedWalls, placedStructures)
       ) {
         continue;
       }

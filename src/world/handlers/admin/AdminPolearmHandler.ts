@@ -1,3 +1,4 @@
+import { advanceStarshot, markSnowguard, type Starshot } from './PolearmTargeting.js';
 import { clearLimitlessStateForPlayer } from './AdminLimitlessHandler.js';
 import type { ActiveWorldPlayer, ItemId } from '../../../models/types.js';
 import { isPlayerGrabbedOrParalyzed } from '../player/playerStateGuards.js';
@@ -125,7 +126,13 @@ export function handleAdminPolearmSwingCore(
     state.finisher = cast.next;
     player.swingUntil = now + cast.duration;
     player.polearmComboStage = 0;
-    queueHits(player, state, now, cast.times, cast.damage, cast.range, cast.cone, 250);
+    if ('draw' in cast) {
+      state.shot = { fireAt: now + cast.draw, angle: player.angle, travelled: 0 };
+    } else {
+      const marks = action === 'return' ? markSnowguard(ctx, player, now, cast.range, cast.times[0], 1,
+        event => broadcast(ctx, player, event)) : undefined;
+      queueHits(player, state, now, cast.times, cast.damage, cast.range, cast.cone, 250, 1, marks);
+    }
     publish(ctx, player, state, action, now);
     return { ok: true, swingHand: 1, toolId: 'admin_frost_polearm', durationMs: cast.duration };
   }
@@ -170,7 +177,7 @@ const contacts = { 1: [125], 2: [110, 360], 3: [170], 4: [110, 350, 590], 5: [16
 const finishers = {
   flurry: { times: [100, 335, 570], damage: 20, range: 240, cone: -0.15, duration: 740, next: 'backcut' },
   backcut: { times: [210], damage: 65, range: 255, cone: -0.35, duration: 445, next: 'starshot' },
-  starshot: { times: [745], damage: 96, range: 420, cone: 0.968, duration: 1020, next: '' },
+  starshot: { draw: 745, duration: 1020, next: '' },
   return: { times: [260], damage: 60, range: 230, cone: -1, duration: 450, next: '' }
 } as const;
 type Finisher = keyof typeof finishers | '';
@@ -186,7 +193,9 @@ interface Power {
   finisher: Finisher;
   finisherEnd: number;
   layer: string;
-  hits: { at: number; spec: PolearmComboStageSpec; angle: number }[];
+  shot?: Starshot;
+  marks?: Set<string>;
+  hits: { targets?: Set<string>; at: number; spec: PolearmComboStageSpec; angle: number }[];
 }
 const powers = new WeakMap<ActiveWorldPlayer, Power>();
 const layerOf = (p: ActiveWorldPlayer) => (p.worldLayer || 'surface') + '/' + (p.worldLayerInstanceId || 0);
@@ -226,9 +235,9 @@ function publish(ctx: WorldRoomContext, p: ActiveWorldPlayer, s: Power, action: 
 }
 
 function queueHits(p: ActiveWorldPlayer, s: Power, start: number, times: readonly number[],
-  damage: number, reach: number, cone: number, push: number, stage: PolearmComboStageSpec['stage'] = 1) {
+  damage: number, reach: number, cone: number, push: number, stage: PolearmComboStageSpec['stage'] = 1, targets?: Set<string>) {
   times.forEach((offset, i) => {
-    s.hits.push({ at: start + offset, angle: p.angle, spec: { stage, durationMs: times[times.length - 1],
+    s.hits.push({ targets, at: start + offset, angle: p.angle, spec: { stage, durationMs: times[times.length - 1],
       totalDmg: damage, reach, coneDotMin: cone, fullCircle: cone === -1, knockback: i === times.length - 1 ? push : 0 } });
   });
   s.hits.sort((a, b) => a.at - b.at);
@@ -251,13 +260,16 @@ export function castPolearm(ctx: WorldRoomContext, id: string, kind: 'guard' | '
   s.progress = 0;
   s.layer = layerOf(p);
   if (kind !== 'burst') {
+    s.marks = undefined;
     s.mode = kind;
     s.until = now + (kind === 'guard' ? 20000 : 15000);
     s.nextPulse = kind === 'guard' ? now + 2000 : 0;
     s.skillAt = now + 4000;
     s.boostedUntil = 0;
     p.swingUntil = now + 275;
-    queueHits(p, s, now, [125], 24, 210, -1, 50);
+    const marks = kind === 'guard' ? markSnowguard(ctx, p, now, 210, 125, 1,
+      event => broadcast(ctx, p, event)) : undefined;
+    queueHits(p, s, now, [125], 24, 210, -1, 50, 1, marks);
     publish(ctx, p, s, kind, now);
   } else {
     s.burstAt = now + 18000;
@@ -267,7 +279,8 @@ export function castPolearm(ctx: WorldRoomContext, id: string, kind: 'guard' | '
       s.burstAt = s.boostedUntil;
       s.sealEnd = now + 1200;
       p.swingUntil = s.sealEnd;
-      queueHits(p, s, now, [740], 58, 230, -1, 85);
+      const marks = markSnowguard(ctx, p, now, 230, 740, 1, event => broadcast(ctx, p, event));
+      queueHits(p, s, now, [740], 58, 230, -1, 85, 1, marks);
       publish(ctx, p, s, 'garden', now);
     } else {
       s.until += 14000;
@@ -286,7 +299,7 @@ export function stepPolearmPowers(ctx: WorldRoomContext, now: number) {
     const s = powers.get(p);
     if (!s) continue;
     if (!eligible(p, now) || s.layer !== layerOf(p)) {
-      if (s.mode !== 'none' || s.hits.length || s.finisher) {
+      if (s.mode !== 'none' || s.hits.length || s.finisher || s.shot) {
         resetPolearmPower(p);
         publish(ctx, p, power(p), 'reset', now);
       } else s.layer = layerOf(p);
@@ -302,9 +315,17 @@ export function stepPolearmPowers(ctx: WorldRoomContext, now: number) {
       s.finisher = '';
       publish(ctx, p, s, 'expired', now);
     }
+    if (s.shot && advanceStarshot(ctx, p, s.shot, now, event => broadcast(ctx, p, event))) {
+      s.shot = undefined;
+    }
+    if (s.nextPulse && s.nextPulse <= s.until && now >= s.nextPulse - 420 && !s.marks) {
+      s.marks = markSnowguard(ctx, p, now, 230, Math.max(0, s.nextPulse - now),
+        s.nextPulse <= s.boostedUntil ? 3 : 2, event => broadcast(ctx, p, event));
+    }
     if (s.nextPulse && s.nextPulse <= now && s.nextPulse <= s.until) {
       const count = s.nextPulse <= s.boostedUntil ? 3 : 2;
-      queueHits(p, s, s.nextPulse, count === 3 ? [0, 230, 460] : [0, 230], 12, 230, -1, 12);
+      queueHits(p, s, s.nextPulse, count === 3 ? [0, 230, 460] : [0, 230], 12, 230, -1, 12, 1, s.marks);
+      s.marks = undefined;
       s.nextPulse += 2000;
       if (s.nextPulse <= now) s.nextPulse = now + 2000;
       publish(ctx, p, s, 'pulse', now);
@@ -316,7 +337,8 @@ export function stepPolearmPowers(ctx: WorldRoomContext, now: number) {
     }
     while (s.hits.length && s.hits[0].at <= now) {
       const hit = s.hits.shift()!;
-      if (now - hit.at < 500) resolvePolearmContact(ctx, p, hit.spec, hit.angle, hit.at);
+      if (now - hit.at < 500) resolvePolearmContact(ctx, p, hit.spec, hit.angle, hit.at,
+        hit.targets && { x: p.x, y: p.y, targets: hit.targets });
     }
   }
 }

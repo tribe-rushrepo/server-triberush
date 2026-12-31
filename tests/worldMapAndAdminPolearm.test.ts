@@ -1,3 +1,4 @@
+import { advanceStarshot, type Starshot } from '../src/world/handlers/admin/PolearmTargeting.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { CONFIG } from '../src/config/index.js';
@@ -297,4 +298,64 @@ test('All ten contacts clear damage immunity and retain the full polearm damage 
   assert.deepEqual(proximityEvents.filter(e => e.payload.type === 'PLAYER_HIT').map(e => e.payload.damage),
     [36, 30, 30, 56, 28, 28, 28, 38, 38, 38]);
   assert.equal(target.hp, 650);
+});
+
+test('Snowguard locks the five closest players and animals together for the whole volley', t => {
+  const { room, proximityEvents } = createTestRoom();
+  const ctx = room.getRoomContext();
+  const now = Date.now();
+  const join = (id: string, admin = false) => room.joinPlayer({ id, username: id, elo: 1200,
+    isAdmin: admin, hasFrostPolearm: admin, isBanned: false }).player!;
+  const p = join('Crown', true);
+  p.x = p.y = CONFIG.SPAWN_CENTER;
+  assert.ok(room.handleToggleAdminPolearm(p.id, true).ok);
+  const players = Array.from({length: 6}, (_, i) => {
+    const target = join('Target' + i);
+    target.x = p.x + 80 + i * 20;
+    target.y = p.y;
+    target.spawnProtectedUntil = 0;
+    return target;
+  });
+  const animals = [0,1].map(i => ({ ...ctx.animalService.animals[i], id: 80000+i, kind: 'cow' as const,
+    x: p.x - 50 - i * 10, y: p.y, radius: 20, isDead: false, isHiddenByCycle: false, hp: 300, maxHp: 300,
+    lastDamagedAt: 0 }));
+  t.mock.method(ctx.animalService, 'queryNearby', () => animals);
+  assert.ok(castPolearm(ctx, p.id, 'guard', 0, now));
+  stepPolearmPowers(ctx, now + 125);
+  stepPolearmPowers(ctx, now + 1600);
+  const marks = proximityEvents.filter(e => e.payload.type === 'FROST_TARGETS').at(-1)!.payload.marks as { key: string }[];
+  assert.deepEqual(marks.map(m => m.key), ['a80000', 'a80001', ...players.slice(0,3).map(a => 'p'+a.shortId)]);
+  players[5].x = p.x + 10;
+  for (const ms of [2000,2230]) stepPolearmPowers(ctx, now + ms);
+  assert.deepEqual(players.map(a => a.hp), [52,52,52,100,100,100]);
+  assert.deepEqual(animals.map(a => a.hp), [252,252]);
+});
+
+test('Starshot uses release aim, travels independently and detonates at the first collision', t => {
+  const { room } = createTestRoom();
+  const ctx = room.getRoomContext();
+  t.mock.method(ctx.animalService, 'queryNearby', () => []);
+  const p = room.joinPlayer({ id: 'Archer', username: 'Archer', elo: 1200, isAdmin: true,
+    hasFrostPolearm: true, isBanned: false }).player!;
+  const enemy = room.joinPlayer({ id: 'Enemy', username: 'Enemy', elo: 1200 }).player!;
+  p.x = p.y = enemy.x = CONFIG.SPAWN_CENTER;
+  enemy.y = p.y + 600;
+  p.spawnProtectedUntil = enemy.spawnProtectedUntil = 0;
+  const fireAt = Date.now() + 745;
+  const shot: Starshot = {fireAt, angle: 0, travelled: 0};
+  const events: Record<string,unknown>[] = [];
+  const tick = (ms: number) => advanceStarshot(ctx, p, shot, fireAt + ms, e => events.push(e));
+  assert.equal(tick(-10), false);
+  assert.equal(events.length, 0);
+  p.angle = Math.PI / 2;
+  assert.equal(tick(0), false);
+  p.angle = -Math.PI / 2;
+  p.x += 500;
+  assert.equal(tick(200), false);
+  assert.equal(enemy.hp, 100);
+  assert.equal(tick(500), true);
+  assert.equal(enemy.hp, 4);
+  assert.deepEqual(events.map(e => e.type), ['STARSHOT_RELEASE','STARSHOT_IMPACT']);
+  assert.equal(events[1].x, enemy.x);
+  assert.ok(Math.abs(Number(events[1].y) - enemy.y) < 60);
 });

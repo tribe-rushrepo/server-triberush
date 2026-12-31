@@ -22,16 +22,18 @@ function buildCombatStatsForPolearmStage(spec: PolearmComboStageSpec): ItemComba
 }
 
 export function resolvePolearmContact(
-  ctx: WorldRoomContext, player: ActiveWorldPlayer, spec: PolearmComboStageSpec, angle: number, now: number
+  ctx: WorldRoomContext, player: ActiveWorldPlayer, spec: PolearmComboStageSpec, angle: number, now: number,
+  area?: { x: number; y: number; targets?: ReadonlySet<string> }
 ) {
+  const origin = area ?? player;
   const dirX = Math.cos(angle);
   const dirY = Math.sin(angle);
   let nearbyPlayers = ctx.spatialGrid.queryNearby(
-    player.x,
-    player.y,
+    origin.x,
+    origin.y,
     spec.reach + CONFIG.PLAYER_RADIUS * 3
   );
-  if (nearbyPlayers.length <= 1 && ctx.playersById.size > 1) {
+  if (area || nearbyPlayers.length <= 1 && ctx.playersById.size > 1) {
     nearbyPlayers = Array.from(ctx.playersById.values());
   }
 
@@ -59,14 +61,15 @@ export function resolvePolearmContact(
 
   for (let i = 0; i < nearbyPlayers.length; i++) {
     const target = nearbyPlayers[i];
+    if (area?.targets && !area.targets.has('p' + target.shortId)) continue;
     if (target.id === player.id || target.isDead || target.isAirborneInViper || target.skyWalk) continue;
     if (!isSameWorldLayer(player, target)) continue;
     if (ctx.tribeManager.areAllies(player, target)) continue;
     if (now - target.lastDamagedAt < CONFIG.HIT_IFRAME_MS) continue;
-    if (pLayer === 'surface' && findOccludingWallOrClosedGate(player.x, player.y, target.x, target.y, ctx.placedWalls.values(), ctx.placedStructures.values())) continue;
+    if (pLayer === 'surface' && findOccludingWallOrClosedGate(origin.x, origin.y, target.x, target.y, ctx.placedWalls.values(), ctx.placedStructures.values())) continue;
 
-    const dx = target.x - player.x;
-    const dy = target.y - player.y;
+    const dx = target.x - origin.x;
+    const dy = target.y - origin.y;
     const dist = Math.hypot(dx, dy);
     const maxReach = spec.reach + CONFIG.PLAYER_RADIUS;
     if (dist > maxReach) continue;
@@ -174,9 +177,9 @@ export function resolvePolearmContact(
     now,
     undefined,
     undefined,
-    ctx.placedWalls.values(),
-    ctx.placedStructures.values(),
-    { angle, coneDotMin: spec.fullCircle ? -1 : spec.coneDotMin }
+    Array.from(ctx.placedWalls.values()),
+    Array.from(ctx.placedStructures.values()),
+    { angle, area, coneDotMin: spec.fullCircle ? -1 : spec.coneDotMin }
   )
     : 0;
 
