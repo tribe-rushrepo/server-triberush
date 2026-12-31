@@ -1,5 +1,5 @@
 import { endSkyWalk, stepSkyWalk } from '../admin/AdminSkyWalkHandler.js';
-import { MARBLE_PALETTE_ORDER } from '../../../models/types.js';
+import { MARBLE_PALETTE_ORDER, resolveAuthorizedMarbleColorIndex } from '../../../models/types.js';
 import { CONFIG } from '../../../config/index.js';
 import { getItemDef, isBlueprintOnlyPlaceable } from '../../../data/items/index.js';
 import { restoreRespawnTentOnJoinCore } from '../building/SurvivalTentHandler.js';
@@ -282,12 +282,7 @@ export function joinPlayerCore(
   const stateSource = resumed || persisted;
 
   const shortId = hooks.allocateShortId();
-  const colorIndex =
-    typeof preferredColorIndex === 'number' &&
-    preferredColorIndex >= 0 &&
-    preferredColorIndex < MARBLE_PALETTE_ORDER.length
-      ? preferredColorIndex
-      : (shortId - 1) % MARBLE_PALETTE_ORDER.length;
+  const colorIndex = resolveAuthorizedMarbleColorIndex(Boolean(profile.isAdmin), preferredColorIndex, shortId);
   const color = MARBLE_PALETTE_ORDER[colorIndex];
 
   const spawn = stateSource

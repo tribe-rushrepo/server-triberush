@@ -190,7 +190,7 @@ export function hydrateMembersFromPersistedRecord(
         role,
         colorIndex:
           typeof raw.colorIndex === 'number' && Number.isInteger(raw.colorIndex)
-            ? Math.max(0, Math.min(7, raw.colorIndex))
+            ? Math.max(0, Math.min(8, raw.colorIndex))
             : 0,
         joinedAt: Number(raw.joinedAt) || bootNow,
         lastSeenAt: Number(raw.lastSeenAt) || bootNow,

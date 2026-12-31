@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 export const JoinWorldSchema = z.object({
   type: z.literal('JOIN_WORLD'),
-  colorIndex: z.number().int().min(0).max(7).optional()
+  colorIndex: z.number().int().min(0).max(8).optional()
 });
 
 export const LeaveWorldSchema = z.object({

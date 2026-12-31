@@ -5,26 +5,8 @@ import type { TankSeatRole } from './tankTypes.js';
 import type { ViperSeatRole } from './viperTypes.js';
 import type { SavedBlueprintObsidianSpireItem } from './obsidianSpireTypes.js';
 
-export type MarblePaletteId =
-  | 'crimson'
-  | 'sapphire'
-  | 'emerald'
-  | 'amber'
-  | 'amethyst'
-  | 'topaz'
-  | 'obsidian'
-  | 'citrine';
-
-export const MARBLE_PALETTE_ORDER: readonly MarblePaletteId[] = [
-  'emerald',
-  'crimson',
-  'sapphire',
-  'amber',
-  'amethyst',
-  'topaz',
-  'obsidian',
-  'citrine'
-];
+import type { MarblePaletteId } from './marblePalettes.js';
+export * from './marblePalettes.js';
 
 export type RockSizeTier = 'S' | 'M' | 'L' | 'XL';
 export type TreeKind = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9;

@@ -608,7 +608,10 @@ export function encodePlayerBinarySnapshot(
     buf.writeInt16LE(angleQuantized, offset + 10);
     buf.writeUInt16LE(heldNetId, offset + 12);
     buf.writeUInt8((p.activeSlot & 7) | (quiverFill << 3) | (bowChargeQuant << 5), offset + 14);
-    buf.writeUInt8((p.colorIndex & 7) | ((bowReloading ? 1 : 0) << 3), offset + 15);
+    buf.writeUInt8(
+      (p.colorIndex & 7) | ((bowReloading ? 1 : 0) << 3) | (((p.colorIndex >> 3) & 3) << 4),
+      offset + 15
+    );
     buf.writeUInt8(flags, offset + 16);
     buf.writeUInt8(hpPct, offset + 17);
   }
@@ -636,6 +639,7 @@ export function decodeBinarySnapshotToJson(frame: Buffer): Record<string, unknow
     for (let i = 0; i < maxReadable; i++) {
       const off = SNAPSHOT_HEADER_BYTES + i * SNAPSHOT_PLAYER_STRIDE;
       const flags = frame.readUInt8(off + 16);
+      const rawColor = frame.readUInt8(off + 15);
       players.push({
         shortId: frame.readUInt16LE(off),
         x: Math.round(frame.readFloatLE(off + 2) * 10) / 10,
@@ -643,7 +647,7 @@ export function decodeBinarySnapshotToJson(frame: Buffer): Record<string, unknow
         angle: Math.round(((frame.readInt16LE(off + 10) / 32767) * Math.PI) * 1000) / 1000,
         heldItemNetId: frame.readUInt16LE(off + 12),
         activeSlot: frame.readUInt8(off + 14) & 7,
-        colorIndex: frame.readUInt8(off + 15) & 7,
+        colorIndex: (rawColor & 7) | (((rawColor >> 4) & 3) << 3),
         isSwinging: (flags & 1) === 1,
         swingHand: ((flags >> 1) & 1) as 0 | 1,
         isSprinting: ((flags >> 2) & 1) === 1,
@@ -654,7 +658,7 @@ export function decodeBinarySnapshotToJson(frame: Buffer): Record<string, unknow
         isBowDrawing: ((flags >> 7) & 1) === 1,
         quiverFill: (frame.readUInt8(off + 14) >> 3) & 3,
         bowCharge: ((frame.readUInt8(off + 14) >> 5) & 7) / 7,
-        isBowReloading: ((frame.readUInt8(off + 15) >> 3) & 1) === 1,
+        isBowReloading: ((rawColor >> 3) & 1) === 1,
         hpPct: frame.readUInt8(off + 17)
       });
     }
