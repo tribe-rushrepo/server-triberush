@@ -38,7 +38,7 @@ export function emitUndergroundLayerStateToPlayer(
       ? { mineshaft: ctx.undergroundService.serializeMineshaftForClient(instanceId, currentDay) }
       : {}),
     ...(layer === 'cave'
-      ? { alteredCaveRocks: ctx.undergroundService.getAlteredCaveRocksNear(player.x, player.y, 7000) }
+      ? { alteredCaveRocks: ctx.undergroundService.getAlteredCaveRocksNear(player.x, player.y, Infinity) }
       : {}),
     drops: ctx.undergroundService.collectDropsForLayer(ctx, layer, instanceId)
   });

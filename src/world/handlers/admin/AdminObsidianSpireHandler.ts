@@ -181,7 +181,6 @@ export async function handlePlaceAdminSpireAsync(params: {
   }
 
   const grant = await authService.verifyAdminGrantAsync(player.id, grantKey, { forceFresh: true });
-  if (player.skyWalk) return { ok: false };
   if (ctx.playersById.get(playerId) !== player || player.isDead || (player.worldLayer && player.worldLayer !== 'surface')) {
     return { ok: false, error: 'Player not available.' };
   }

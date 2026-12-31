@@ -134,7 +134,6 @@ export async function handlePlaceAdminTankAsync(params: {
   }
 
   const grant = await authService.verifyAdminGrantAsync(player.id, TANK_GRANT_KEY, { forceFresh: true });
-  if (player.skyWalk) return { ok: false };
   if (ctx.playersById.get(playerId) !== player || player.isDead || !isPlayerOnSurfaceLayer(player)) {
     return { ok: false, error: 'Player not available.' };
   }

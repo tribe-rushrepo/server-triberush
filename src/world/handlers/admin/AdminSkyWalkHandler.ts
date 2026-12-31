@@ -99,7 +99,7 @@ function revoke(ctx: WorldRoomContext, p: ActiveWorldPlayer) {
 
 function eligible(p: ActiveWorldPlayer) {
   return p.isAdmin && !p.isDead && !p.aboardBoatId && !p.aboardTankId && !p.aboardViperId &&
-    !p.seatedBenchId && !p.limitlessActive && !p.polearmStanceActive && (!p.worldLayer || p.worldLayer === 'surface');
+    !p.seatedBenchId && !p.limitlessActive && (!p.worldLayer || p.worldLayer === 'surface');
 }
 
 async function checkGrant(p: ActiveWorldPlayer) {

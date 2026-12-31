@@ -84,7 +84,8 @@ export async function dispatchClientMessage(
   }
 
   if (ctx.hasJoinedWorld() && worldRoom.getPlayer(playerId)?.skyWalk &&
-      !['INPUT_STATE', 'PING', 'LEAVE_WORLD', 'CHAT_MESSAGE', 'SKY_WALK_TOGGLE', 'USE_JSON_SNAPSHOTS'].includes(msg.type)) return;
+      ['INTERACT_BOAT', 'SIT_BENCH', 'UNDERGROUND_PORTAL', 'TANK_INTERACT', 'VIPER_INTERACT',
+       'TANK_INPUT', 'VIPER_INPUT', 'LIMITLESS_TOGGLE', 'GRAB_STRUGGLE'].includes(msg.type)) return;
   switch (msg.type) {
     case 'SKY_WALK_TOGGLE': {
       sendNoticeIfError(ctx, await toggleSkyWalk(worldRoom.getRoomContext(), playerId, msg.active, ctx.isConnectionActive));

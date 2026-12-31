@@ -47,7 +47,7 @@ export function handleToggleAdminPolearmCore(
   if (!canPlayerUseFrostPolearm(player)) {
     return { ok: false, error: 'Unauthorized: Cryo Polearm requires an Admin grant.' };
   }
-  if (player.isDead || player.skyWalk) {
+  if (player.isDead) {
     return { ok: false, error: 'Cannot toggle Cryo Polearm while dead.' };
   }
 
@@ -110,7 +110,7 @@ export function handleAdminPolearmSwingCore(
   animalHits?: number;
 } | null {
   const player = ctx.playersById.get(playerId);
-  if (!player || player.isDead || player.skyWalk) return null;
+  if (!player || player.isDead) return null;
   if (!canPlayerUseFrostPolearm(player) || !player.polearmStanceActive) {
     return null;
   }

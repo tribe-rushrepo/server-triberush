@@ -117,7 +117,7 @@ export class CombatService {
     placedWalls?: Iterable<WorldPlacedWall>,
     placedStructures?: Iterable<WorldPlacedStructure>
   ): number {
-    if (attacker.isDead || attacker.skyWalk || stats.combatDmg <= 0) return 0;
+    if (attacker.isDead || stats.combatDmg <= 0) return 0;
 
     const now = Date.now();
     const dirX = Math.cos(attacker.angle);

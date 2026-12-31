@@ -1,3 +1,4 @@
+import { generateCaveFormations, findCaveFormation } from '../src/world/underground/caveDetailMining.js';
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { CONFIG } from '../src/config/index.js';
@@ -27,6 +28,49 @@ describe('Mossy spring terrain and mining', () => {
   const rockAt = (x: number, y: number) =>
     generateCaveChunkRocks(seed, Math.floor(x / CAVE_CHUNK_SIZE), Math.floor(y / CAVE_CHUNK_SIZE), size)
       .find(r => r.x === x && r.y === y);
+
+  it('mines loose spring stones once per formation and respawns without changing collision or ore IDs', () => {
+    const e = getSurfaceCaveEntrances(seed, size)[0];
+    const sx = Math.floor(e.waterCaveX/CAVE_CHUNK_SIZE), sy = Math.floor(e.waterCaveY/CAVE_CHUNK_SIZE);
+    const ids = new Set<number>(), kinds = new Set<string>();
+    const service = new UndergroundService(seed, size);
+    const drops: string[] = [];
+    const ctx = { getDayCycleSnapshot: () => ({ dayNumber: 1 }), playersById: new Map(),
+      spawnGroundDrop: (item: string) => drops.push(item) } as never;
+    let mined = false;
+    for (let cx = sx-1; cx <= sx+1; cx++) for (let cy = sy-1; cy <= sy+1; cy++) {
+      const ores = generateCaveChunkRocks(seed, cx, cy, size);
+      const nodes = generateCaveFormations(seed, size, cx, cy, ores);
+      for (const n of nodes) {
+        assert.ok(!ids.has(n.id));
+        ids.add(n.id);
+        kinds.add(n.formation);
+        assert.equal(n.dropItemId, 'stone');
+        if (mined || n.formation !== 'slab') continue;
+        const player = { x: n.x-12, y: n.y, angle: 0, worldLayer: 'cave', score: 0 } as never;
+        if (!sampleCaveFieldAt(n.x-12,n.y,seed,size).walkable) continue;
+        const nearby = service.queryNearbyUndergroundRocks(player, 1, 1);
+        if (nearby.some(r => Math.hypot(r.x-n.x,r.y-n.y) < 160)) continue;
+        assert.ok(!nearby.some(r => r.id === n.id));
+        const swing = (amt: number) => service.handleUndergroundRockSwing(ctx, player, 32, amt, 1000);
+        assert.equal(swing(0).hitRock, false);
+        if (!swing(1).hitRock) continue;
+        const first = service.getAlteredCaveRocksNear(n.x,n.y)[0];
+        assert.equal(first.hp, first.maxHp-1);
+        assert.equal(swing(100).hitRock, true);
+        const dead = service.getAlteredCaveRocksNear(n.x,n.y)[0];
+        assert.ok(dead.destroyed && dead.id === first.id);
+        assert.ok(drops.length > 0 && drops.every(d => d === 'stone'));
+        assert.equal(findCaveFormation(seed,size,player,32,[n],new Map([[n.id,{...n,destroyedAt:1000}]])), undefined);
+        service.stepRockRespawns(ctx, 96000);
+        assert.deepEqual(service.getAlteredCaveRocksNear(n.x,n.y), []);
+        assert.equal(swing(1).hitRock, true);
+        mined = true;
+      }
+    }
+    assert.ok(mined);
+    assert.deepEqual([...kinds].sort(), ['basalt','gravel','islet','ledge','roots','shore','slab']);
+  });
 
   it('keeps the mining keys of distant normal and island rocks independent across reloads', () => {
     const stone = rockAt(265895, 206013)!;

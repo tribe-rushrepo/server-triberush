@@ -11,7 +11,7 @@ import { dispatchClientMessage, type MessageRouterContext } from '../src/websock
 test('Sky Walk requires a fresh admin grant and explicit boolean intent', async t => {
   const room = new WorldRoom(20261205, null);
   const ctx = room.getRoomContext();
-  const profile = { id: 'sky-tester', isAdmin: true, username: 'SkyTester', elo: 1200 };
+  const profile = { id: 'sky-tester', isAdmin: true, canUseAdminCmds: true, hasFrostPolearm: true, username: 'SkyTester', elo: 1200 };
   auth.setMemoryProfileForTest(profile);
   const p = room.joinPlayer(profile).player!;
   const toggle = (active = true) => toggleSkyWalk(ctx, p.id, active, () => true);
@@ -37,7 +37,7 @@ test('Sky Walk requires a fresh admin grant and explicit boolean intent', async 
     p.seatedBenchId = null;
     assert.equal(p.skyWalk, undefined);
   });
-  await t.test('normalizes diagonals, doubles sprint, ignores obstacles, blocks damage and ground actions', async () => {
+  await t.test('normalizes diagonals, doubles sprint, ignores obstacles, blocks damage and permits hotbar actions', async () => {
     p.kbVx = 300;
     const [first, duplicate] = await Promise.all([toggle(), toggle()]);
     assert.ok(first.ok && duplicate.ok);
@@ -61,10 +61,34 @@ test('Sky Walk requires a fresh admin grant and explicit boolean intent', async 
     assert.equal(stamina, p.stamina);
     ctx.combatService.applyEnvironmentalDamage(p, 999, 'test', {} as never);
     assert.equal(p.hp, hp);
-    const swing = t.mock.method(room, 'handleSwing', () => { throw Error('swing reached ground'); });
+    const swing = t.mock.method(room, 'handleSwing');
     await dispatchClientMessage({ worldRoom: room, playerId: p.id, hasJoinedWorld: () => true } as MessageRouterContext,
       { type: 'SWING', angle: 0 });
-    assert.equal(swing.mock.callCount(), 0);
+    assert.equal(swing.mock.callCount(), 1);
+    await dispatchClientMessage({ worldRoom: room, playerId: p.id, hasJoinedWorld: () => true } as MessageRouterContext,
+      { type: 'SELECT_SLOT', slot: 2 });
+    assert.equal(p.activeSlot, 2);
+    const socket = { worldRoom: room, playerId: p.id, hasJoinedWorld: () => true,
+      sendJsonToPlayer: (_id: string, data: { message: string }) => assert.fail(data.message) } as unknown as MessageRouterContext;
+    p.inventory[1] = { itemId: 'berry_red', count: 3 };
+    p.inventory[2] = { itemId: 'fiber', count: 7 };
+    const drag = (fromSlot: number, toSlot: number) => dispatchClientMessage(socket, {
+      type: 'MOVE_SLOT', fromSource: 'inventory', toSource: 'inventory', fromSlot, toSlot
+    });
+    await drag(1, 2);
+    assert.equal(p.inventory[1]?.itemId, 'fiber');
+    assert.equal(p.inventory[2]?.itemId, 'berry_red');
+    p.hunger = 25;
+    await dispatchClientMessage(socket, { type: 'USE_ITEM' });
+    assert.equal(p.inventory[2]?.count, 2);
+    assert.ok(p.hunger > 25);
+    // The same player must wait 60ms between MOVE_SLOT packets.
+    const afterDrag = Date.now() + 100;
+    const clock = t.mock.method(Date, 'now', () => afterDrag);
+    await drag(2, 3);
+    clock.mock.restore();
+    assert.equal(p.inventory[3]?.count, 2);
+    assert.equal(p.skyWalk?.mode, 'flying');
     const saved = buildSavedPlayerWorldState(ctx, p, start + 2000);
     assert.ok(Math.hypot(saved.x - x, saved.y - y) < .1);
     wall.mock.restore();
@@ -77,6 +101,23 @@ test('Sky Walk requires a fresh admin grant and explicit boolean intent', async 
     assert.equal(stepSkyWalk(ctx, p, landing + 1600), false);
     assert.ok(Math.hypot(p.x-tx, p.y-ty) >= 30);
     obstacle.mock.restore();
+  });
+  await t.test('flies with a granted polearm, attacks and teleports without landing', async () => {
+    const target = room.joinPlayer({ id: 'sky-target', username: 'Waypoint', elo: 1200 }).player!;
+    const cmd = (text: string, ms: number) => room.handleAdminSlashCommand(p.id, text, auth, undefined, Date.now() + ms);
+    assert.ok((await cmd('/polearm', 0)).ok);
+    await fly();
+    assert.ok(p.polearmStanceActive);
+    assert.ok((await cmd('/tp #' + target.shortId, 2500)).ok);
+    assert.equal(p.skyWalk?.mode, 'flying');
+    assert.ok(Math.hypot(p.x - target.x, p.y - target.y) <= 65);
+    p.lastSwingAt = 0;
+    assert.ok(room.handleSwing(p.id, Math.PI).ok);
+    assert.ok((await cmd('/polearm', 5000)).ok);
+    assert.equal(p.polearmStanceActive, false);
+    assert.ok((await cmd('/polearm', 7000)).ok);
+    await toggle(false);
+    stepSkyWalk(ctx, p, p.skyWalk!.since + 1700);
   });
   await t.test('expiry, revoked renewal and removal end protection', async () => {
     await fly();

@@ -1,3 +1,4 @@
+import { generateCaveFormations, findCaveFormation, type CaveFormation } from './caveDetailMining.js';
 import { CONFIG } from '../../config/index.js';
 import type {
   ActiveWorldPlayer,
@@ -31,6 +32,7 @@ import {
 } from './mineshaftGenerator.js';
 
 interface CaveChunkRecord {
+  formations?: CaveFormation[];
   readonly key: string;
   readonly cx: number;
   readonly cy: number;
@@ -465,6 +467,21 @@ export class UndergroundService {
       }
     }
 
+    // Give the original ore and stone nodes priority over loose scenery.
+    let detail: ReturnType<typeof findCaveFormation>;
+    if (!best && rockDmg > 0 && player.worldLayer === 'cave') {
+      const pad = reach + 240;
+      const nodes: CaveFormation[] = [];
+      for (let cx = Math.floor((player.x-pad)/CAVE_CHUNK_SIZE); cx <= Math.floor((player.x+pad)/CAVE_CHUNK_SIZE); cx++) {
+        for (let cy = Math.floor((player.y-pad)/CAVE_CHUNK_SIZE); cy <= Math.floor((player.y+pad)/CAVE_CHUNK_SIZE); cy++) {
+          const rec = this.getOrLoadCaveChunk(cx, cy, now);
+          rec.formations ??= generateCaveFormations(this.worldSeed, this.worldSize, cx, cy, rec.rocks);
+          nodes.push(...rec.formations);
+        }
+      }
+      detail = findCaveFormation(this.worldSeed, this.worldSize, player, reach, nodes, this.alteredCaveRocks);
+      best = detail?.node ?? null;
+    }
     if (!best) return { hitRock: false, blockedRock: null };
     if (rockDmg <= 0) {
       if (bestDot >= 0.45 && bestDist <= reach + best.radius + 6) {
@@ -484,14 +501,14 @@ export class UndergroundService {
       const dropItem: ItemId = best.dropItemId;
       const dropTotal = Math.max(1, best.dropCount);
       for (let d = 0; d < dropTotal; d++) {
-        ctx.spawnGroundDrop(dropItem, 1, best.x, best.y, undefined, undefined, false, undefined, layer, instanceId);
+        ctx.spawnGroundDrop(dropItem, 1, detail?.x ?? best.x, detail?.y ?? best.y, undefined, undefined, false, undefined, layer, instanceId);
       }
       if (best.bonusStoneDrops && best.bonusStoneDrops > 0) {
         for (let s = 0; s < best.bonusStoneDrops; s++) {
           ctx.spawnGroundDrop('stone', 1, best.x, best.y, undefined, undefined, false, undefined, layer, instanceId);
         }
       }
-      player.score += best.hasIron ? 18 : 8;
+      player.score += detail ? 1 : best.hasIron ? 18 : 8;
     }
 
     this.broadcastToLayer(
@@ -506,10 +523,10 @@ export class UndergroundService {
         hp: best.hp,
         maxHp: best.maxHp,
         destroyed: isDestroyed,
-        x: best.x,
-        y: best.y
+        x: detail?.x ?? best.x,
+        y: detail?.y ?? best.y
       },
-      { x: best.x, y: best.y, maxDist: 4200 }
+      detail ? undefined : { x: best.x, y: best.y, maxDist: 4200 }
     );
     return { hitRock: true, blockedRock: null };
   }
@@ -536,7 +553,7 @@ export class UndergroundService {
             x: rock.x,
             y: rock.y
           },
-          { x: rock.x, y: rock.y, maxDist: 4200 }
+          'formation' in rock ? undefined : { x: rock.x, y: rock.y, maxDist: 4200 }
         );
       }
     }

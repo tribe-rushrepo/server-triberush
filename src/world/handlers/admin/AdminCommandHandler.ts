@@ -1,3 +1,4 @@
+import { endSkyWalk } from './AdminSkyWalkHandler.js';
 import { CONFIG } from '../../../config/index.js';
 import { getItemDef, isBlueprintOnlyPlaceable } from '../../../data/items/index.js';
 import type { ActiveWorldPlayer } from '../../../models/types.js';
@@ -152,6 +153,7 @@ function teleportPlayerSafelyNear(
   if (mover.seatedBenchId) clearSeatedBenchForPlayer(ctx, mover, false);
   if (typeof mover.grabbedByAnimalId === 'number') releasePlayerFromGrabBiteCore(ctx, mover, false);
 
+  if (mover.skyWalk && destLayer !== 'surface') endSkyWalk(ctx, mover);
   const prevLayer = mover.worldLayer || 'surface';
   const prevInst = prevLayer === 'mineshaft' ? (mover.worldLayerInstanceId || 0) : 0;
   const nextInst = destLayer === 'mineshaft' ? destLayerInstanceId : 0;
@@ -160,7 +162,7 @@ function teleportPlayerSafelyNear(
   mover.worldLayerInstanceId = nextInst;
 
   // If destination player is sailing aboard a Pirate Ship (even mid-ocean), board mover safely onto that deck!
-  const targetBoat = destLayer === 'surface' && destBoatId ? ctx.placedBoats.get(destBoatId) : undefined;
+  const targetBoat = !mover.skyWalk && destLayer === 'surface' && destBoatId ? ctx.placedBoats.get(destBoatId) : undefined;
   if (targetBoat) {
     const baseLx = Number.isFinite(destBoatLocalX) ? (destBoatLocalX as number) : 0;
     const baseLy = Number.isFinite(destBoatLocalY) ? (destBoatLocalY as number) : 0;
@@ -198,7 +200,13 @@ function teleportPlayerSafelyNear(
   ];
   let safeX = destX;
   let safeY = destY;
-  if (destLayer === 'surface') {
+  if (mover.skyWalk?.mode === 'flying') {
+    const margin = CONFIG.PLAYER_RADIUS + 14;
+    const clamp = (v: number) => Math.max(margin, Math.min(CONFIG.WORLD_SIZE - margin, v));
+    safeX = clamp(destX + (destX > CONFIG.WORLD_SIZE / 2 ? -64 : 64));
+    safeY = clamp(destY);
+    mover.moveX = mover.moveY = 0;
+  } else if (destLayer === 'surface') {
     for (const [ox, oy] of offsets) {
       const cand = ctx.world.resolvePlayerPosition(destX + ox, destY + oy, CONFIG.PLAYER_RADIUS);
       const boatSafe = resolvePlayerOutOfBoats(
@@ -266,14 +274,14 @@ export async function handleAdminSlashCommandCore(params: {
   const now = params.now ?? Date.now();
   const cmd = parsed.command;
 
-  if (actor.skyWalk && !['ban', 'kick', 'unban', 'mute', 'unmute'].includes(cmd)) return { handled: true, ok: false };
+  if (actor.skyWalk && !['tp', 'polearm', 'ban', 'kick', 'unban', 'mute', 'unmute'].includes(cmd)) return { handled: true, ok: false };
   if (cmd === 'polearm') {
     if (!canPlayerUseFrostPolearm(actor)) return { handled: true, ok: false };
     const lastPolearmAt = adminCmdCooldownByPlayer.get(actor.id) || 0;
     if (now - lastPolearmAt < 500) return { handled: true, ok: false, command: cmd, error: 'Rate limited.' };
     adminCmdCooldownByPlayer.set(actor.id, now);
     const livePolearm = await authService.getPlayerByIdAsync(actor.id, undefined, true);
-    if (actor.skyWalk || !livePolearm || livePolearm.isBanned || !livePolearm.isAdmin || !livePolearm.hasFrostPolearm) {
+    if (!livePolearm || livePolearm.isBanned || !livePolearm.isAdmin || !livePolearm.hasFrostPolearm) {
       actor.hasFrostPolearm = false;
       actor.polearmStanceActive = false;
       return { handled: true, ok: false, command: cmd, error: 'Unauthorized.' };
@@ -478,7 +486,7 @@ export async function handleAdminSlashCommandCore(params: {
   }
 
   if (cmd === 'tp') {
-    if (actor.isDead || actor.skyWalk) {
+    if (actor.isDead) {
       notifyActor('Cannot /tp while dead.');
       return { handled: true, ok: false, command: cmd, error: 'Actor is dead.' };
     }
@@ -491,7 +499,7 @@ export async function handleAdminSlashCommandCore(params: {
       notifyActor('You are already at your own position.');
       return { handled: true, ok: false, command: cmd, error: 'Self teleport.' };
     }
-    if (resolved.target.isDead || resolved.target.skyWalk) {
+    if (resolved.target.isDead) {
       notifyActor(`Cannot /tp to dead player ${resolved.target.username}.`);
       return { handled: true, ok: false, command: cmd, error: 'Target is dead.' };
     }
