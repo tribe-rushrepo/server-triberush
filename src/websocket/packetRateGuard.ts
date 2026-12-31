@@ -5,6 +5,7 @@ const ACTION_COOLDOWNS_MS: Partial<Record<ClientMessage['type'], number>> = {
   JOIN_WORLD: 600,
   LEAVE_WORLD: 500,
   SWING: 120,
+  POLEARM_CAST: 140,
   BOW_ACTION: 60,
   CHAT_MESSAGE: 350,
   GRAB_STRUGGLE: 60,

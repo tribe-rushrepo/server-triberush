@@ -16,7 +16,8 @@ test('Sky Walk requires a fresh admin grant and explicit boolean intent', async 
   const p = room.joinPlayer(profile).player!;
   const toggle = (active = true) => toggleSkyWalk(ctx, p.id, active, () => true);
   const fly = async () => {
-    assert.equal((await toggle()).ok, true);
+    const result = await toggle();
+    assert.equal(result.ok, true, result.error);
     const start = p.skyWalk!.since;
     stepSkyWalk(ctx, p, start + 1850);
     assert.equal(p.skyWalk?.mode, 'flying');
@@ -96,7 +97,10 @@ test('Sky Walk requires a fresh admin grant and explicit boolean intent', async 
     assert.equal(p.skyWalk?.mode, 'landing');
     const landing = p.skyWalk!.since;
     const tx = p.x, ty = p.y;
-    const obstacle = t.mock.method(ctx.world, 'overlapsAnySolid', (a: number, b: number) => Math.hypot(a-tx, b-ty) < 30);
+    // Keep real obstacles in the landing search so the next takeoff is on legal terrain.
+    const overlaps = ctx.world.overlapsAnySolid.bind(ctx.world);
+    const obstacle = t.mock.method(ctx.world, 'overlapsAnySolid', (a: number, b: number, r: number) =>
+      Math.hypot(a-tx, b-ty) < 30 || overlaps(a, b, r));
     assert.equal(stepSkyWalk(ctx, p, landing + 1599), true);
     assert.equal(stepSkyWalk(ctx, p, landing + 1600), false);
     assert.ok(Math.hypot(p.x-tx, p.y-ty) >= 30);
@@ -106,7 +110,11 @@ test('Sky Walk requires a fresh admin grant and explicit boolean intent', async 
     const target = room.joinPlayer({ id: 'sky-target', username: 'Waypoint', elo: 1200 }).player!;
     const cmd = (text: string, ms: number) => room.handleAdminSlashCommand(p.id, text, auth, undefined, Date.now() + ms);
     assert.ok((await cmd('/polearm', 0)).ok);
+    const swingEnd = Date.now() + 250;
+    p.swingUntil = swingEnd;
     await fly();
+    assert.equal(p.swingUntil, swingEnd, 'Taking off cannot skip the active swing recovery');
+    p.swingUntil = 0;
     assert.ok(p.polearmStanceActive);
     assert.ok((await cmd('/tp #' + target.shortId, 2500)).ok);
     assert.equal(p.skyWalk?.mode, 'flying');

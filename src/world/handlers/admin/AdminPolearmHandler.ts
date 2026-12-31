@@ -1,11 +1,7 @@
-import { CONFIG } from '../../../config/index.js';
-import type { ItemCombatConfig } from '../../../data/items/index.js';
-import type { ActiveWorldPlayer, ItemId } from '../../../models/types.js';
 import { clearLimitlessStateForPlayer } from './AdminLimitlessHandler.js';
-import { emitInfinityDeflectFx, isPlayerProtectedByInfinity } from './LimitlessDestructionHelper.js';
-import { findOccludingWallOrClosedGate } from '../building/StructureWallOcclusionHelper.js';
-import { isSameWorldLayer } from '../../underground/UndergroundService.js';
-import { isPlayerOnSurfaceLayer } from '../player/playerStateGuards.js';
+import type { ActiveWorldPlayer, ItemId } from '../../../models/types.js';
+import { isPlayerGrabbedOrParalyzed } from '../player/playerStateGuards.js';
+import { resolvePolearmContact } from './PolearmContacts.js';
 import type { WorldRoomContext } from '../roomContext.js';
 
 export interface PolearmComboStageSpec {
@@ -24,11 +20,11 @@ export interface PolearmComboStageSpec {
  * and total damage applies the Admin boost over standard stone_spear (18).
  */
 export const POLEARM_COMBO_SPECS: Record<1 | 2 | 3 | 4 | 5, PolearmComboStageSpec> = {
-  1: { stage: 1, durationMs: 560, totalDmg: 36, reach: 162, knockback: 260, coneDotMin: 0.15 },
-  2: { stage: 2, durationMs: 680, totalDmg: 60, reach: 170, knockback: 290, fullCircle: true, coneDotMin: -1 },
-  3: { stage: 3, durationMs: 760, totalDmg: 56, reach: 196, knockback: 340, coneDotMin: 0.25 },
-  4: { stage: 4, durationMs: 880, totalDmg: 84, reach: 215, knockback: 380, coneDotMin: 0.18 },
-  5: { stage: 5, durationMs: 1200, totalDmg: 114, reach: 255, knockback: 450, coneDotMin: 0.28 }
+  1: { stage: 1, durationMs: 380, totalDmg: 36, reach: 162, knockback: 260, coneDotMin: 0.15 },
+  2: { stage: 2, durationMs: 510, totalDmg: 60, reach: 170, knockback: 290, fullCircle: true, coneDotMin: -1 },
+  3: { stage: 3, durationMs: 420, totalDmg: 56, reach: 196, knockback: 340, coneDotMin: 0.25 },
+  4: { stage: 4, durationMs: 740, totalDmg: 84, reach: 215, knockback: 380, coneDotMin: 0.18 },
+  5: { stage: 5, durationMs: 830, totalDmg: 114, reach: 255, knockback: 450, coneDotMin: 0.28 }
 };
 
 export const POLEARM_COMBO_RESET_IDLE_MS = 1800;
@@ -56,6 +52,8 @@ export function handleToggleAdminPolearmCore(
   if (nextActive && player.limitlessActive) {
     clearLimitlessStateForPlayer(ctx, player, false);
   }
+  if (player.polearmStanceActive === nextActive) return { ok: true, active: nextActive };
+  resetPolearmPower(player);
   player.polearmStanceActive = nextActive;
   player.polearmComboStage = 0;
   player.polearmLastAttackEndAt = 0;
@@ -76,19 +74,6 @@ export function handleToggleAdminPolearmCore(
   });
 
   return { ok: true, active: nextActive };
-}
-
-function buildCombatStatsForPolearmStage(spec: PolearmComboStageSpec): ItemCombatConfig {
-  return {
-    cooldownMs: spec.durationMs,
-    durationMs: spec.durationMs,
-    reach: spec.reach,
-    treeDmg: 0,
-    bushDmg: 0,
-    rockDmg: 0,
-    combatDmg: spec.totalDmg,
-    knockback: spec.knockback
-  };
 }
 
 /**
@@ -128,6 +113,22 @@ export function handleAdminPolearmSwingCore(
     player.angle = a;
   }
 
+  const state = power(player);
+  if (state.sealEnd && state.sealEnd <= now + 35) {
+    state.finisher = state.mode === 'guard' ? 'return' : 'flurry';
+    state.finisherEnd = now + 10000;
+    state.sealEnd = 0;
+  }
+  if (state.finisher && now < state.finisherEnd) {
+    const action = state.finisher;
+    const cast = finishers[action];
+    state.finisher = cast.next;
+    player.swingUntil = now + cast.duration;
+    player.polearmComboStage = 0;
+    queueHits(player, state, now, cast.times, cast.damage, cast.range, cast.cone, 250);
+    publish(ctx, player, state, action, now);
+    return { ok: true, swingHand: 1, toolId: 'admin_frost_polearm', durationMs: cast.duration };
+  }
   const lastEndAt = player.polearmLastAttackEndAt || 0;
   const prevStage = player.polearmComboStage || 0;
   const nextStageNum: 1 | 2 | 3 | 4 | 5 =
@@ -145,187 +146,177 @@ export function handleAdminPolearmSwingCore(
   const dirX = Math.cos(player.angle);
   const dirY = Math.sin(player.angle);
 
-  // Pick visual focal target (nearest enemy player or animal in range, else projected point)
-  let targetX = player.x + dirX * Math.min(148, spec.reach * 0.72);
-  let targetY = player.y + dirY * Math.min(148, spec.reach * 0.72);
-  let bestTargetDist = Infinity;
 
-  let nearbyPlayers = ctx.spatialGrid.queryNearby(
-    player.x,
-    player.y,
-    spec.reach + CONFIG.PLAYER_RADIUS * 3
-  );
-  if (nearbyPlayers.length <= 1 && ctx.playersById.size > 1) {
-    nearbyPlayers = Array.from(ctx.playersById.values());
+  if (state.layer !== layerOf(player)) {
+    resetPolearmPower(player);
+    return { ok: false };
   }
-
-  // Resolve PvP hits with full 360-deg ring support on N2 and extended Cryo reach on N1-N5
-  let pvpHits = 0;
-  const prevKills = player.pvpKills;
-  const pLayer = player.worldLayer || 'surface';
-  const pInst = pLayer === 'mineshaft' ? (player.worldLayerInstanceId || 0) : 0;
-  const combatCallbacks = {
-    onSpawnDrop: (itemId: ItemId, count: number, ox: number, oy: number, dur?: number) =>
-      ctx.spawnGroundDrop(itemId, count, ox, oy, undefined, undefined, false, dur, pLayer, pInst),
-    onBroadcastProximityEvent: (x: number, y: number, payload: Record<string, unknown>) =>
-      pLayer === 'surface'
-        ? ctx.broadcastProximityEvent(x, y, payload)
-        : ctx.undergroundService.broadcastToLayer(ctx, pLayer, pInst, payload, { x, y, maxDist: CONFIG.EVENT_AOI_RADIUS }),
-    onBroadcastGlobalEvent: (payload: Record<string, unknown>) => ctx.emitRosterEvent(payload),
-    onSendPlayerEvent: (pid: string, payload: Record<string, unknown>) =>
-      ctx.emitPlayerEvent(pid, payload),
-    onSyncInventory: (victim: ActiveWorldPlayer) => ctx.syncPlayerInventory(victim),
-    onPlayerDied: (victim: ActiveWorldPlayer) => {
-      ctx.clearPlayerInventoryPersistence(victim.id);
-      ctx.clearSessionResume(victim.id);
-    }
-  };
-
-  for (let i = 0; i < nearbyPlayers.length; i++) {
-    const target = nearbyPlayers[i];
-    if (target.id === player.id || target.isDead || target.isAirborneInViper || target.skyWalk) continue;
-    if (!isSameWorldLayer(player, target)) continue;
-    if (ctx.tribeManager.areAllies(player, target)) continue;
-    if (now - target.lastDamagedAt < CONFIG.HIT_IFRAME_MS) continue;
-    if (pLayer === 'surface' && findOccludingWallOrClosedGate(player.x, player.y, target.x, target.y, ctx.placedWalls.values(), ctx.placedStructures.values())) continue;
-
-    const dx = target.x - player.x;
-    const dy = target.y - player.y;
-    const dist = Math.hypot(dx, dy);
-    const maxReach = spec.reach + CONFIG.PLAYER_RADIUS;
-    if (dist > maxReach) continue;
-
-    const nx = dist > 0.001 ? dx / dist : dirX;
-    const ny = dist > 0.001 ? dy / dist : dirY;
-    const dot = nx * dirX + ny * dirY;
-    if (!spec.fullCircle && dot < spec.coneDotMin) continue;
-
-    if (dist < bestTargetDist) {
-      bestTargetDist = dist;
-      targetX = target.x;
-      targetY = target.y;
-    }
-
-    if (now < target.spawnProtectedUntil) {
-      ctx.emitPlayerEvent(player.id, {
-        type: 'ACTION_NOTICE',
-        message: 'Target has Spawn Protection',
-        x: Math.round(target.x),
-        y: Math.round(target.y)
-      });
-      continue;
-    }
-
-    if (isPlayerProtectedByInfinity(target)) {
-      emitInfinityDeflectFx(ctx, target, player.x, player.y);
-      continue;
-    }
-
-    if (now < player.spawnProtectedUntil) {
-      player.spawnProtectedUntil = 0;
-    }
-
-    player.combatUntil = now + CONFIG.COMBAT_MODE_MS;
-    target.combatUntil = now + CONFIG.COMBAT_MODE_MS;
-    target.lastDamagedAt = now;
-    target.hp = Math.max(0, target.hp - spec.totalDmg);
-    target.kbVx = nx * spec.knockback;
-    target.kbVy = ny * spec.knockback;
-    pvpHits += 1;
-
-    ctx.broadcastProximityEvent(target.x, target.y, {
-      type: 'PLAYER_HIT',
-      targetShortId: target.shortId,
-      attackerShortId: player.shortId,
-      damage: spec.totalDmg,
-      hp: target.hp,
-      maxHp: target.maxHp,
-      dirX: Number(nx.toFixed(3)),
-      dirY: Number(ny.toFixed(3)),
-      weaponId: 'admin_frost_polearm',
-      attackerCombatRemainingMs: Math.max(0, player.combatUntil - now),
-      targetCombatRemainingMs: Math.max(0, target.combatUntil - now)
-    });
-
-    ctx.syncPlayerInventory(player);
-    if (target.hp <= 0) {
-      player.pvpKills += 1;
-      player.score += 150;
-      const attackerLabel = player.tribeTag
-        ? `[${player.tribeTag}] ${player.username}`
-        : player.username;
-      const cause = `Eliminated by ${attackerLabel} with Cryo Sovereign Polearm`;
-      ctx.combatService.handlePlayerDeath(
-        target,
-        player,
-        cause,
-        combatCallbacks,
-        'Cryo Sovereign Polearm'
-      );
-    } else {
-      ctx.syncPlayerInventory(target);
-    }
+  const times = contacts[nextStageNum];
+  queueHits(player, state, now, times, spec.totalDmg / times.length, spec.reach, spec.coneDotMin, spec.knockback, nextStageNum);
+  if (state.sealEnd && state.mode === 'lance') {
+    state.progress++;
+    state.sealEnd = Math.min(state.sealEnd - 1800, state.progress >= 5 ? player.swingUntil : Infinity);
+    publish(ctx, player, state, 'charge', now);
   }
-
-  if (player.pvpKills > prevKills) {
-    ctx.emitRosterEvent({
-      type: 'LEADERBOARD_SYNC',
-      entries: ctx.getLeaderboardEntries()
-    });
-  }
-
-  const animalStats = buildCombatStatsForPolearmStage(spec);
-  const animalHits = isPlayerOnSurfaceLayer(player)
-    ? ctx.animalService.resolveMeleeAnimalHits(
-    player,
-    'admin_frost_polearm',
-    animalStats,
-    {
-      onSpawnDrop: (itemId, count, ox, oy) => ctx.spawnGroundDrop(itemId, count, ox, oy),
-      onBroadcastProximityEvent: (x, y, payload) => ctx.broadcastProximityEvent(x, y, payload),
-      onAnimalKilled: (killer, kind) => {
-        killer.animalKills += 1;
-        killer.score += 35;
-        const updatedTotem = ctx.totemService.recordAnimalKillForTribe(
-          killer.tribeId,
-          kind,
-          ctx.placedTotems.values()
-        );
-        if (updatedTotem) {
-          ctx.emitRosterEvent({
-            type: 'TOTEM_UPDATED',
-            totem: ctx.totemService.serializeTotem(updatedTotem)
-          });
-        }
-      }
-    },
-    now,
-    undefined,
-    undefined,
-    ctx.placedWalls.values(),
-    ctx.placedStructures.values()
-  )
-    : 0;
-
-  ctx.broadcastProximityEvent(player.x, player.y, {
-    type: 'POLEARM_COMBO_FX',
-    attackerShortId: player.shortId,
-    stage: nextStageNum,
-    angle: Number(player.angle.toFixed(4)),
-    x: Math.round(player.x * 10) / 10,
-    y: Math.round(player.y * 10) / 10,
-    targetX: Math.round(targetX * 10) / 10,
-    targetY: Math.round(targetY * 10) / 10,
-    durationMs: spec.durationMs
+  const reach = Math.min(spec.reach, nextStageNum === 5 ? 210 : 150);
+  broadcast(ctx, player, {
+    type: 'POLEARM_COMBO_FX', attackerShortId: player.shortId, stage: nextStageNum, angle: player.angle,
+    x: player.x, y: player.y, targetX: player.x + dirX * reach, targetY: player.y + dirY * reach, durationMs: spec.durationMs
   });
+  return { ok: true, swingHand: player.swingHand, toolId: 'admin_frost_polearm', stage: nextStageNum, durationMs: spec.durationMs };
+}
 
-  return {
-    ok: true,
-    swingHand: player.swingHand,
-    toolId: 'admin_frost_polearm',
-    stage: nextStageNum,
-    durationMs: spec.durationMs,
-    pvpHits,
-    animalHits
-  };
+const contacts = { 1: [125], 2: [110, 360], 3: [170], 4: [110, 350, 590], 5: [165, 390, 650] };
+const finishers = {
+  flurry: { times: [100, 335, 570], damage: 20, range: 240, cone: -0.15, duration: 740, next: 'backcut' },
+  backcut: { times: [210], damage: 65, range: 255, cone: -0.35, duration: 445, next: 'starshot' },
+  starshot: { times: [745], damage: 96, range: 420, cone: 0.968, duration: 1020, next: '' },
+  return: { times: [260], damage: 60, range: 230, cone: -1, duration: 450, next: '' }
+} as const;
+type Finisher = keyof typeof finishers | '';
+interface Power {
+  mode: 'guard' | 'lance' | 'none';
+  until: number;
+  boostedUntil: number;
+  nextPulse: number;
+  skillAt: number;
+  burstAt: number;
+  sealEnd: number;
+  progress: number;
+  finisher: Finisher;
+  finisherEnd: number;
+  layer: string;
+  hits: { at: number; spec: PolearmComboStageSpec; angle: number }[];
+}
+const powers = new WeakMap<ActiveWorldPlayer, Power>();
+const layerOf = (p: ActiveWorldPlayer) => (p.worldLayer || 'surface') + '/' + (p.worldLayerInstanceId || 0);
+
+function power(p: ActiveWorldPlayer): Power {
+  let s = powers.get(p);
+  if (!s) {
+    s = { mode: 'none', until: 0, boostedUntil: 0, nextPulse: 0, skillAt: 0, burstAt: 0,
+      sealEnd: 0, progress: 0, finisher: '', finisherEnd: 0, hits: [], layer: layerOf(p) };
+    powers.set(p, s);
+  }
+  return s;
+}
+
+export function resetPolearmPower(p: ActiveWorldPlayer) {
+  const old = powers.get(p);
+  if (!old) return;
+  powers.delete(p);
+  // Preserve cooldowns across switches, death and teleports within the session.
+  const fresh = power(p);
+  fresh.skillAt = old.skillAt;
+  fresh.burstAt = old.burstAt;
+}
+
+function broadcast(ctx: WorldRoomContext, p: ActiveWorldPlayer, event: Record<string, unknown>) {
+  if (!p.worldLayer || p.worldLayer === 'surface') ctx.broadcastProximityEvent(p.x, p.y, event);
+  else ctx.undergroundService.broadcastToLayer(ctx, p.worldLayer, p.worldLayerInstanceId || 0, event,
+    { x: p.x, y: p.y, maxDist: 1800 });
+}
+
+function publish(ctx: WorldRoomContext, p: ActiveWorldPlayer, s: Power, action: string, now: number) {
+  const left = (end: number) => Math.max(0, end - now);
+  broadcast(ctx, p, { type: 'POLEARM_POWER', shortId: p.shortId, x: p.x, y: p.y, angle: p.angle, action,
+    mode: s.mode, remaining: left(s.until), boost: left(s.boostedUntil), pulse: left(s.nextPulse),
+    skill: left(s.skillAt), burst: left(s.burstAt), seal: left(s.sealEnd), progress: s.progress,
+    finisher: s.finisher, window: left(s.finisherEnd), lock: left(p.swingUntil) });
+}
+
+function queueHits(p: ActiveWorldPlayer, s: Power, start: number, times: readonly number[],
+  damage: number, reach: number, cone: number, push: number, stage: PolearmComboStageSpec['stage'] = 1) {
+  times.forEach((offset, i) => {
+    s.hits.push({ at: start + offset, angle: p.angle, spec: { stage, durationMs: times[times.length - 1],
+      totalDmg: damage, reach, coneDotMin: cone, fullCircle: cone === -1, knockback: i === times.length - 1 ? push : 0 } });
+  });
+  s.hits.sort((a, b) => a.at - b.at);
+}
+
+function eligible(p: ActiveWorldPlayer, now: number) {
+  return canPlayerUseFrostPolearm(p) && p.polearmStanceActive && !p.isDead && !p.limitlessActive &&
+    !p.aboardTankId && !p.aboardViperId && !isPlayerGrabbedOrParalyzed(p, now);
+}
+
+export function castPolearm(ctx: WorldRoomContext, id: string, kind: 'guard' | 'lance' | 'burst', angle: number, now = Date.now()) {
+  const p = ctx.playersById.get(id);
+  if (!p || !eligible(p, now) || !Number.isFinite(angle) || p.seatedBenchId || now < p.swingUntil - 35) return false;
+  const s = power(p);
+  if (s.sealEnd || s.finisher || (kind === 'burst' ? now < s.burstAt : now < s.skillAt)) return false;
+  if (kind === 'burst' && (s.mode === 'none' || now >= s.until || (s.mode === 'guard' && s.boostedUntil > 0))) return false;
+  p.angle = Math.atan2(Math.sin(angle), Math.cos(angle));
+  p.polearmComboStage = 0;
+  p.polearmLastAttackEndAt = 0;
+  s.progress = 0;
+  s.layer = layerOf(p);
+  if (kind !== 'burst') {
+    s.mode = kind;
+    s.until = now + (kind === 'guard' ? 20000 : 15000);
+    s.nextPulse = kind === 'guard' ? now + 2000 : 0;
+    s.skillAt = now + 4000;
+    s.boostedUntil = 0;
+    p.swingUntil = now + 275;
+    queueHits(p, s, now, [125], 24, 210, -1, 50);
+    publish(ctx, p, s, kind, now);
+  } else {
+    s.burstAt = now + 18000;
+    if (s.mode === 'guard') {
+      s.until += 20000;
+      s.boostedUntil = now + 20000;
+      s.burstAt = s.boostedUntil;
+      s.sealEnd = now + 1200;
+      p.swingUntil = s.sealEnd;
+      queueHits(p, s, now, [740], 58, 230, -1, 85);
+      publish(ctx, p, s, 'garden', now);
+    } else {
+      s.until += 14000;
+      s.sealEnd = now + 14000;
+      p.swingUntil = now + 1500;
+      queueHits(p, s, now, [1110], 95, 265, -1, 130);
+      publish(ctx, p, s, 'winter', now);
+    }
+  }
+  return true;
+}
+
+// Run after movement and spatial-grid rebuild, including actors above the canopy.
+export function stepPolearmPowers(ctx: WorldRoomContext, now: number) {
+  for (const p of ctx.playersById.values()) {
+    const s = powers.get(p);
+    if (!s) continue;
+    if (!eligible(p, now) || s.layer !== layerOf(p)) {
+      if (s.mode !== 'none' || s.hits.length || s.finisher) {
+        resetPolearmPower(p);
+        publish(ctx, p, power(p), 'reset', now);
+      } else s.layer = layerOf(p);
+      continue;
+    }
+    if (s.sealEnd && now >= s.sealEnd && now >= p.swingUntil - 35) {
+      s.finisher = s.mode === 'guard' ? 'return' : 'flurry';
+      s.finisherEnd = now + 10000;
+      s.sealEnd = 0;
+      publish(ctx, p, s, 'ready', now);
+    }
+    if (s.finisher && now >= s.finisherEnd) {
+      s.finisher = '';
+      publish(ctx, p, s, 'expired', now);
+    }
+    if (s.nextPulse && s.nextPulse <= now && s.nextPulse <= s.until) {
+      const count = s.nextPulse <= s.boostedUntil ? 3 : 2;
+      queueHits(p, s, s.nextPulse, count === 3 ? [0, 230, 460] : [0, 230], 12, 230, -1, 12);
+      s.nextPulse += 2000;
+      if (s.nextPulse <= now) s.nextPulse = now + 2000;
+      publish(ctx, p, s, 'pulse', now);
+    }
+    if (s.until && now >= s.until) {
+      s.mode = 'none';
+      s.until = s.nextPulse = s.boostedUntil = 0;
+      publish(ctx, p, s, 'end', now);
+    }
+    while (s.hits.length && s.hits[0].at <= now) {
+      const hit = s.hits.shift()!;
+      if (now - hit.at < 500) resolvePolearmContact(ctx, p, hit.spec, hit.angle, hit.at);
+    }
+  }
 }

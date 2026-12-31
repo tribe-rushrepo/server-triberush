@@ -1,3 +1,4 @@
+import { castPolearm } from '../world/handlers/admin/AdminPolearmHandler.js';
 import type { WebSocket } from 'ws';
 import { toggleSkyWalk, skyWalkRoster, SKY_WALK_GRANT } from '../world/handlers/admin/AdminSkyWalkHandler.js';
 import { CONFIG } from '../config/index.js';
@@ -280,6 +281,10 @@ export async function dispatchClientMessage(
         msg.seq,
         msg.dt
       );
+      return;
+    }
+    case 'POLEARM_CAST': {
+      castPolearm(worldRoom.getRoomContext(), playerId, msg.kind, msg.angle);
       return;
     }
     case 'SWING': {

@@ -10,7 +10,7 @@ import {
   getBoatDeckHalfWidthAtLocalX,
   resolvePlayerOutOfBoats
 } from '../../pirateBoatCollision.js';
-import { canPlayerUseFrostPolearm, handleToggleAdminPolearmCore } from './AdminPolearmHandler.js';
+import { canPlayerUseFrostPolearm, resetPolearmPower, handleToggleAdminPolearmCore } from './AdminPolearmHandler.js';
 import { handleToggleLimitlessAsync } from './AdminLimitlessHandler.js';
 import { handleAdminGiveBarrettAsync, isBarrettAlias } from './AdminBarrettHandler.js';
 import { handleAdminSummonTankAsync, isTankSummonAlias } from './AdminTankHandler.js';
@@ -153,6 +153,7 @@ function teleportPlayerSafelyNear(
   if (mover.seatedBenchId) clearSeatedBenchForPlayer(ctx, mover, false);
   if (typeof mover.grabbedByAnimalId === 'number') releasePlayerFromGrabBiteCore(ctx, mover, false);
 
+  resetPolearmPower(mover);
   if (mover.skyWalk && destLayer !== 'surface') endSkyWalk(ctx, mover);
   const prevLayer = mover.worldLayer || 'surface';
   const prevInst = prevLayer === 'mineshaft' ? (mover.worldLayerInstanceId || 0) : 0;

@@ -170,14 +170,15 @@ export class AnimalService {
     leatherRollOverride?: number,
     featherRollOverride?: number,
     placedWalls?: Iterable<WorldPlacedWall>,
-    placedStructures?: Iterable<WorldPlacedStructure>
+    placedStructures?: Iterable<WorldPlacedStructure>,
+    polearm?: { angle: number; coneDotMin: number }
   ): number {
     if (attacker.isDead || stats.combatDmg <= 0) return 0;
 
-    const dirX = Math.cos(attacker.angle);
-    const dirY = Math.sin(attacker.angle);
+    const dirX = Math.cos(polearm?.angle ?? attacker.angle);
+    const dirY = Math.sin(polearm?.angle ?? attacker.angle);
     const isSpear = weaponId === 'wooden_spear' || weaponId === 'stone_spear';
-    const effectiveReach =
+    const effectiveReach = polearm ? stats.reach :
       weaponId === 'bare_hands'
         ? Math.min(stats.reach, 52)
         : isSpear
@@ -215,7 +216,7 @@ export class AnimalService {
       const inSpearCorridor =
         isSpear && proj > 0 && proj <= maxReach && perpDist <= animal.radius + 16;
       const isPointBlank = dist <= CONFIG.PLAYER_RADIUS + animal.radius + 4;
-      if (!isPointBlank && dot < 0.3 && !inSpearCorridor) continue;
+      if (polearm ? dot < polearm.coneDotMin : !isPointBlank && dot < 0.3 && !inSpearCorridor) continue;
       if (
         placedWalls &&
         placedStructures &&
@@ -229,7 +230,7 @@ export class AnimalService {
 
       const specForKb = ANIMAL_SPECIES[animal.kind];
       const kbResist = Math.max(0, Math.min(0.95, specForKb.knockbackResist ?? 0));
-      const kbSpeed = (stats.knockback || 210) * 0.42 * (1 - kbResist);
+      const kbSpeed = (polearm ? (stats.knockback ?? 210) : (stats.knockback || 210)) * 0.42 * (1 - kbResist);
       animal.kbVx = nx * kbSpeed;
       animal.kbVy = ny * kbSpeed;
 

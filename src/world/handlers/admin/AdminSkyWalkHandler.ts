@@ -145,7 +145,8 @@ export async function toggleSkyWalk(
   if (p.grabbedByAnimalId != null) releasePlayerFromGrabBiteCore(ctx, p, false, now);
   clearMotion(p);
   p.bowChargeStartedAt = undefined;
-  p.swingUntil = p.venomUntil = p.electrifiedUntil = p.domainParalyzedUntil = p.domainDamageAmpUntil = 0;
+  if (!p.polearmStanceActive) p.swingUntil = 0;
+  p.venomUntil = p.electrifiedUntil = p.domainParalyzedUntil = p.domainDamageAmpUntil = 0;
   p.hasSkyWalk = true;
   p.skyWalk = { mode: 'rising', since: now, safeX: p.x, safeY: p.y, expiresAt, reviewAt: now + REVIEW_MS };
   publish(ctx, p);

@@ -507,6 +507,7 @@ export const ClientMessageSchema = z.discriminatedUnion('type', [
   LeaveWorldSchema,
   InputStateSchema,
   SwingSchema,
+  z.object({ type: z.literal('POLEARM_CAST'), kind: z.enum(['guard', 'lance', 'burst']), angle: z.number().finite() }),
   SelectSlotSchema,
   PickupOrHarvestSchema,
   DropHeldItemSchema,

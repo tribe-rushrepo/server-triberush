@@ -3,7 +3,7 @@ import test from 'node:test';
 import { CONFIG } from '../src/config/index.js';
 import { getItemDef } from '../src/data/items/index.js';
 import { WorldRoom } from '../src/world/WorldRoom.js';
-import { POLEARM_COMBO_SPECS } from '../src/world/handlers/admin/AdminPolearmHandler.js';
+import { POLEARM_COMBO_SPECS, castPolearm, stepPolearmPowers } from '../src/world/handlers/admin/AdminPolearmHandler.js';
 
 function createTestRoom() {
   const room = new WorldRoom(20261203, null);
@@ -161,6 +161,8 @@ test('Phase 17: Admin Cryo Polearm enforces per-admin SQL grant, strict animatio
   assert.equal(n1.ok, true);
   assert.equal(n1.toolId, 'admin_frost_polearm');
   assert.equal(n1.durationMs, POLEARM_COMBO_SPECS[1].durationMs);
+  assert.equal(dummyTarget.hp, 100, 'No damage before the thrust makes contact');
+  stepPolearmPowers(room.getRoomContext(), grantedAdmin.lastSwingAt + 125);
   assert.equal(dummyTarget.hp, 100 - POLEARM_COMBO_SPECS[1].totalDmg);
 
   const earlySpam = room.handleSwing(grantedAdmin.id, 0);
@@ -183,6 +185,9 @@ test('Phase 17: Admin Cryo Polearm enforces per-admin SQL grant, strict animatio
   const n2 = room.handleSwing(grantedAdmin.id, 0);
   assert.equal(n2.ok, true);
   assert.equal(n2.durationMs, POLEARM_COMBO_SPECS[2].durationMs);
+  stepPolearmPowers(room.getRoomContext(), grantedAdmin.lastSwingAt + 110);
+  assert.equal(dummyTarget.hp, 70);
+  stepPolearmPowers(room.getRoomContext(), grantedAdmin.lastSwingAt + 360);
   assert.equal(dummyTarget.hp, 100 - POLEARM_COMBO_SPECS[2].totalDmg);
 
   // 5. Verify zero ground-drop leak when grantedAdmin dies
@@ -208,4 +213,88 @@ test('Phase 17: Admin Cryo Polearm enforces per-admin SQL grant, strict animatio
   });
   assert.equal(grantedAdmin.polearmStanceActive, false);
   assert.equal(room.groundDrops.size, 0, 'Admin polearm must NEVER drop on ground on death');
+});
+
+test('Snowguard follows the player, pulses twice, then gains a third pulse and twenty extra seconds', () => {
+  const { room, proximityEvents } = createTestRoom();
+  const ctx = room.getRoomContext();
+  const join = (name: string, admin: boolean) => room.joinPlayer({
+    id: name, username: name, elo: 1200, isAdmin: admin, hasFrostPolearm: admin, isBanned: false
+  }).player!;
+  const p = join('Caster', true);
+  const target = join('Sparring', false);
+  const start = Date.now();
+  p.x = p.y = target.y = CONFIG.SPAWN_CENTER;
+  target.x = p.x + 460;
+  target.spawnProtectedUntil = p.spawnProtectedUntil = 0;
+  assert.equal(castPolearm(ctx, p.id, 'guard', 0, start), false);
+  assert.ok(room.handleToggleAdminPolearm(p.id, true).ok);
+  assert.equal(castPolearm(ctx, target.id, 'guard', 0, start), false);
+  assert.ok(castPolearm(ctx, p.id, 'guard', 0, start));
+  stepPolearmPowers(ctx, start + 125);
+  assert.equal(target.hp, 100);
+  p.x += 340;
+  for (const t of [2000, 2230, 2460]) stepPolearmPowers(ctx, start + t);
+  assert.equal(target.hp, 76);
+  assert.ok(castPolearm(ctx, p.id, 'burst', 0, start + 2600));
+  assert.equal(castPolearm(ctx, p.id, 'burst', 0, start + 2700), false);
+  assert.equal(proximityEvents.find(e => e.payload.action === 'garden')?.payload.remaining, 37400);
+  target.x += 500;
+  stepPolearmPowers(ctx, start + 3340);
+  target.x -= 500;
+  for (const t of [4000, 4230, 4460]) stepPolearmPowers(ctx, start + t);
+  assert.equal(target.hp, 40);
+  p.hasFrostPolearm = false;
+  stepPolearmPowers(ctx, start + 6000);
+  assert.equal(target.hp, 40);
+});
+
+test('Winterfall unlocks three consecutive basic attacks without recasting the skill', t => {
+  const { room, proximityEvents } = createTestRoom();
+  const ctx = room.getRoomContext();
+  const p = room.joinPlayer({ id: 'Lance', username: 'Lance', elo: 1200,
+    isAdmin: true, hasFrostPolearm: true, isBanned: false }).player!;
+  let now = Date.now();
+  t.mock.method(Date, 'now', () => now);
+  assert.ok(room.handleToggleAdminPolearm(p.id, true).ok);
+  assert.equal(castPolearm(ctx, p.id, 'burst', 0), false);
+  assert.ok(castPolearm(ctx, p.id, 'lance', 0));
+  now += 300;
+  assert.ok(castPolearm(ctx, p.id, 'burst', 0));
+  now += 1500;
+  stepPolearmPowers(ctx, now);
+  for (const ms of [380, 510, 420, 740, 830, 740, 445, 1020]) {
+    const hit = room.handleSwing(p.id, 0);
+    assert.equal(hit.durationMs, ms);
+    assert.equal(room.handleSwing(p.id, 0).ok, false);
+    now += ms;
+    stepPolearmPowers(ctx, now);
+  }
+  assert.deepEqual(proximityEvents.filter(e => e.payload.type === 'POLEARM_POWER')
+    .map(e => e.payload.action).slice(-4), ['ready', 'flurry', 'backcut', 'starshot']);
+  assert.equal(room.handleSwing(p.id, 0).durationMs, 380);
+});
+
+test('All ten contacts clear damage immunity and retain the full polearm damage budget', t => {
+  const { room, proximityEvents } = createTestRoom();
+  const ctx = room.getRoomContext();
+  const p = room.joinPlayer({ id: 'quick', username: 'Quick', elo: 1200,
+    isAdmin: true, hasFrostPolearm: true, isBanned: false }).player!;
+  const target = room.joinPlayer({ id: 'tough', username: 'Tough', elo: 1200, isAdmin: false, isBanned: false }).player!;
+  p.x = p.y = target.y = CONFIG.SPAWN_CENTER;
+  target.x = p.x + 100;
+  p.spawnProtectedUntil = target.spawnProtectedUntil = 0;
+  target.hp = target.maxHp = 1000;
+  let now = Date.now();
+  t.mock.method(Date, 'now', () => now);
+  assert.ok(room.handleToggleAdminPolearm(p.id, true).ok);
+  for (const duration of [380, 510, 420, 740, 830]) {
+    const attack = room.handleSwing(p.id, 0);
+    assert.equal(attack.durationMs, duration);
+    for (let elapsed = 0; elapsed < duration; elapsed += 25) stepPolearmPowers(ctx, now + elapsed);
+    now += duration;
+  }
+  assert.deepEqual(proximityEvents.filter(e => e.payload.type === 'PLAYER_HIT').map(e => e.payload.damage),
+    [36, 30, 30, 56, 28, 28, 28, 38, 38, 38]);
+  assert.equal(target.hp, 650);
 });

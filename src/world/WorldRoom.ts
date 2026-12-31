@@ -1,3 +1,4 @@
+import { stepPolearmPowers } from './handlers/admin/AdminPolearmHandler.js';
 import { CONFIG } from '../config/index.js';
 import type {
   ActiveWorldPlayer, BlueprintPlacementMode, BlueprintTargetKind, BrokenTotemCollapseZone, DayCycleSnapshot, DayPhaseName, InventorySlotItem,
@@ -645,6 +646,7 @@ export class WorldRoom {
 
     if (this.serverTick >= 40 && !this.npcTribeService.hasRolledInitialSpawns) this.npcTribeService.rollDailyNpcTribeSpawns(this.ctx, this.dayNumber, now);
     stepPlayersAndWorldCore(this.ctx, dt, now, this.serverTick, Boolean(this.onSendPlayerEvent), currPhase);
+    stepPolearmPowers(this.ctx, now);
 
     if (this.serverTick % 20 === 0) checkpointDirtyPlayerInventories(this.ctx, this.onPersistPlayerInventory, now);
     if (now - this.lastLeaderboardSyncAt >= CONFIG.LEADERBOARD_SYNC_INTERVAL_MS) {
