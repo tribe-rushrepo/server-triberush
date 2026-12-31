@@ -32,13 +32,13 @@ function findOpenMainlandSpot(room: WorldRoom): { x: number; y: number } {
   return { x: CONFIG.SPAWN_CENTER + 3400, y: CONFIG.SPAWN_CENTER };
 }
 
-test('75% continent NPC bases and 50% Roaming NPC Warbands spawn cleanly across Oak and Snow continents with faceless Leader + Spear + Bow roster and 18-byte binary encoding', () => {
+test('75% continent NPC bases and 70% Roaming NPC Warbands spawn cleanly across Oak and Snow continents with faceless Leader + Spear + Bow roster and 18-byte binary encoding', () => {
   const room = new WorldRoom(20269971, null);
   const ctx = room.getRoomContext();
   const now = Date.now();
 
   assert.equal(CONFIG.NPC_TRIBE_SPAWN_CHANCE, 0.75);
-  assert.equal(CONFIG.NPC_ROAMING_WARBAND_SPAWN_CHANCE, 0.50);
+  assert.equal(CONFIG.NPC_ROAMING_WARBAND_SPAWN_CHANCE, 0.70);
   assert.equal(CONFIG.NPC_TRIBE_MAX_SNOW_CONTINENT_BASES, 3);
   assert.equal(CONFIG.NPC_TRIBE_MAX_WORLD_BASES, 54);
 

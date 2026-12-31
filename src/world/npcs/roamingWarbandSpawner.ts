@@ -209,7 +209,7 @@ export function spawnRoamingWarbandAt(
 }
 
 /**
- * 50% Continent Spawn Roll for Roaming NPC Tribe Warbands across all 9 Continents (5 Oak + 4 Snow).
+ * 70% Continent Spawn Roll for Roaming NPC Tribe Warbands across all 9 Continents (5 Oak + 4 Snow).
  */
 export function rollRoamingWarbandsForContinents(
   ctx: WorldRoomContext,
