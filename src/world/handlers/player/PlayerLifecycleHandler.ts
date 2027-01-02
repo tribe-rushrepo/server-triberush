@@ -1,6 +1,7 @@
 import { endSkyWalk, stepSkyWalk } from '../admin/AdminSkyWalkHandler.js';
 import { MARBLE_PALETTE_ORDER, resolveAuthorizedMarbleColorIndex } from '../../../models/types.js';
 import { CONFIG } from '../../../config/index.js';
+import { stepLoadedRoofAgingCore } from '../../roofAgingHelper.js';
 import { getItemDef, isBlueprintOnlyPlaceable } from '../../../data/items/index.js';
 import { restoreRespawnTentOnJoinCore } from '../building/SurvivalTentHandler.js';
 import type {
@@ -585,6 +586,7 @@ export function stepPlayersAndWorldCore(
     stepResourceRegrowthAndDrops(ctx, now);
     stepDormantTotemsAndCollapseZonesCore(ctx, now);
     ctx.undergroundService.stepRockRespawns(ctx, now);
+    stepLoadedRoofAgingCore(ctx, 1000, now);
   }
 
   ctx.spatialGrid.clear();

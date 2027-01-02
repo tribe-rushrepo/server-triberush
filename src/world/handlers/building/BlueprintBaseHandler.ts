@@ -12,6 +12,7 @@ import {
 import { deployFloorTilesFromBlueprintCore, getEffectiveStructureTiles } from './BenchAndFloorHandler.js';
 import { getWallDefaultMaxHp, getWallDefaultThickness, registerWallCollidersBatchCore } from './StructuralWallHelper.js';
 import { recomputeAndSyncStructuralBuildingsCore } from './StructuralBuildingDamageHandler.js';
+import { collectRoofAgesForTotem, restoreRoofAgesAfterDeploy } from '../../roofAgingHelper.js';
 import type {
   InventorySlotItem,
   RotationQuarter,
@@ -504,6 +505,7 @@ export function handleLoadBlueprintBuildCore(
     ...(removedFarmlandKeys.length > 0 ? { removedFarmlandKeys } : {})
   });
   recomputeAndSyncStructuralBuildingsCore(ctx, { suppressCollapseVfx: true });
+  restoreRoofAgesAfterDeploy(ctx, cx, cy, consumed.roofAges);
 
   // Directly save standing base from already-constructed arrays (zero full-world rescan, 1 vault flush!)
   ctx.blueprintService.saveSlot({
@@ -516,6 +518,7 @@ export function handleLoadBlueprintBuildCore(
     farmland: deployedFarmland,
     floorTiles: deployedFloorTiles,
     obsidianSpires: deployedSpires,
+    roofAges: collectRoofAgesForTotem(ctx, totem),
     now
   });
   syncTribeBlueprintToOnlineMembers(ctx, tribe.id);

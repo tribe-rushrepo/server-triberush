@@ -1,3 +1,9 @@
+export interface SavedBlueprintRoofAgeItem {
+  dx: number;
+  dy: number;
+  roofAgeMs: number;
+}
+
 export interface CompletedBuildingStructure {
   id: number;
   ownerId: string;
@@ -12,4 +18,5 @@ export interface CompletedBuildingStructure {
   townhallPillarId: number | null;
   cx: number;
   cy: number;
+  roofAgeMs?: number;
 }

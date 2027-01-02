@@ -1,3 +1,4 @@
+import type { SavedBlueprintRoofAgeItem } from './structuralTypes.js';
 export * from './tankTypes.js';
 export * from './viperTypes.js';
 export * from './obsidianSpireTypes.js';
@@ -482,6 +483,7 @@ export interface SavedBaseBlueprintSlot {
   farmland?: SavedBlueprintFarmlandItem[];
   floorTiles?: SavedBlueprintFloorTileItem[];
   obsidianSpires?: SavedBlueprintObsidianSpireItem[];
+  roofAges?: SavedBlueprintRoofAgeItem[];
   savedAt: number;
 }
 

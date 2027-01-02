@@ -2,8 +2,8 @@ import fs from 'fs';
 import path from 'path';
 import { CONFIG } from '../config/index.js';
 import type {
-  ActiveWorldPlayer, BlueprintStoredBuilds, ItemId, SavedBaseBlueprintSlot, WorldFarmlandTile,
-  WorldFloorTile, WorldPlacedChest, WorldPlacedObsidianSpire, WorldPlacedStructure,
+  ActiveWorldPlayer, BlueprintStoredBuilds, ItemId, SavedBaseBlueprintSlot, SavedBlueprintRoofAgeItem,
+  WorldFarmlandTile, WorldFloorTile, WorldPlacedChest, WorldPlacedObsidianSpire, WorldPlacedStructure,
   WorldPlacedTorch, WorldPlacedTotem, WorldPlacedWall
 } from '../models/types.js';
 import type { TotemService } from './TotemService.js';
@@ -593,9 +593,10 @@ export class BlueprintService {
     farmland?: WorldFarmlandTile[];
     floorTiles?: WorldFloorTile[];
     obsidianSpires?: WorldPlacedObsidianSpire[];
+    roofAges?: SavedBlueprintRoofAgeItem[];
     now: number;
   }): SavedBaseBlueprintSlot {
-    const { ownerId, totem, walls, structures, chests, torches, farmland, floorTiles, obsidianSpires, now } = params;
+    const { ownerId, totem, walls, structures, chests, torches, farmland, floorTiles, obsidianSpires, roofAges, now } = params;
     const anchorX = typeof totem.claimX === 'number' ? totem.claimX : totem.x;
     const anchorY = typeof totem.claimY === 'number' ? totem.claimY : totem.y;
     const slot: SavedBaseBlueprintSlot = {
@@ -675,6 +676,7 @@ export class BlueprintService {
             }))
           }
         : {}),
+      ...(roofAges && roofAges.length > 0 ? { roofAges } : {}),
       savedAt: now
     };
     this.slotsByOwnerId.set(ownerId, slot);

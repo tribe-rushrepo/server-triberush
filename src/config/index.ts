@@ -246,6 +246,8 @@ export const CONFIG = {
   // Phase 22 Farming System: Day-Cycle Strict Water-Only Growth & Nerfed 64-Tile Cap
   // 1 Full Day Cycle = DAY_CYCLE_TICKS (24000) / TICK_RATE_HZ (20) = 1,200,000 ms (20 min)
   DAY_CYCLE_MS: 1_200_000,
+  ROOF_DECAY_FULL_DAYS: 14,
+  ROOF_DECAY_FULL_MS: 14 * 1_200_000, // 14 full loaded in-game days (Fresh Green -> Aged Brown)
   WOODEN_HOE_REACH_RADIUS: 128,
   STONE_HOE_REACH_RADIUS: 148,
   PICKAXE_SOIL_BREAK_RADIUS: 132,

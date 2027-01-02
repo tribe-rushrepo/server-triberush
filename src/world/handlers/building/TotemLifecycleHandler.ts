@@ -1,4 +1,5 @@
 import { CONFIG } from '../../../config/index.js';
+import { collectRoofAgesForTotem } from '../../roofAgingHelper.js';
 import type {
   ActiveWorldPlayer,
   BrokenTotemCollapseZone,
@@ -15,6 +16,7 @@ import type {
 import type { BlueprintSlotSummary } from '../../BlueprintService.js';
 import { findUndergroundPortalOverlappingSquare } from '../../underground/portalClearingsAndColliders.js';
 import { packFloorTilesInTotemCore } from './BenchAndFloorHandler.js';
+import { recomputeAndSyncStructuralBuildingsCore } from './StructuralBuildingDamageHandler.js';
 import { isPlayerOnSurfaceLayer } from '../player/playerStateGuards.js';
 import type { WorldRoomContext } from '../roomContext.js';
 
@@ -342,6 +344,7 @@ export function syncStandingBaseAutosaveCore(
     farmland,
     floorTiles,
     obsidianSpires,
+    roofAges: collectRoofAgesForTotem(ctx, totem),
     now
   });
 
@@ -457,6 +460,7 @@ export function packAndVanishTribeBaseCore(
     }
   }
   packFloorTilesInTotemCore(ctx, totem, tribeId);
+  recomputeAndSyncStructuralBuildingsCore(ctx);
   for (const sp of Array.from(ctx.placedObsidianSpires.values())) {
     if (sp.tribeId === tribeId && ctx.totemService.isPointInsideTotem(totem, sp.x, sp.y, -16)) {
       ctx.adminObsidianSpireService.removeSpireEntity(ctx, sp);
@@ -681,6 +685,7 @@ export function stepDormantTotemsAndCollapseZonesCore(
   }
 
   if (collapseRemoved) {
+    recomputeAndSyncStructuralBuildingsCore(ctx);
     ctx.emitRosterEvent({
       type: 'TOTEM_COLLAPSE_SYNC',
       zones: Array.from(ctx.brokenTotemZones.values())

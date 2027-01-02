@@ -44,13 +44,8 @@ interface RawBuildingCandidate {
   cy: number;
 }
 
-function ownerGroupKey(ownerId: string, tribeId: string | null): string {
-  return tribeId ? `T:${tribeId}` : `P:${ownerId}`;
-}
-
-function floorKeyForCell(col: number, row: number): string {
-  return `${col * TILE + TILE / 2},${row * TILE + TILE / 2}`;
-}
+function ownerGroupKey(ownerId: string, tribeId: string | null): string { return tribeId ? `T:${tribeId}` : `P:${ownerId}`; }
+function floorKeyForCell(col: number, row: number): string { return `${col * TILE + TILE / 2},${row * TILE + TILE / 2}`; }
 
 function serializeSignature(buildings: ReadonlyMap<number, CompletedBuildingStructure>): string {
   const arr = Array.from(buildings.values()).sort((a, b) => a.id - b.id);
@@ -75,14 +70,9 @@ export class StructuralRoofEngine {
     this.nextBuildingId = 1;
   }
 
-  public getNextBuildingId(): number {
-    return this.nextBuildingId;
-  }
-
+  public getNextBuildingId(): number { return this.nextBuildingId; }
   public setNextBuildingId(nextId: number): void {
-    if (Number.isFinite(nextId) && nextId >= 1) {
-      this.nextBuildingId = Math.max(this.nextBuildingId, Math.floor(nextId));
-    }
+    if (Number.isFinite(nextId) && nextId >= 1) this.nextBuildingId = Math.max(this.nextBuildingId, Math.floor(nextId));
   }
 
   public serializeAll(): CompletedBuildingStructure[] {
@@ -98,11 +88,8 @@ export class StructuralRoofEngine {
     const bid = this.wallIdToBuildingId.get(wallId);
     return bid !== undefined ? this.buildingsById.get(bid) ?? null : null;
   }
-
   public getBuildingAtPoint(x: number, y: number): CompletedBuildingStructure | null {
-    const col = Math.floor(x / TILE);
-    const row = Math.floor(y / TILE);
-    const bid = this.tileKeyToBuildingId.get(`${col},${row}`);
+    const bid = this.tileKeyToBuildingId.get(`${Math.floor(x / TILE)},${Math.floor(y / TILE)}`);
     return bid !== undefined ? this.buildingsById.get(bid) ?? null : null;
   }
 
@@ -208,27 +195,33 @@ export class StructuralRoofEngine {
       const maxHp = computeStructureMaxHp(rb.tileKeys.length);
       let ratio = 1;
       let lastDamagedAt = 0;
+      let roofAgeMs = 0;
 
       if (unclaimed.length > 1) {
-        // Merging multiple existing structures -> area-weighted HP ratio
+        // Merging multiple existing structures -> area-weighted HP ratio & roof weathering age
         let sumHp = 0;
         let sumMax = 0;
+        let sumAgeWeighted = 0;
         for (let k = 0; k < unclaimed.length; k++) {
           const o = unclaimed[k].old;
           claimedOldIds.add(o.id);
           sumHp += o.hp;
           sumMax += o.maxHp;
+          sumAgeWeighted += (o.roofAgeMs ?? 0) * o.maxHp;
           if (o.lastDamagedAt > lastDamagedAt) lastDamagedAt = o.lastDamagedAt;
         }
         ratio = sumMax > 0 ? sumHp / sumMax : 1;
+        roofAgeMs = sumMax > 0 ? Math.round(sumAgeWeighted / sumMax) : 0;
       } else if (matchedPrimary && matchedPrimary.maxHp > 0) {
         ratio = matchedPrimary.hp / matchedPrimary.maxHp;
         lastDamagedAt = matchedPrimary.lastDamagedAt;
+        roofAgeMs = matchedPrimary.roofAgeMs ?? 0;
       } else if (overlappingOlds.length > 0) {
-        // Split off from a previously damaged structure -> inherit its HP ratio
+        // Split off from a previously damaged structure -> inherit its HP ratio & weathering age
         const parent = overlappingOlds[0].old;
         ratio = parent.maxHp > 0 ? parent.hp / parent.maxHp : 1;
         lastDamagedAt = parent.lastDamagedAt;
+        roofAgeMs = parent.roofAgeMs ?? 0;
       } else {
         // Newly enclosed structure -> use minimum surviving piece HP ratio (prevents free-heal exploit)
         let minRatio = 1;
@@ -282,7 +275,8 @@ export class StructuralRoofEngine {
         isTownhall,
         townhallPillarId,
         cx: rb.cx,
-        cy: rb.cy
+        cy: rb.cy,
+        roofAgeMs
       };
 
       nextBuildings.set(id, building);
@@ -381,6 +375,9 @@ export class StructuralRoofEngine {
       }
       if (best && bestOv > 0) {
         best.hp = Math.max(1, Math.min(best.maxHp, Math.round(s.hp)));
+        if (typeof s.roofAgeMs === 'number' && Number.isFinite(s.roofAgeMs) && s.roofAgeMs > 0) {
+          best.roofAgeMs = Math.min(CONFIG.ROOF_DECAY_FULL_MS, Math.round(s.roofAgeMs));
+        }
         const ratio = best.hp / best.maxHp;
         for (const wid of best.wallIds) {
           const w = placedWalls.get(wid);
